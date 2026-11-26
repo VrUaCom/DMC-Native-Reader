@@ -34,13 +34,14 @@ constexpr HandlerRow kHandlerRows[] = {
 };
 
 struct CommandEvent final {
+    std::string_view command_class;  // CComEm000, CComEm005, CComEm006, CComEm008
     std::uint8_t table;    // 1: interface slot +0x20, 2: +0x28
-    std::uint8_t command;
+    std::uint16_t command;
     float frame;
     std::uint8_t code;
 };
 constexpr CommandEvent kCommandEvents[] = {
-#define EM000_COMMAND_EVENT(table, command, frame, code) {table, command, frame, code},
+#define EM000_COMMAND_EVENT(command_class, table, command, frame, code) {command_class, table, command, frame, code},
 #include "em000_events.inc"
 #undef EM000_COMMAND_EVENT
 };
@@ -49,13 +50,34 @@ constexpr CommandEvent kCommandEvents[] = {
 inline constexpr std::size_t kTableEntries = 128U;
 struct ClassTables final {
     std::string_view name;
+    std::string_view command_class;  // the command class its constructor creates
     std::array<std::array<std::uint8_t, 2>, 2U * kTableEntries> pairs;
 };
 constexpr ClassTables kClassTables[] = {
-#define EM000_CLASS_TABLES(name, ...) {name, {{__VA_ARGS__}}},
+#define EM000_CLASS_TABLES(name, command_class, ...) {name, command_class, {{__VA_ARGS__}}},
 #include "em000_events.inc"
 #undef EM000_CLASS_TABLES
 };
+
+// Archives whose enemies send their effects through the event handler
+// 0x1401C3130: the script and effect bank slots each class init reads, and
+// the classes drawn from the archive. em000 holds CEm000..CEm004 (CComEm000);
+// the sin family's own archives hold one class each: em006 CEm006 Abyss
+// (CComEm006), em007 CEm007 Envy (CComEm000 with its own tables), em008
+// CEm008 Hell Vanguard (CComEm008). Only em000's death schedule is traced.
+struct EventProfile final {
+    std::string_view stem;
+    std::uint32_t script_slot;
+    std::uint32_t effect_slot;
+    std::array<std::string_view, 5> classes;
+    bool death;
+};
+constexpr std::array<EventProfile, 4> kEventProfiles{{
+    {"em000", kEm000ScriptSlot, kEm000EffectSlot, {"CEm000", "CEm001", "CEm002", "CEm003", "CEm004"}, true},
+    {"em006", 12U, 15U, {"CEm006"}, false},
+    {"em007", 8U, 11U, {"CEm007"}, false},
+    {"em008", 21U, 24U, {"CEm008"}, false},
+}};
 
 [[nodiscard]] const std::vector<EnemyEventSpawn>& event_spawns() {
     static const auto spawns = [] {
@@ -79,6 +101,30 @@ constexpr ClassTables kClassTables[] = {
         if (match) return true;
     }
     return false;
+}
+
+[[nodiscard]] const EventProfile* profile_of(const Session* session) noexcept {
+    if (session == nullptr || !session->enemy_body_part.has_value()) return nullptr;
+    for (const auto& profile : kEventProfiles) {
+        if (!has_stem(session->archive_name, profile.stem)) continue;
+        if (std::find(session->effect_bank_slots.begin(), session->effect_bank_slots.end(),
+                      profile.effect_slot) == session->effect_bank_slots.end()) {
+            return nullptr;
+        }
+        const std::string_view cls = session->enemy_class;
+        for (const auto& name : profile.classes) {
+            if (!name.empty() && name == cls) return &profile;
+        }
+        return nullptr;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] const EventProfile* profile_named(std::string_view stem) noexcept {
+    for (const auto& profile : kEventProfiles) {
+        if (profile.stem == stem) return &profile;
+    }
+    return nullptr;
 }
 
 // World of body joint `joint` (entry `joint` of obj+0x6D8). Mode 0 copies
@@ -185,6 +231,7 @@ std::span<const EnemyAttackEvent> em000_command_events(std::string_view enemy_cl
         for (std::size_t c = 0U; c < std::size(kClassTables); ++c) {
             const auto& pairs = kClassTables[c].pairs;
             for (const auto& e : kCommandEvents) {
+                if (e.command_class != kClassTables[c].command_class) continue;
                 const std::size_t at = (e.table == 2U ? kTableEntries : 0U) + e.command;
                 if (e.command >= kTableEntries || at >= pairs.size()) continue;
                 out[c].push_back({pairs[at][0], pairs[at][1], e.frame, e.code});
@@ -202,13 +249,15 @@ std::span<const EnemyAttackEvent> em000_attack_events() noexcept { return em000_
 
 std::span<const EnemyDeathSpawn> em000_death_spawns() noexcept { return death_table(); }
 
-std::span<const EffectBinding> em000_effect_bindings() noexcept {
-    // One binding per handler spawn (state: its row of em000_event_spawns),
-    // then one per death spawn. All end through their own records.
-    static const auto bindings = [] {
+namespace {
+
+// One binding per handler spawn (state: its row of em000_event_spawns), then
+// one per death spawn, all keyed to the archive's own effect bank slot. All
+// end through their own records.
+[[nodiscard]] std::vector<EffectBinding> make_event_bindings(std::uint32_t effect_slot, bool death_spawns) {
         std::vector<EffectBinding> out;
-        const auto make = [](std::uint8_t actor, char kind, std::uint16_t id, std::uint16_t state) {
-            return EffectBinding{actor, kind, id, kEm000EffectSlot, RuntimeEffectParent::DynamicActor,
+        const auto make = [effect_slot](std::uint8_t actor, char kind, std::uint16_t id, std::uint16_t state) {
+            return EffectBinding{actor, kind, id, effect_slot, RuntimeEffectParent::DynamicActor,
                                  state, 0xFFU, 0xFFU, 0xFFU, EvidenceStatus::EXE_AND_CORPUS_CONFIRMED,
                                  EffectLifetimeRule::EffectCallback, EvidenceStatus::EXE_CONFIRMED,
                                  std::span<const EffectChildRef>{}, 0U};
@@ -217,34 +266,50 @@ std::span<const EffectBinding> em000_effect_bindings() noexcept {
         for (std::size_t i = 0U; i < spawns.size(); ++i) {
             out.push_back(make(kEm000WeaponActor, spawns[i].kind, spawns[i].id, static_cast<std::uint16_t>(i)));
         }
+        if (!death_spawns) return out;
         const auto& death = death_table();
         for (std::size_t i = 0U; i < death.size(); ++i) {
             out.push_back(make(kEm000DeathActor, death[i].kind, death[i].id, static_cast<std::uint16_t>(i)));
         }
         return out;
-    }();
-    return bindings;
 }
 
-bool em000_profile_matches(const Session* session) noexcept {
-    if (session == nullptr || !has_stem(session->archive_name, "em000")) return false;
-    if (std::find(session->effect_bank_slots.begin(), session->effect_bank_slots.end(),
-                  kEm000EffectSlot) == session->effect_bank_slots.end()) {
-        return false;
+}  // namespace
+
+std::span<const EffectBinding> enemy_event_bindings(std::string_view stem) noexcept {
+    static const auto per_profile = [] {
+        std::array<std::vector<EffectBinding>, kEventProfiles.size()> out;
+        for (std::size_t i = 0U; i < kEventProfiles.size(); ++i) {
+            out[i] = make_event_bindings(kEventProfiles[i].effect_slot, kEventProfiles[i].death);
+        }
+        return out;
+    }();
+    for (std::size_t i = 0U; i < kEventProfiles.size(); ++i) {
+        if (kEventProfiles[i].stem == stem) return per_profile[i];
     }
+    return {};
+}
+
+bool enemy_event_profile_matches(const Session* session, std::string_view stem) noexcept {
+    const auto* profile = profile_of(session);
+    return profile != nullptr && profile == profile_named(stem);
+}
+
+std::span<const EffectBinding> em000_effect_bindings() noexcept { return enemy_event_bindings("em000"); }
+
+bool em000_profile_matches(const Session* session) noexcept {
     // CComEm000 drives CEm000..CEm004; CEm005 has its own command class.
-    const std::string_view cls = session->enemy_class;
-    return session->enemy_body_part.has_value() &&
-           (cls == "CEm000" || cls == "CEm001" || cls == "CEm002" || cls == "CEm003" ||
-            cls == "CEm004");
+    return enemy_event_profile_matches(session, "em000");
 }
 
 void em000_bridge_step(Session* session, float frame) noexcept {
     if (session == nullptr || session->effect_runtime == nullptr || !std::isfinite(frame)) return;
     try {
         session->enemy_script_frame = frame;
+        const auto* profile = profile_of(session);
+        if (profile == nullptr) return;
         const auto action = current_script_action(session);
-        if (!action.has_value() || action->script_slot != kEm000ScriptSlot) return;
+        if (!action.has_value() || action->script_slot != profile->script_slot) return;
         // Every event of the playing action up to this frame, each spawn of
         // its code where the handler puts it (the enemy's origin for the
         // actor and given positions; joints past the body are skipped).
@@ -267,7 +332,7 @@ void em000_bridge_step(Session* session, float frame) noexcept {
                 emit_joint_event(*session, kEm000WeaponActor, index * 256U + row, row, event.frame, frame, *world);
             }
         }, session->enemy_class);
-        if (!session->enemy_death_start.has_value()) return;
+        if (!profile->death || !session->enemy_death_start.has_value()) return;
         const float start = *session->enemy_death_start;
         if (frame < start) {  // the motion wrapped or restarted
             session->enemy_death_start.reset();
@@ -301,8 +366,9 @@ std::span<const char* const> class_event_names(const Session* session) noexcept 
 bool trigger_class_event(Session* session, std::size_t index) noexcept {
     if (session == nullptr || index >= class_event_names(session).size()) return false;
     if (session->script_effect_bridge.step != em000_bridge_step) return false;
+    const auto* profile = profile_of(session);
     const auto action = current_script_action(session);
-    if (!action.has_value() || action->script_slot != kEm000ScriptSlot) return false;
+    if (profile == nullptr || !action.has_value() || action->script_slot != profile->script_slot) return false;
     // A new death starts from a clean runtime: earlier death spawns go, the
     // attack effects of the running action are re-emitted by the next step.
     if (session->effect_runtime != nullptr) session->effect_runtime->reset();

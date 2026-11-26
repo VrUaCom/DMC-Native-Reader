@@ -82,6 +82,14 @@ inline constexpr std::uint32_t kEm000EffectSlot = 41U;
 [[nodiscard]] std::span<const EnemyAttackEvent> em000_attack_events() noexcept;
 [[nodiscard]] std::span<const EffectBinding> em000_effect_bindings() noexcept;
 [[nodiscard]] bool em000_profile_matches(const dmcresource::Session* session) noexcept;
+// The same handler serves the sin family's own archives (em006 Abyss, em007
+// Envy, em008 Hell Vanguard), each with its own command class (RTTI and the
+// class constructors: CComEm006, CComEm000 with CEm007's tables, CComEm008),
+// script slot and effect bank. `stem` names the archive ("em000", "em006",
+// "em007", "em008"); the bindings use that archive's effect bank slot.
+[[nodiscard]] bool enemy_event_profile_matches(const dmcresource::Session* session,
+                                               std::string_view stem) noexcept;
+[[nodiscard]] std::span<const EffectBinding> enemy_event_bindings(std::string_view stem) noexcept;
 [[nodiscard]] std::span<const EnemyDeathSpawn> em000_death_spawns() noexcept;
 
 // Class events the viewer can send to the playing enemy. em000 family:
