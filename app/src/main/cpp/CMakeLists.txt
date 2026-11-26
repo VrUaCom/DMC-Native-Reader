@@ -363,7 +363,7 @@ set_target_properties(dmc_native_reader_core PROPERTIES
 
 # The C API over the core (capi/include/dmc_reader.h) for shells that are
 # not Android: the Swift shells for macOS and iOS import it as DMCReader.
-add_library(dmc_reader_capi STATIC capi/dmc_reader.cpp)
+add_library(dmc_reader_capi STATIC capi/dmc_reader.cpp capi/dmc_payload.cpp)
 target_include_directories(dmc_reader_capi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/capi/include)
 target_link_libraries(dmc_reader_capi PUBLIC DMCNativeReader::Core)
 dmc_native_reader_require_cpp23(dmc_reader_capi PRIVATE)
@@ -541,6 +541,17 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
         target_compile_options(c_api_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME c_api COMMAND c_api_test)
+
+    # Decoded payloads for an engine (API v4): textures and effect banks from bytes.
+    add_executable(c_api_payload_test ../../test/native/c_api_payload_test.c)
+    set_target_properties(c_api_payload_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+    target_link_libraries(c_api_payload_test PRIVATE dmc_reader_capi)
+    if(MSVC)
+        target_compile_options(c_api_payload_test PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(c_api_payload_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME c_api_payload COMMAND c_api_payload_test)
 
     # Its thread contract: frames and changes of one session never overlap.
     add_executable(c_api_threads_test ../../test/native/c_api_threads_test.cpp)

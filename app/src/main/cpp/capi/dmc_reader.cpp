@@ -212,6 +212,41 @@ bool gather(const dmc_session* const* sessions, const char* const* names, size_t
 
 }  // namespace
 
+namespace {
+
+// A child's payload as the core holds it: the child's own retained bytes,
+// else its validated span inside the parent's span source (the same check
+// dmc_child_meta makes). Empty when the core keeps neither.
+dmcresource::Session::SpanSource child_span_source(const dmcresource::Session& parent, std::size_t index) {
+    dmcresource::Session::SpanSource out;
+    if (parent.uv_gallery || index >= parent.children.size()) return out;
+    const auto& child = parent.children[index];
+    if (!child.source_bytes.empty()) {
+        auto own = std::make_shared<const std::vector<std::uint8_t>>(child.source_bytes);
+        out = {own, 0U, own->size()};
+        return out;
+    }
+    if (!parent.span_source.available() || child.source_span.size == 0U) return out;
+    const auto& root = parent.child_source_root.has_value() ? parent.child_source_root
+                                                            : parent.inspection.root.source_span;
+    const std::uint64_t base = root.has_value() ? root->offset : 0U;
+    const std::uint64_t limit = parent.span_source.size;
+    if (base > limit || child.source_span.offset > limit - base ||
+        child.source_span.size > limit - base - child.source_span.offset) {
+        return out;
+    }
+    if (root.has_value() && root->size > 0U &&
+        (child.source_span.offset > root->size || child.source_span.size > root->size - child.source_span.offset)) {
+        return out;
+    }
+    out.bytes = parent.span_source.bytes;
+    out.offset = parent.span_source.offset + static_cast<std::size_t>(base + child.source_span.offset);
+    out.size = static_cast<std::size_t>(child.source_span.size);
+    return out;
+}
+
+}  // namespace
+
 extern "C" {
 
 void dmc_string_free(char* text) { std::free(text); }
@@ -263,8 +298,13 @@ void dmc_close(dmc_session* session) {
 dmc_session* dmc_open_source(const char* name, const uint8_t* bytes, size_t size) {
     try {
         if (bytes == nullptr && size != 0U) return nullptr;
-        // Parsed without the session lock, as dmc_open (B7).
-        return wrap(dmcresource::open_session(text_or_empty(name), bytes, size));
+        // Parsed without the session lock, as dmc_open (B7). The bytes the
+        // children's spans refer to stay with the session, so an engine host
+        // can ask for a child's decoded payload (dmc_child_texture, ...).
+        std::shared_ptr<const std::vector<std::uint8_t>> opened;
+        auto session = dmcresource::open_session_retaining(text_or_empty(name), bytes, size, &opened);
+        if (session && opened) session->span_source = {opened, 0U, opened->size()};
+        return wrap(std::move(session));
     } catch (...) { return nullptr; }
 }
 
@@ -481,7 +521,65 @@ dmc_session* dmc_open_child(const dmc_session* session, size_t index) {
     try {
         const std::lock_guard lock{api_mutex()};
         if (core(session) == nullptr || index > static_cast<size_t>(INT32_MAX)) return nullptr;
-        return wrap(dmcresource::open_session_child(core(session), static_cast<int>(index)));
+        auto child = dmcresource::open_session_child(core(session), static_cast<int>(index));
+        // An engine-opened archive's children keep pointing at the core's bytes.
+        if (child && core(session)->span_source.available()) {
+            child->span_source = child_span_source(*core(session), static_cast<std::size_t>(index));
+        }
+        return wrap(std::move(child));
+    } catch (...) { return nullptr; }
+}
+
+dmc_texture* dmc_child_texture(const dmc_session* session, size_t index, char** error) {
+    if (error != nullptr) *error = nullptr;
+    try {
+        std::shared_ptr<const std::vector<std::uint8_t>> keep;
+        std::span<const std::uint8_t> payload;
+        {
+            const std::lock_guard lock{api_mutex()};
+            const auto* parent = core(session);
+            if (parent == nullptr || index >= parent->children.size()) {
+                if (error != nullptr) *error = copy_string("no such child");
+                return nullptr;
+            }
+            const auto source = child_span_source(*parent, index);
+            if (!source.available()) {
+                if (error != nullptr) {
+                    *error = copy_string("the Reader keeps no bytes for this child: open its archive with dmc_open_source");
+                }
+                return nullptr;
+            }
+            keep = source.bytes;
+            payload = source.view();
+        }
+        // The shared buffer outlives the lock; decoding needs no session.
+        return dmc_texture_decode(payload.data(), payload.size(), error);
+    } catch (...) { return nullptr; }
+}
+
+dmc_effect_bank* dmc_child_effect_bank(const dmc_session* session, size_t index, char** error) {
+    if (error != nullptr) *error = nullptr;
+    try {
+        std::shared_ptr<const std::vector<std::uint8_t>> keep;
+        std::span<const std::uint8_t> payload;
+        {
+            const std::lock_guard lock{api_mutex()};
+            const auto* parent = core(session);
+            if (parent == nullptr || index >= parent->children.size()) {
+                if (error != nullptr) *error = copy_string("no such child");
+                return nullptr;
+            }
+            const auto source = child_span_source(*parent, index);
+            if (!source.available()) {
+                if (error != nullptr) {
+                    *error = copy_string("the Reader keeps no bytes for this child: open its archive with dmc_open_source");
+                }
+                return nullptr;
+            }
+            keep = source.bytes;
+            payload = source.view();
+        }
+        return dmc_effect_bank_parse(payload.data(), payload.size(), error);
     } catch (...) { return nullptr; }
 }
 
