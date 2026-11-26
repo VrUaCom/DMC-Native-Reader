@@ -681,5 +681,35 @@ int main() {
         assert(act::preset_label("ST006.pac") == "st006");
         assert(act::preset_label("room.pac").empty());
     }
+    // Stage child provenance: session children all come from the primary
+    // stage PAC, while inspection.root describes the largest SCM child (a
+    // copied byte range with a different length). A primary slice must keep
+    // the PAC coordinate space; a derived/companion entry must stay spanless.
+    {
+        const auto fits = [](const SourceSpan& child, const SourceSpan& root) {
+            return root.size > 0U && child.size > 0U && child.offset <= root.size &&
+                   child.size <= root.size - child.offset;
+        };
+        Session archive;
+        archive.inspection.root.source_span = SourceSpan{0U, 4096U};
+        ChildResource primary;
+        primary.source_span = SourceSpan{2048U, 512U};
+        ChildResource derived;   // timeline/companion view: no source mapping
+        archive.children.push_back(std::move(primary));
+        archive.children.push_back(std::move(derived));
+
+        Session stage;
+        stage.inspection.root.source_span = SourceSpan{512U, 1024U};  // SCM copy
+        stage.children = archive.children;
+        // RED: judging the PAC slice by the SCM document root rejects it.
+        assert(!fits(stage.children[0].source_span, *stage.inspection.root.source_span));
+        // GREEN: the archive provenance validates the exact original slice.
+        stage.child_source_root = archive.inspection.root.source_span;
+        assert(fits(stage.children[0].source_span, *stage.child_source_root));
+        assert(stage.children[0].source_span.offset == 2048U);
+        assert(stage.children[0].source_span.size == 512U);
+        assert(stage.children[1].source_span.size == 0U &&
+               stage.children[1].source_span.offset == 0U);
+    }
     return 0;
 }

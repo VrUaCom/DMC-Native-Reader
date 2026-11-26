@@ -1007,6 +1007,14 @@ std::unique_ptr<Session> open_stage(std::string_view name, const std::uint8_t* b
         stage->archive_name = std::string{name};
         stage->detail = room->detail;
         stage->children = std::move(archive->children);
+        // All session children came from the one stage PAC opened above. The
+        // drawn stage identity comes from the largest SCM child (a copied byte
+        // range), so its root span is not the children's coordinate space.
+        // Keep the archive span as internal provenance; inspection.root stays
+        // the SCM-identified stage document.
+        stage->child_source_root = archive->child_source_root.has_value()
+                                       ? archive->child_source_root
+                                       : archive->inspection.root.source_span;
         stage->stage = std::move(room);
         // Framed on the middle of its walkable floor (the configuration's
         // spawn point, once one is loaded, comes from stage_start_view).
