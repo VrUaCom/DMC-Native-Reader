@@ -74,12 +74,12 @@ typedef uint32_t dmc_slot_status;  /* fixed width: values are uint32_t */
 enum {
     DMC_SLOT_VALID    = 0u,  /* archive reader assigned a typed format */
     DMC_SLOT_OPAQUE   = 1u,  /* family label only, no module format */
-    DMC_SLOT_EMPTY    = 2u,  /* known slot with no source span / zero length */
+    DMC_SLOT_EMPTY    = 2u,  /* known child with neither payload bytes nor a span */
     DMC_SLOT_MALFORMED= 3u   /* reserved: canonical parser excludes such slots */
 };
 
 typedef struct dmc_slot_meta {
-    char*           family;        /* caller-owned COPY: free with dmc_string_free; "" when none */
+    char*           family;        /* caller-owned COPY: dmc_string_free; "" when none ("UNKNOWN" normalised) */
     dmc_slot_status status;        /* slot classification, not decode success */
     uint64_t        offset;        /* from the start of the parent's source span */
     uint64_t        length;        /* exact slot byte length, never a preview size */
@@ -89,9 +89,12 @@ typedef struct dmc_slot_meta {
 /* Lookup slot `index` of `parent`. On any failure returns false and zeroes
  * *out. On success, `family` is a caller-owned string (dmc_string_free) that
  * stays valid after dmc_close(parent); the numbers are a snapshot and carry
- * no pointer into the session. For a known empty or unmapped slot the lookup
- * succeeds with status DMC_SLOT_EMPTY or DMC_SLOT_OPAQUE, length 0 and
- * bounds_valid 0. Never returns raw slot bytes. */
+ * no pointer into the session. `status` classifies the slot payload/format
+ * independently of geometry: a child with payload bytes or a span is VALID
+ * (typed format) or OPAQUE (no module format) even without a parent-relative
+ * mapping; only a child with neither is EMPTY. Derived UV slots are OPAQUE
+ * with an empty family. When no validated mapping exists, offset and length
+ * are 0 and bounds_valid is 0 for every status. Never returns raw slot bytes. */
 bool dmc_child_meta(const dmc_session* parent, size_t index, dmc_slot_meta* out);
 
 /* A file opened as a source for dmc_assemble or dmc_compose: the file

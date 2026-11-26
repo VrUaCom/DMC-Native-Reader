@@ -501,19 +501,24 @@ bool dmc_child_meta(const dmc_session* session, size_t index, dmc_slot_meta* out
     }
     if (index >= source->children.size()) return false;
     const auto& child = source->children[static_cast<std::size_t>(index)];
-    out->family = copy_string(child.probe.family != nullptr ? child.probe.family : "");
-    if (child.source_span.size == 0U) {
-        out->status = DMC_SLOT_EMPTY;
-        return true;
-    }
-    out->status = child.probe.format != dmcresource::Format::Unknown
-                      ? DMC_SLOT_VALID
-                      : DMC_SLOT_OPAQUE;
+    // ProbeResult's "UNKNOWN" is a no-family sentinel; the public API promises
+    // an empty string. Concrete family tokens are copied unchanged.
+    const char* family = child.probe.family;
+    if (family == nullptr || std::strcmp(family, "UNKNOWN") == 0) family = "";
+    out->family = copy_string(family);
+    // Status classifies the slot payload/format, independently of geometry:
+    // an effect-bank child can own source_bytes yet have no source_span.
+    const bool has_payload = !child.source_bytes.empty() || child.source_span.size != 0U;
+    out->status = !has_payload
+                      ? DMC_SLOT_EMPTY
+                      : (child.probe.format != dmcresource::Format::Unknown ? DMC_SLOT_VALID
+                                                                            : DMC_SLOT_OPAQUE);
     // The child's span is relative to this session's source span. The canonical
     // container parser already validated it; repeat the check in subtraction
     // form so no 64-bit wrap can ever be reported as a valid mapping.
     const auto& root = source->inspection.root.source_span;
-    if (root.has_value() && root->size > 0U && child.source_span.offset <= root->size &&
+    if (root.has_value() && root->size > 0U && child.source_span.size > 0U &&
+        child.source_span.offset <= root->size &&
         child.source_span.size <= root->size - child.source_span.offset) {
         out->offset = child.source_span.offset;
         out->length = child.source_span.size;
