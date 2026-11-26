@@ -778,8 +778,9 @@ int main(void) {
         dmc_close(child);
     }
 
-    /* FXBANK record: real bytes, no parent-relative span. Status must be
-     * chosen from the format/probe, independently of geometry. */
+    /* FXBANK record: the producer now publishes the direct parent-relative
+     * span of the bytes copied into source_bytes (outer slot 24 + inner slot
+     * 12 = offset 36, 96 bytes). Status stays independent of geometry. */
     {
         uint8_t bank[24 + 12 + 96];
         const size_t bank_size = make_meta_fxbank(bank);
@@ -795,8 +796,9 @@ int main(void) {
         printf("regression fxbank status=%u bounds=%u length=%llu family='%s'\n",
                (unsigned)m.status, (unsigned)m.bounds_valid,
                (unsigned long long)m.length, m.family != NULL ? m.family : "(null)");
-        fx_not_empty_ok = (m.status != DMC_SLOT_EMPTY && m.bounds_valid == 0U &&
-                           m.length == 0U && m.family != NULL && strcmp(m.family, "") == 0);
+        fx_not_empty_ok = (m.status != DMC_SLOT_EMPTY && m.bounds_valid == 1U &&
+                           m.offset == 36U && m.length == 96U &&
+                           m.family != NULL && strcmp(m.family, "") == 0);
         dmc_string_free(m.family);
         dmc_close(fx);
     }
