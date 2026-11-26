@@ -111,6 +111,24 @@ static size_t make_meta_fixture(uint8_t* inner, uint8_t* outer) {
     return 176;
 }
 
+/* Minimal effect bank: outer PNST, "G 5 #" manifest, one 96-byte inner record.
+ * The bank child has source_bytes but no source_span (module_effects.cpp). */
+static size_t make_meta_fxbank(uint8_t* bytes) {
+    uint8_t inner[12 + 96];
+    memset(inner, 0, sizeof inner);
+    memcpy(inner, "PNST", 4);
+    put_u32(inner, 4, 1);
+    put_u32(inner, 8, 12);
+    memset(bytes, 0, 24 + sizeof inner);
+    memcpy(bytes, "PNST", 4);
+    put_u32(bytes, 4, 2);
+    put_u32(bytes, 8, 16);
+    put_u32(bytes, 12, 24);
+    memcpy(bytes + 16, "G 5 #", 5);
+    memcpy(bytes + 24, inner, sizeof inner);
+    return 24 + sizeof inner;
+}
+
 int main(void) {
     /* Opening is the core's decision; an empty file is rejected with the reason. */
     dmc_open_result rejected = dmc_open("empty.bin", NULL, 0);
@@ -683,6 +701,13 @@ int main(void) {
     dmc_close(opened.session);
     dmc_close(NULL);
 
+    /* Regressions for the two 8f00d32 findings: an opaque slot must not expose
+     * the "UNKNOWN" sentinel, and a non-empty FXBANK record without a source
+     * span must not be labelled EMPTY. Prints precede asserts so a failing
+     * "before" run records both observations in one output. */
+    int meta_family_empty_ok = 0;
+    int fx_not_empty_ok = 0;
+
     /* v3 additive child metadata: typed slot lookup without parsing Info text.
      * Nested-PAC coordinates are relative to the container that owns the slot. */
     {
@@ -705,7 +730,9 @@ int main(void) {
         memset(&meta, 0xAB, sizeof meta);
         assert(dmc_child_meta(parent, 1, &meta));
         assert(meta.status == DMC_SLOT_OPAQUE && meta.bounds_valid == 1U && meta.length == 8U);
-        assert(meta.family != NULL);
+        meta_family_empty_ok = (meta.family != NULL && strcmp(meta.family, "") == 0);
+        printf("regression opaque family='%s' (expected empty)\n",
+               meta.family != NULL ? meta.family : "(null)");
         dmc_string_free(meta.family);
 
         /* Failed lookups zero the caller's struct and never touch old state. */
@@ -750,5 +777,32 @@ int main(void) {
         dmc_close(old_child);
         dmc_close(child);
     }
+
+    /* FXBANK record: real bytes, no parent-relative span. Status must be
+     * chosen from the format/probe, independently of geometry. */
+    {
+        uint8_t bank[24 + 12 + 96];
+        const size_t bank_size = make_meta_fxbank(bank);
+        dmc_session* fx = dmc_open_source("fxbank.pac", bank, bank_size);
+        assert(fx != NULL);
+        assert(dmc_child_count(fx) == 1U);
+        char* title = dmc_child_title(fx, 0);
+        assert(title != NULL && strstr(title, "96 B") != NULL);  /* bytes are present */
+        dmc_string_free(title);
+        dmc_slot_meta m;
+        memset(&m, 0xAB, sizeof m);
+        assert(dmc_child_meta(fx, 0, &m));
+        printf("regression fxbank status=%u bounds=%u length=%llu family='%s'\n",
+               (unsigned)m.status, (unsigned)m.bounds_valid,
+               (unsigned long long)m.length, m.family != NULL ? m.family : "(null)");
+        fx_not_empty_ok = (m.status != DMC_SLOT_EMPTY && m.bounds_valid == 0U &&
+                           m.length == 0U && m.family != NULL && strcmp(m.family, "") == 0);
+        dmc_string_free(m.family);
+        dmc_close(fx);
+    }
+    printf("regression summary: family_empty=%d fx_not_empty=%d\n",
+           meta_family_empty_ok, fx_not_empty_ok);
+    assert(meta_family_empty_ok);
+    assert(fx_not_empty_ok);
     return 0;
 }
