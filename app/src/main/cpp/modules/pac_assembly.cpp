@@ -1474,6 +1474,11 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         // profiles remain effect-free until their provider is reversed.
         assembled->script_effect_bridge.prepare = motion::install_effect_bindings;
         assembled->children = pac.children;
+        // Children keep the offsets module_archive validated against the
+        // source archive. Carry that archive's span separately: inspection.root
+        // is the composed model (single MOD keeps its own span), and must not
+        // be rewritten as the whole PAC for presentation/export.
+        assembled->child_source_root = pac.inspection.root.source_span;
         if (!assembled->children.empty()) {
             assembled->capabilities |= capability(ResourceCapability::ChildResources);
         }
