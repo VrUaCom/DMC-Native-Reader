@@ -184,12 +184,17 @@ PipelineResult run_demo(const NativeModule& module, std::string_view filename, c
                 out = pac->run(*pac, filename, bytes, size, pac_probe);
             }
             if (!out.accepted) out = structural_pipeline(probe, module.id, "");
+            const auto archive_root_span = out.inspection.root.source_span;
             out.probe = probe;
             out.capabilities = out.capabilities | module.capabilities;
             out.modules.push_back({module.id, true});
             auto& root = out.inspection.root;
             out.inspection.format = "DEMO";
             root = {};
+            // The PAC pipeline already validated child spans against the source
+            // file. Keep that coordinate space separately: the DEMO document
+            // root intentionally describes the cutscene, not the archive.
+            out.child_source_root = archive_root_span;
             root.id = "demo";
             root.title = "Cutscene " + doc->name;
             root.kind = InspectionKind::Document;
