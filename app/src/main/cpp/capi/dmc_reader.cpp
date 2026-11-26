@@ -485,6 +485,43 @@ dmc_session* dmc_open_child(const dmc_session* session, size_t index) {
     } catch (...) { return nullptr; }
 }
 
+bool dmc_child_meta(const dmc_session* session, size_t index, dmc_slot_meta* out) {
+    if (out == nullptr) return false;
+    *out = dmc_slot_meta{};
+    const auto* source = core(session);
+    if (source == nullptr || index > static_cast<size_t>(INT32_MAX)) return false;
+    const std::lock_guard lock{api_mutex()};
+    if (index >= dmcresource::session_child_count(source)) return false;
+
+    // Derived UV slots are real children but have no container source span.
+    if (source->uv_gallery) {
+        out->family = copy_string("");
+        out->status = DMC_SLOT_OPAQUE;
+        return true;
+    }
+    if (index >= source->children.size()) return false;
+    const auto& child = source->children[static_cast<std::size_t>(index)];
+    out->family = copy_string(child.probe.family != nullptr ? child.probe.family : "");
+    if (child.source_span.size == 0U) {
+        out->status = DMC_SLOT_EMPTY;
+        return true;
+    }
+    out->status = child.probe.format != dmcresource::Format::Unknown
+                      ? DMC_SLOT_VALID
+                      : DMC_SLOT_OPAQUE;
+    // The child's span is relative to this session's source span. The canonical
+    // container parser already validated it; repeat the check in subtraction
+    // form so no 64-bit wrap can ever be reported as a valid mapping.
+    const auto& root = source->inspection.root.source_span;
+    if (root.has_value() && root->size > 0U && child.source_span.offset <= root->size &&
+        child.source_span.size <= root->size - child.source_span.offset) {
+        out->offset = child.source_span.offset;
+        out->length = child.source_span.size;
+        out->bounds_valid = 1U;
+    }
+    return true;
+}
+
 uint64_t dmc_state_flags(const dmc_session* session) {
     try {
         const std::lock_guard lock{api_mutex()};

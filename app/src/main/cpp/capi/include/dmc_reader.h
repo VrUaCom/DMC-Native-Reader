@@ -66,6 +66,34 @@ size_t dmc_child_count(const dmc_session* session);
 char* dmc_child_title(const dmc_session* session, size_t index);
 dmc_session* dmc_open_child(const dmc_session* session, size_t index);
 
+/* Typed child-slot metadata (API v3), without running a decoder or parsing
+ * dmc_info_text. The return value is only a successful slot lookup: it does
+ * not mean the payload decoded. `bounds_valid` reports a validated source
+ * mapping separately from `status`, which reports a recognized format. */
+typedef uint32_t dmc_slot_status;  /* fixed width: values are uint32_t */
+enum {
+    DMC_SLOT_VALID    = 0u,  /* archive reader assigned a typed format */
+    DMC_SLOT_OPAQUE   = 1u,  /* family label only, no module format */
+    DMC_SLOT_EMPTY    = 2u,  /* known slot with no source span / zero length */
+    DMC_SLOT_MALFORMED= 3u   /* reserved: canonical parser excludes such slots */
+};
+
+typedef struct dmc_slot_meta {
+    char*           family;        /* caller-owned COPY: free with dmc_string_free; "" when none */
+    dmc_slot_status status;        /* slot classification, not decode success */
+    uint64_t        offset;        /* from the start of the parent's source span */
+    uint64_t        length;        /* exact slot byte length, never a preview size */
+    uint8_t         bounds_valid;  /* 1 only for a validated, overflow-safe span */
+} dmc_slot_meta;
+
+/* Lookup slot `index` of `parent`. On any failure returns false and zeroes
+ * *out. On success, `family` is a caller-owned string (dmc_string_free) that
+ * stays valid after dmc_close(parent); the numbers are a snapshot and carry
+ * no pointer into the session. For a known empty or unmapped slot the lookup
+ * succeeds with status DMC_SLOT_EMPTY or DMC_SLOT_OPAQUE, length 0 and
+ * bounds_valid 0. Never returns raw slot bytes. */
+bool dmc_child_meta(const dmc_session* parent, size_t index, dmc_slot_meta* out);
+
 /* A file opened as a source for dmc_assemble or dmc_compose: the file
  * itself, without open_resource's decisions (no stage fallback, no PAC
  * assembly). NULL when no module accepts it. */
@@ -741,8 +769,12 @@ dmc_strings* dmc_texture_format_labels(void);
  * session, the caller's. *detail (when given) receives the core's report. */
 dmc_session* dmc_reencode_textures(const dmc_session* session, const char* format, bool force_dx10, char** detail);
 
-/* The C API's version: a shell checks it was built against the same core. */
-#define DMC_API_VERSION 2
+/* The C API's version: a shell checks it was built against the same core.
+ * v3 adds dmc_child_meta. A version check is necessary but not sufficient
+ * when a shell may be loaded against an older dynamic library that does not
+ * export the new symbol: link against the matching library or resolve the
+ * symbol weakly before calling it. */
+#define DMC_API_VERSION 3
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */
