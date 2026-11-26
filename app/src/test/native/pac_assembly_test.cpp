@@ -299,6 +299,16 @@ int main() {
     assert(single->renderable);
     assert(single->motion_library.size() == 1U);
     assert(single->children.size() == 3U);
+    // Child spans stay PAC-relative even though inspection.root may describe
+    // the single composed MOD (a different length). The new provenance field
+    // carries the whole PAC length; no ABI/export is involved.
+    assert(single->child_source_root.has_value());
+    assert(single->child_source_root->size == pac.size());
+    assert(mod.size() < pac.size());
+    assert(single->inspection.root.source_span.has_value());
+    assert(single->inspection.root.source_span->size == mod.size());
+    assert(archive->children[0].source_span.offset == 32U);   // aligned slot 0
+    assert(archive->children[0].source_span.size == mod.size());
     const auto& motion = single->motion_library.front();
     const auto loaded = dmcresource::motion::load_motion(
         single.get(), motion.name, motion.bytes.data(), motion.bytes.size());
@@ -314,6 +324,26 @@ int main() {
     assert(report.models == 2U && report.nested_archives == 1U && report.motions == 1U);
     assert(composite->composite_parts.size() == 2U);
     assert(!composite->composite_parts[1].placement.resolved);
+    // Multi-MOD assembly composes a NEW session with no useful root span for
+    // children; provenance must come from the source PAC instead. PAC, MOD and
+    // nested-PAC lengths are all different, so a conflation is detectable.
+    assert(outer.size() != pac.size());
+    assert(composite->child_source_root.has_value());
+    assert(composite->child_source_root->size == outer.size());
+    assert(composite->child_source_root->size != mod.size());
+    for (const auto& child : composite->children) {
+        if (child.source_span.size == 0U) continue;   // derived child: no span
+        assert(child.source_span.offset <= composite->child_source_root->size);
+        assert(child.source_span.size <=
+               composite->child_source_root->size - child.source_span.offset);
+    }
+    // A derived/DEMO-style child must never receive a fabricated span.
+    dmcresource::ChildResource derived;
+    derived.id = "derived";
+    derived.title = "derived view";
+    composite->children.push_back(std::move(derived));
+    assert(composite->children.back().source_span.size == 0U);
+    assert(composite->children.back().source_span.offset == 0U);
     const auto& base = slot_mod->render_mesh.vertices;
     for (std::size_t i = 0U; i < base.size(); ++i) {
         assert(composite->render_mesh.vertices[base.size() + i].x == base[i].x);

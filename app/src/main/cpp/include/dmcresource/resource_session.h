@@ -58,6 +58,10 @@ struct Session {
     dmcresource::ImagePreview info_preview;
     bool info_preview_active{};
     std::vector<dmcresource::ChildResource> children;
+    // Internal provenance for children copied from an assembled archive: their
+    // offsets stay relative to that archive, while inspection.root may describe
+    // the composed model instead. Never generated for derived children.
+    std::optional<SourceSpan> child_source_root;
 
     dmcresource::Mesh render_mesh;
     dmcresource::HierarchyOverlay hierarchy_overlay;

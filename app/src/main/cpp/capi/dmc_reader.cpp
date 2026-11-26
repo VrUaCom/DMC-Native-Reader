@@ -516,7 +516,12 @@ bool dmc_child_meta(const dmc_session* session, size_t index, dmc_slot_meta* out
     // The child's span is relative to this session's source span. The canonical
     // container parser already validated it; repeat the check in subtraction
     // form so no 64-bit wrap can ever be reported as a valid mapping.
-    const auto& root = source->inspection.root.source_span;
+    // Assembled PAC children are relative to the source archive, not to the
+    // composed model described by inspection.root. The internal provenance
+    // field takes precedence; ordinary sessions keep the existing behaviour.
+    const auto& root = source->child_source_root.has_value()
+                           ? source->child_source_root
+                           : source->inspection.root.source_span;
     if (root.has_value() && root->size > 0U && child.source_span.size > 0U &&
         child.source_span.offset <= root->size &&
         child.source_span.size <= root->size - child.source_span.offset) {
