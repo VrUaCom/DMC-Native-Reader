@@ -133,6 +133,18 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
                 if (!dds.empty()) payload = dds;
             }
             child.source_bytes.assign(payload.begin(), payload.end());
+            // Publish the direct source range of the SAME bytes copied above.
+            // `payload` is either the whole validated record slice or the
+            // texture_dds() subspan of it; both point into the original bank
+            // buffer. Use subtraction form so an offset cannot wrap, and
+            // publish nothing when the span is absent (skipped/synthetic data).
+            if (payload.data() >= bytes && !payload.empty()) {
+                const auto offset = static_cast<std::size_t>(payload.data() - bytes);
+                if (offset <= size && payload.size() <= size - offset) {
+                    child.source_span = SourceSpan{static_cast<std::uint64_t>(offset),
+                                                   static_cast<std::uint64_t>(payload.size())};
+                }
+            }
             child.title = record_title(r);
             child.probe = dmcresource::probe(child.suggested_filename, child.source_bytes.data(),
                                              child.source_bytes.size());
