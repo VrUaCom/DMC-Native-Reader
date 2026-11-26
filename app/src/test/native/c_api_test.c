@@ -87,6 +87,30 @@ static size_t make_dds(uint8_t* bytes) {
     return 136;
 }
 
+/* Two synthetic relative-slot archives: outer holds the inner PAC in slot 0
+ * and an opaque payload in slot 1. Only bytes made here are used. */
+static size_t make_meta_fixture(uint8_t* inner, uint8_t* outer) {
+    uint8_t dds[136];
+    memset(inner, 0, 152);
+    memset(outer, 0, 176);
+    make_dds(dds);
+    memcpy(inner, "PAC\0", 4);
+    put_u32(inner, 4, 1);
+    put_u32(inner, 8, 16);
+    memcpy(inner + 16, dds, sizeof dds);
+    memcpy(outer, "PAC\0", 4);
+    put_u32(outer, 4, 2);
+    put_u32(outer, 8, 16);
+    put_u32(outer, 12, 168);
+    memcpy(outer + 16, inner, 152);
+    /* Deliberately unrecognisable bytes: no magic and not printable text. */
+    {
+        const uint8_t opaque[8] = {9, 8, 7, 6, 5, 4, 3, 2};
+        memcpy(outer + 168, opaque, sizeof opaque);
+    }
+    return 176;
+}
+
 int main(void) {
     /* Opening is the core's decision; an empty file is rejected with the reason. */
     dmc_open_result rejected = dmc_open("empty.bin", NULL, 0);
@@ -658,5 +682,73 @@ int main(void) {
     (void)dmc_state_flags(opened.session);
     dmc_close(opened.session);
     dmc_close(NULL);
+
+    /* v3 additive child metadata: typed slot lookup without parsing Info text.
+     * Nested-PAC coordinates are relative to the container that owns the slot. */
+    {
+        uint8_t inner[152], outer[176];
+        const size_t outer_size = make_meta_fixture(inner, outer);
+        dmc_session* parent = dmc_open_source("outer.pac", outer, outer_size);
+        assert(parent != NULL);
+        assert(dmc_api_version() == DMC_API_VERSION && DMC_API_VERSION >= 3);
+        assert(dmc_child_count(parent) == 2);
+
+        dmc_slot_meta meta;
+        memset(&meta, 0xAB, sizeof meta);
+        assert(dmc_child_meta(parent, 0, &meta));
+        assert(meta.status == DMC_SLOT_VALID && meta.bounds_valid == 1U);
+        assert(meta.offset == 16U && meta.length == 152U);
+        assert(meta.family != NULL && strcmp(meta.family, "PAC") == 0);
+        dmc_string_free(meta.family);
+
+        /* A recognised family without a module format stays opaque, not valid. */
+        memset(&meta, 0xAB, sizeof meta);
+        assert(dmc_child_meta(parent, 1, &meta));
+        assert(meta.status == DMC_SLOT_OPAQUE && meta.bounds_valid == 1U && meta.length == 8U);
+        assert(meta.family != NULL);
+        dmc_string_free(meta.family);
+
+        /* Failed lookups zero the caller's struct and never touch old state. */
+        memset(&meta, 0xAB, sizeof meta);
+        assert(!dmc_child_meta(parent, 99, &meta));
+        {
+            dmc_slot_meta zero = {0};
+            assert(memcmp(&meta, &zero, sizeof meta) == 0);
+        }
+        memset(&meta, 0xAB, sizeof meta);
+        assert(!dmc_child_meta(NULL, 0, &meta));
+        {
+            dmc_slot_meta zero = {0};
+            assert(memcmp(&meta, &zero, sizeof meta) == 0);
+        }
+        assert(!dmc_child_meta(parent, 0, NULL));
+
+        /* Open the nested archive: its child span is relative to the inner PAC. */
+        dmc_session* child = dmc_open_child(parent, 0);
+        assert(child != NULL);
+        assert(dmc_child_meta(child, 0, &meta));
+        assert(meta.status == DMC_SLOT_VALID && meta.bounds_valid == 1U);
+        assert(meta.offset == 16U && meta.length == 136U);
+        assert(meta.family != NULL && strcmp(meta.family, "DDS") == 0);
+
+        /* The family string is caller-owned and outlives the parent. */
+        char* saved_family = meta.family;
+        dmc_close(parent);
+        assert(saved_family != NULL && strcmp(saved_family, "DDS") == 0);
+        dmc_string_free(saved_family);
+
+        /* The old API is unchanged: titles, children and Info still work. */
+        assert(dmc_child_count(child) == 1);
+        char* old_title = dmc_child_title(child, 0);
+        assert(old_title != NULL && strstr(old_title, "DDS") != NULL);
+        dmc_string_free(old_title);
+        char* old_info = dmc_info_text(child, "slot_0000.dds", 1, "outer.pac", NULL, 0);
+        assert(old_info != NULL && strstr(old_info, "Format: PAC") != NULL);
+        dmc_string_free(old_info);
+        dmc_session* old_child = dmc_open_child(child, 0);
+        assert(old_child != NULL);
+        dmc_close(old_child);
+        dmc_close(child);
+    }
     return 0;
 }
