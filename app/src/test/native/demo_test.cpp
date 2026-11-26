@@ -268,6 +268,19 @@ int main() {
     // the timeline its movie plays on ----
     auto opened = open_session("m99_t00.pac", archive.data(), archive.size());
     assert(opened && demo::is_demo(opened.get()) && opened->probe.format == Format::Demo && opened->renderable);
+    // The DEMO document root has no source span (it describes the cutscene),
+    // but the archive children keep PAC-relative spans. Provenance must carry
+    // the whole archive length so those direct slices stay mapped; derived
+    // children such as the timeline must still have no span.
+    assert(opened->child_source_root.has_value());
+    assert(opened->child_source_root->size == archive.size());
+    for (const auto& child : opened->children) {
+        if (child.source_span.size == 0U) continue;
+        assert(child.source_span.offset <= opened->child_source_root->size);
+        assert(child.source_span.size <= opened->child_source_root->size - child.source_span.offset);
+    }
+    for (const auto& child : opened->children)
+        if (child.id == "timeline") assert(child.source_span.size == 0U && child.source_span.offset == 0U);
     // Its archive's files, one step away: the same children as a gallery,
     // nothing drawn.
     {

@@ -1087,6 +1087,8 @@ std::unique_ptr<Session> open_demo(Session&& archive, std::string_view name, con
         scene->probe = archive.probe;
         scene->capabilities |= archive.capabilities & ~capability(ResourceCapability::ImagePreview);
         scene->inspection = std::move(archive.inspection);
+        // Children moved from the archive keep their PAC-relative spans.
+        scene->child_source_root = archive.child_source_root;
         scene->children.clear();
         if (archive.image_preview.available()) {
             ChildResource timeline;

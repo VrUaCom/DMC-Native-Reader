@@ -687,7 +687,9 @@ std::unique_ptr<Session> open_session_unchecked(std::string_view name, const std
         }
     }
     auto trace = pipeline_trace(pipeline);
+    const auto childRoot = pipeline.child_source_root;
     auto session = make_session(std::move(pipeline), std::move(trace));
+    session->child_source_root = childRoot;
     if (session && community_ptx) {
         session->non_canonical_notes.push_back(
             std::string{name} +
