@@ -40,7 +40,40 @@ int main() {
     assert(has(85U, 100.0F, 3U) && has(87U, 30.0F, 3U) && has(52U, 0.0F, 0x00U) && has(53U, 120.0F, 0x01U));
     // Table 2 (+0x28) commands go through the class's second table.
     assert(has(58U, 0.0F, 0x68U) && has(28U, 0.0F, 0x0EU));
-    assert(em000_command_events("CEm005").empty() && !em000_command_events("CEm001").empty());
+    assert(!em000_command_events("CEm001").empty());
+
+    // The sin family's own archives: each class through its own command class
+    // (CEm006: CComEm006, CEm007: CComEm000 with its own tables, CEm008:
+    // CComEm008), all read from dmc3.exe by tools/research/em000_events.py.
+    {
+        const auto has_in = [](std::string_view cls, std::uint8_t bank, std::uint8_t action, float frame,
+                               std::uint8_t code) {
+            for (const auto& e : em000_command_events(cls)) {
+                if (e.bank == bank && e.action == action && e.frame == frame && e.code == code) return true;
+            }
+            return false;
+        };
+        // CComEm006 command 0x08 sends code 3 at frame 50. The first tables
+        // are the identity for commands 0..99; CEm008's command 0x66 is entry
+        // 102 = (bank 2, action 2), which sends code 0x1F at 230.
+        assert(has_in("CEm006", 0U, 8U, 50.0F, 3U) && has_in("CEm006", 0U, 82U, 76.0F, 3U));
+        assert(has_in("CEm008", 2U, 2U, 230.0F, 0x1FU) && has_in("CEm008", 0U, 82U, 76.0F, 3U));
+        // CEm007 shares CComEm000's commands through its own first table.
+        assert(has_in("CEm007", 0U, 82U, 76.0F, 3U));
+        // CComEm005 (CEm005) sends two events; no class is invented.
+        assert(em000_command_events("CEm005").size() == 2U);
+        assert(em000_command_events("CEm009").empty());
+        // Bindings use each archive's own effect bank slot; only em000 has
+        // the traced death schedule.
+        const auto em006 = enemy_event_bindings("em006");
+        const auto em008 = enemy_event_bindings("em008");
+        assert(!em006.empty() && em006.size() == em008.size());
+        for (const auto& b : em006) assert(b.resource_slot == 15U && b.actor == kEm000WeaponActor);
+        for (const auto& b : enemy_event_bindings("em007")) assert(b.resource_slot == 11U);
+        for (const auto& b : em008) assert(b.resource_slot == 24U);
+        assert(enemy_event_bindings("em000").size() == em006.size() + 28U);
+        assert(enemy_event_bindings("em009").empty());
+    }
 
     std::vector<float> hits;
     for_each_em000_event(0U, 68U, -1.0F, 45.0F, [&](std::size_t, const EnemyAttackEvent& e) { hits.push_back(e.frame); });

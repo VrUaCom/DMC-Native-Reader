@@ -221,10 +221,33 @@ bool install_effect_bindings(Session* session) noexcept {
     return em000_effect_bindings();
 }
 
-constexpr std::array<EffectProfileProvider, 2> kProviders{{
+// The sin family's own archives: the em000 event handler with their own
+// command classes and effect banks (enemy_effects.h).
+template <const char* Stem>
+[[nodiscard]] bool sin_family_matches(const dmcresource::Session* session) noexcept {
+    return enemy_event_profile_matches(session, Stem);
+}
+template <const char* Stem>
+[[nodiscard]] std::span<const EffectBinding> sin_family_bindings() noexcept {
+    return enemy_event_bindings(Stem);
+}
+constexpr char kEm006[] = "em006";
+constexpr char kEm007[] = "em007";
+constexpr char kEm008[] = "em008";
+
+constexpr std::array<EffectProfileProvider, 5> kProviders{{
     {"em034", &em034_profile_matches, &em034_effect_bindings_impl},
     {"em000", &em000_profile_matches, &em000_bindings_provider},
+    {kEm006, &sin_family_matches<kEm006>, &sin_family_bindings<kEm006>},
+    {kEm007, &sin_family_matches<kEm007>, &sin_family_bindings<kEm007>},
+    {kEm008, &sin_family_matches<kEm008>, &sin_family_bindings<kEm008>},
 }};
+
+// Profiles whose events come from per-frame script action tests (the em000
+// event handler) get the Script Play step hook; CEm034 runs its own bridge.
+[[nodiscard]] bool uses_event_handler_bridge(std::string_view profile_id) noexcept {
+    return profile_id == "em000" || profile_id == kEm006 || profile_id == kEm007 || profile_id == kEm008;
+}
 
 }  // namespace
 
@@ -258,7 +281,7 @@ bool install_effect_bindings(dmcresource::Session* session) noexcept {
         if (bindings.empty()) return false;
         // Profiles whose events come from per-frame script action tests get
         // the Script Play step hook; CEm034 runs its own state bridge.
-        if (provider.profile_id == "em000") {
+        if (uses_event_handler_bridge(provider.profile_id)) {
             session->script_effect_bridge.step = em000_bridge_step;
             session->script_effect_bridge.reset = em000_bridge_reset;
         }

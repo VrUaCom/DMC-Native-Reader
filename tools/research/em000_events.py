@@ -11,14 +11,20 @@ Usage: em000_events.py <dmc3.exe> <out.inc>    (needs: pip install unicorn)
    Every call of the spawn API is caught. Its placement is read from the
    effect's live parent (+0xC0 / +0xC8, a joint matrix) or from the matrix
    it was given.
-2. Every command of CComEm000 (vtable 0x1404C6A18: update in slot 2k+1, start
-   in slot 2k+2) runs for 600 motion frames on a fake enemy interface. The
-   motion frame restarts whenever the command plays an action. The interface
-   records:
+2. Every command of each command class runs for 600 motion frames on a fake
+   enemy interface (update in vtable slot 2k+1, start in slot 2k+2; the
+   vtable ends at its first entry outside .text). The motion frame restarts
+   whenever the command plays an action. The interface records:
    - the commands played (slot +0x20: table 1, +0x28: table 2);
    - the event codes sent (slot +0x80) and the frame each was sent at.
-3. The command tables of CEm000..CEm004 (byte pairs bank, action) are copied
-   as they are.
+   Command classes (RTTI) and the enemy classes whose constructors create
+   them: CComEm000 0x1404C6A18 (CEm000..CEm004 and CEm007, constructor
+   0x140062A00), CComEm005 0x1404C7310 (CEm005, 0x14006CCE0), CComEm006
+   0x1404C75E0 (CEm006, 0x14006E560), CComEm008 0x1404C7EA0 (CEm008,
+   0x1400798F0).
+3. The command tables of each enemy class (byte pairs bank, action; the
+   third and fourth pointers of the class's static descriptor in .data) are
+   copied as they are.
 
 Only codes, ids, joints, frames and table entries leave this script.
 """
@@ -36,12 +42,22 @@ EXE, OUT = sys.argv[1], sys.argv[2]
 B, PAGE = 0x140000000, 0x1000
 SPAWN = {0x1402E7A90: 'a90', 0x1402E7AB0: 'ab0', 0x1402E7CA0: 'ca0',
          0x140312720: 'P', 0x1402E3B10: 'E', 0x1402EBA10: 'G', 0x140324460: 'V'}
-HANDLER, COMMANDS = 0x1401C3130, 0x1404C6A18
-TABLES = [('CEm000', 0x1405A3300, 0x1405A31E8), ('CEm001', 0x1405A4370, 0x1405A4278),
-          ('CEm002', 0x1405A54B0, 0x1405A53A8), ('CEm003', 0x1405A6410, 0x1405A6318),
-          ('CEm004', 0x1405A7050, 0x1405A6F68)]
+HANDLER = 0x1401C3130
+COMMAND_CLASSES = [('CComEm000', 0x1404C6A18), ('CComEm005', 0x1404C7310), ('CComEm006', 0x1404C75E0),
+                   ('CComEm008', 0x1404C7EA0)]
+# (enemy class, table 1, table 2, command class). Descriptors in .data:
+# CEm000 0x1405A3EC0 .. CEm004 0x1405A74E0, CEm006 0x1405A8B10, CEm007
+# 0x1405A9920, CEm008 0x1405AA580; CEm005's second table lies in .bss.
+TABLES = [('CEm000', 0x1405A3300, 0x1405A31E8, 'CComEm000'), ('CEm001', 0x1405A4370, 0x1405A4278, 'CComEm000'),
+          ('CEm002', 0x1405A54B0, 0x1405A53A8, 'CComEm000'), ('CEm003', 0x1405A6410, 0x1405A6318, 'CComEm000'),
+          ('CEm004', 0x1405A7050, 0x1405A6F68, 'CComEm000'), ('CEm005', 0x1405A79E0, 0x140CA80E0, 'CComEm005'),
+          ('CEm006', 0x1405A8320, 0x1405A8218, 'CComEm006'), ('CEm007', 0x1405A8FD0, 0x1405A8EB8, 'CComEm000'),
+          ('CEm008', 0x1405A9E30, 0x1405A9D18, 'CComEm008')]
 TABLE_ENTRIES = 128
 STUB, FAKE, RET = 0x20000000, 0x21000000, 0x30000000
+# Intel syntax for GNU objdump (-M intel) or LLVM objdump (macOS).
+SYNTAX = '-M intel' if 'GNU' in subprocess.run(['objdump', '--version'], capture_output=True, text=True).stdout \
+    else '--x86-asm-syntax=intel'
 
 data = open(EXE, 'rb').read()
 pe = struct.unpack_from('<I', data, 0x3c)[0]
@@ -178,15 +194,16 @@ def scale_at(site):
     """The uniform scale the handler gives the spawn matrix before `site`:
     the vector its scale helper 0x1403304F0 multiplies by (read from the
     code, as the emulated matrix helpers are not exact)."""
-    asm = subprocess.run(['objdump', '-d', '-M', 'intel', '--no-show-raw-insn', '--start-address=%#x' % (site - 0x60),
+    asm = subprocess.run(['objdump', '-d'] + SYNTAX.split() + [ '--no-show-raw-insn', '--start-address=%#x' % (site - 0x60),
                           '--stop-address=%#x' % (site + 5), EXE], capture_output=True, text=True).stdout
-    lines = [l for l in asm.splitlines() if re.match(r'\s+[0-9a-f]+:', l)]
+    lines = [l for l in asm.splitlines() if re.match(r'\s*[0-9a-f]+:', l)]
     vector = None
     for line in lines:
-        m = re.search(r'movaps\s+xmm0,XMMWORD PTR \[rip\+0x[0-9a-f]+\]\s+# 0x([0-9a-f]+)', line)
+        # GNU: "movaps xmm0,XMMWORD PTR [rip+0x..]  # 0x..."; LLVM: "movaps xmm0, xmmword ptr [rip + 0x..] # 0x..."
+        m = re.search(r'movaps\s+xmm0,\s*xmmword ptr \[rip ?\+ ?0x[0-9a-f]+\]\s+# 0x([0-9a-f]+)', line, re.I)
         if m:
             vector = int(m.group(1), 16)
-        if 'call   0x1403304f0' in line and vector is not None:
+        if re.search(r'call\s+0x1403304f0\b', line) and vector is not None:
             x, y, z, _ = rdata_floats(vector, 4)
             if abs(x - y) < 1e-6 and abs(y - z) < 1e-6:
                 return round(x, 4)
@@ -229,42 +246,61 @@ for etype, tag in ((0, 0), (0x1A, 1)):
 
 # ---- 2. the commands --------------------------------------------------------
 fake_vtable = alloc(0x800, struct.pack('<256Q', *[FAKE + 8 * i for i in range(256)]))
-slots = [u64(COMMANDS + 8 * i) for i in range(256)]
+pe_sections = []
+for i in range(struct.unpack_from('<H', data, pe + 6)[0]):
+    o = pe + 24 + struct.unpack_from('<H', data, pe + 20)[0] + 40 * i
+    pe_sections.append((data[o:o + 8].rstrip(b'\0'), struct.unpack_from('<I', data, o + 12)[0],
+                        struct.unpack_from('<I', data, o + 8)[0]))
+TEXT = [(B + va, B + va + vs) for name, va, vs in pe_sections if name == b'.text'][0]
+
+
+def vtable_slots(vtable):
+    out = []
+    for i in range(512):
+        v = u64(vtable + 8 * i)
+        if not TEXT[0] <= v < TEXT[1]:
+            break
+        out.append(v)
+    return out
+
+
 spawning_codes = {r[0] for r in handler_rows if r[1] == 0}
 events = set()
-for k in range(127):
-    update, start = slots[2 * k + 1], slots[2 * k + 2]
-    for flag in (0, 1):
-        face = alloc(0x4000)
-        mu.mem_write(face, struct.pack('<Q', fake_vtable))
-        cmd = alloc(0x400)
-        mu.mem_write(cmd, struct.pack('<Q', COMMANDS))
-        mu.mem_write(cmd + 0xE0, struct.pack('<Q', face))
-        mu.mem_write(cmd + 0x20, struct.pack('<Q', alloc(0x100)))
-        mu.mem_write(cmd + 0x8, struct.pack('<Q', alloc(0x100)))
-        mu.mem_write(cmd + 0xD0, struct.pack('<Q', fake_vtable))
-        state.update(frame=0.0, flag=flag, log=[], base=0, step=0)
-        if not call(start, [cmd], 200000):
-            continue
-        for f in range(600):
-            state['step'] = f
-            state['frame'] = float(f - state['base'])
-            if not call(update, [cmd], 200000):
-                break
-        playing, last = None, {}
-        for entry in state['log']:
-            kind, table, value, frame = entry
-            if kind == 'play':
-                playing, last = (table, value), {}
+for cls, commands in COMMAND_CLASSES:
+    slots = vtable_slots(commands)
+    for k in range((len(slots) - 1) // 2):
+        update, start = slots[2 * k + 1], slots[2 * k + 2]
+        for flag in (0, 1):
+            face = alloc(0x4000)
+            mu.mem_write(face, struct.pack('<Q', fake_vtable))
+            cmd = alloc(0x400)
+            mu.mem_write(cmd, struct.pack('<Q', commands))
+            mu.mem_write(cmd + 0xE0, struct.pack('<Q', face))
+            mu.mem_write(cmd + 0x20, struct.pack('<Q', alloc(0x100)))
+            mu.mem_write(cmd + 0x8, struct.pack('<Q', alloc(0x100)))
+            mu.mem_write(cmd + 0xD0, struct.pack('<Q', fake_vtable))
+            state.update(frame=0.0, flag=flag, log=[], base=0, step=0)
+            if not call(start, [cmd], 200000):
                 continue
-            if playing is None or value not in spawning_codes:
-                continue
-            # A code sent on every frame past its gate is one event.
-            if last.get(value) == frame - 1:
+            for f in range(600):
+                state['step'] = f
+                state['frame'] = float(f - state['base'])
+                if not call(update, [cmd], 200000):
+                    break
+            playing, last = None, {}
+            for entry in state['log']:
+                kind, table, value, frame = entry
+                if kind == 'play':
+                    playing, last = (table, value), {}
+                    continue
+                if playing is None or value not in spawning_codes:
+                    continue
+                # A code sent on every frame past its gate is one event.
+                if last.get(value) == frame - 1:
+                    last[value] = frame
+                    continue
                 last[value] = frame
-                continue
-            last[value] = frame
-            events.add((playing[0], playing[1], frame, value))
+                events.add((cls, playing[0], playing[1], frame, value))
 
 # ---- 3. the class tables ----------------------------------------------------
 
@@ -282,12 +318,13 @@ with open(OUT, 'w') as out:
     for code, tag, kind, ident, place, joint, mode, scale in handler_rows:
         out.write("EM000_HANDLER_ROW(0x%02X, %d, '%s', %d, %d, %d, %d, %.4fF)\n"
                   % (code, tag, kind, ident, PLACE[place], joint, mode, scale))
-    out.write('#endif\n#ifdef EM000_COMMAND_EVENT\n// {table 1 or 2, command, frame, code}\n')
-    for table, command, frame, code in sorted(events):
-        out.write('EM000_COMMAND_EVENT(%d, 0x%02X, %.1fF, 0x%02X)\n' % (table, command, frame, code))
-    out.write('#endif\n#ifdef EM000_CLASS_TABLES\n// {class, table 1 (bank, action) x %d, table 2}\n' % TABLE_ENTRIES)
-    for name, t1, t2 in TABLES:
+    out.write('#endif\n#ifdef EM000_COMMAND_EVENT\n// {command class, table 1 or 2, command, frame, code}\n')
+    for cls, table, command, frame, code in sorted(events):
+        out.write('EM000_COMMAND_EVENT("%s", %d, 0x%02X, %.1fF, 0x%02X)\n' % (cls, table, command, frame, code))
+    out.write('#endif\n#ifdef EM000_CLASS_TABLES\n'
+              '// {class, command class, table 1 (bank, action) x %d, table 2}\n' % TABLE_ENTRIES)
+    for name, t1, t2, cls in TABLES:
         row = ', '.join('{%d, %d}' % p for p in pairs(t1) + pairs(t2))
-        out.write('EM000_CLASS_TABLES("%s", %s)\n' % (name, row))
+        out.write('EM000_CLASS_TABLES("%s", "%s", %s)\n' % (name, cls, row))
     out.write('#endif\n')
 print('handler rows', len(handler_rows), 'command events', len(events))
