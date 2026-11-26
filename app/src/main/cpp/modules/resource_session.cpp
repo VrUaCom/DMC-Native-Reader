@@ -620,13 +620,21 @@ void assess_health(Session* session, std::string_view name, std::span<const std:
 
 std::unique_ptr<Session> open_session(std::string_view name,
     const std::uint8_t* bytes, std::size_t size) {
+    return open_session_retaining(name, bytes, size, nullptr);
+}
+
+std::unique_ptr<Session> open_session_retaining(std::string_view name, const std::uint8_t* bytes, std::size_t size,
+                                                std::shared_ptr<const std::vector<std::uint8_t>>* opened) {
+    if (opened != nullptr) opened->reset();
     // An archive of zlib-compressed files opens as the archive they make, and
     // a texture bundle with uncompressed textures with them as BC3.
     if (bytes != nullptr) {
         const std::span<const std::uint8_t> file{bytes, size};
         slot_inflate::Expanded what;
         if (auto expanded = slot_inflate::expand(file, &what)) {
-            auto session = open_session(name, expanded->data(), expanded->size());
+            auto rebuilt = std::make_shared<const std::vector<std::uint8_t>>(std::move(*expanded));
+            auto session = open_session(name, rebuilt->data(), rebuilt->size());
+            if (session && opened != nullptr) *opened = rebuilt;
             if (session) {
                 if (what.inflated > 0U) {
                     if (!session->detail.empty()) session->detail += "\n";
@@ -640,7 +648,9 @@ std::unique_ptr<Session> open_session(std::string_view name,
             return session;
         }
         if (auto compressed = ptx_rgba::compress(file)) {
-            auto session = open_session(name, compressed->data(), compressed->size());
+            auto rebuilt = std::make_shared<const std::vector<std::uint8_t>>(std::move(*compressed));
+            auto session = open_session(name, rebuilt->data(), rebuilt->size());
+            if (session && opened != nullptr) *opened = rebuilt;
             if (session) {
                 if (!session->detail.empty()) session->detail += "\n";
                 session->detail += "Its uncompressed textures are shown encoded as BC3 (DXT5).";
@@ -650,6 +660,9 @@ std::unique_ptr<Session> open_session(std::string_view name,
     }
     auto session = open_session_unchecked(name, bytes, size);
     if (session && bytes != nullptr) assess_health(session.get(), name, std::span<const std::uint8_t>{bytes, size});
+    if (session && opened != nullptr && bytes != nullptr) {
+        *opened = std::make_shared<const std::vector<std::uint8_t>>(bytes, bytes + size);
+    }
     return session;
 }
 

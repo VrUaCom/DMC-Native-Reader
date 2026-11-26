@@ -94,7 +94,11 @@ typedef struct dmc_slot_meta {
  * (typed format) or OPAQUE (no module format) even without a parent-relative
  * mapping; only a child with neither is EMPTY. Derived UV slots are OPAQUE
  * with an empty family. When no validated mapping exists, offset and length
- * are 0 and bounds_valid is 0 for every status. Never returns raw slot bytes. */
+ * are 0 and bounds_valid is 0 for every status. Never returns raw slot bytes.
+ * The span is in the bytes the Reader parsed: for an archive stored with
+ * zlib-compressed slots (or uncompressed PTX textures it shows as BC3) that is
+ * the archive it rebuilt, not the file; decode such a child with
+ * dmc_child_texture / dmc_child_effect_bank instead of slicing the file. */
 bool dmc_child_meta(const dmc_session* parent, size_t index, dmc_slot_meta* out);
 
 /* A file opened as a source for dmc_assemble or dmc_compose: the file
@@ -772,12 +776,196 @@ dmc_strings* dmc_texture_format_labels(void);
  * session, the caller's. *detail (when given) receives the core's report. */
 dmc_session* dmc_reencode_textures(const dmc_session* session, const char* format, bool force_dx10, char** detail);
 
+/* ---- Decoded payloads for an engine (API v4) ----------------------------- */
+
+/* For a host with its own file system (a game engine): it reads a container
+ * through its VFS, opens it with dmc_open_source, maps a child with
+ * dmc_child_meta, slices the child's bytes itself and passes them here. The
+ * calls run the Reader's canonical parsers and return what an engine can
+ * consume directly. Results are caller-owned copies: they keep no pointer
+ * into the input bytes or into any session, and the input may be freed
+ * after the call. Only dmc_child_* take the session lock (to find the
+ * child); a result is read-only and may be read from any thread. Pixels are never re-encoded or decoded to RGBA:
+ * a texture comes back as the block-compressed levels the file holds. */
+
+typedef uint32_t dmc_pixel_format;  /* fixed width: values are uint32_t */
+enum {
+    DMC_PIXELS_BC1       = 1u,   /* 8-byte 4x4 blocks (DXT1) */
+    DMC_PIXELS_BC2       = 2u,   /* 16-byte blocks (DXT2/DXT3) */
+    DMC_PIXELS_BC3       = 3u,   /* 16-byte blocks (DXT4/DXT5) */
+    DMC_PIXELS_BC4_UNORM = 4u,   /* 8-byte blocks */
+    DMC_PIXELS_BC4_SNORM = 5u,
+    DMC_PIXELS_BC5_UNORM = 6u,   /* 16-byte blocks */
+    DMC_PIXELS_BC5_SNORM = 7u,
+    DMC_PIXELS_BC6H_UF16 = 8u,
+    DMC_PIXELS_BC6H_SF16 = 9u,
+    DMC_PIXELS_BC7       = 10u
+};
+
+typedef struct dmc_texture_level {
+    uint32_t width;              /* pixels, at least 1 */
+    uint32_t height;
+    uint32_t row_bytes;          /* bytes of one row of 4x4 blocks */
+    uint32_t block_rows;         /* rows of blocks: size == row_bytes * block_rows */
+    uint64_t offset;             /* into dmc_texture.bytes */
+    uint64_t size;
+} dmc_texture_level;
+
+typedef struct dmc_texture {
+    uint32_t width;              /* level 0 */
+    uint32_t height;
+    uint32_t mip_count;          /* entries in `levels`, at least 1 */
+    dmc_pixel_format format;
+    uint32_t block_bytes;        /* 8 or 16 */
+    uint8_t srgb;                /* a DX10 *_SRGB format */
+    uint8_t premultiplied;       /* legacy DXT2 / DXT4 */
+    uint8_t wrapped;             /* 1: the input was a 0x70-byte texture descriptor followed by the DDS */
+    uint8_t reserved;
+    const dmc_texture_level* levels;  /* level 0 first */
+    const uint8_t* bytes;        /* every level, back to back, exactly as the DDS stores them */
+    uint64_t size;
+} dmc_texture;
+
+/* A texture from a DDS file, or from a wrapped texture: a TEX slot (a
+ * 0x70-byte texture descriptor whose declared size is exactly the DDS that
+ * follows). NULL when the bytes are neither or the DDS is not a block format
+ * the Reader reads; *error (when given; free with dmc_string_free) says why. */
+dmc_texture* dmc_texture_decode(const uint8_t* bytes, size_t size, char** error);
+void dmc_texture_free(dmc_texture* texture);
+/* Child `index` of `parent` decoded the same way, from the bytes the Reader
+ * itself holds for it. Use these when the archive's slots are stored
+ * compressed: dmc_child_meta's span is then in the inflated archive the
+ * Reader rebuilt, not in the file's bytes, so a host cannot slice the file.
+ * Works for archives opened with dmc_open_source and children opened from
+ * them with dmc_open_child; NULL with *error otherwise. */
+dmc_texture* dmc_child_texture(const dmc_session* parent, size_t index, char** error);
+
+/* An effect bank (FXBANK: a PNST whose slot 0 is the `<kind> <id>` manifest
+ * and slot 1 the PNST of records), as the game's bank loader walks it. */
+typedef struct dmc_effect_bank dmc_effect_bank;
+
+typedef struct dmc_effect_record {
+    char kind;                   /* manifest letter 'A'..'Z' */
+    uint16_t id;                 /* (kind, id) is the loader's identity, not a file name */
+    uint32_t slot;               /* record slot in the inner PNST */
+    uint64_t offset;             /* the record's bytes, relative to the bank bytes parsed */
+    uint64_t length;             /* 0 when the slot is empty */
+    uint64_t companion_offset;   /* M only: the next slot (16-byte companion) */
+    uint64_t companion_length;
+    uint8_t registered;          /* 1 when the game's loader registers this kind (A C E G M P T V) */
+} dmc_effect_record;
+
+/* NULL when the bytes are no effect bank; *error (when given) says why. The
+ * bank keeps its own copy of the bytes. */
+dmc_effect_bank* dmc_effect_bank_parse(const uint8_t* bytes, size_t size, char** error);
+/* Child `index` of `parent` as an effect bank (see dmc_child_texture). */
+dmc_effect_bank* dmc_child_effect_bank(const dmc_session* parent, size_t index, char** error);
+void dmc_effect_bank_free(dmc_effect_bank* bank);
+size_t dmc_effect_bank_count(const dmc_effect_bank* bank);
+/* Record `index` in manifest order; false (and *out zeroed) past the end. */
+bool dmc_effect_bank_record(const dmc_effect_bank* bank, size_t index, dmc_effect_record* out);
+/* The first record with this (kind, id); false when there is none. */
+bool dmc_effect_bank_find(const dmc_effect_bank* bank, char kind, uint16_t id, size_t* index);
+
+/* Typed views of one record. Each returns NULL / false when the record is
+ * not of that kind or too short for the view. Fields are the ones the
+ * game's consumers read; bytes the view does not name stay in the record
+ * (offset / length above) for the host to read itself. */
+
+/* T: the record's texture (a 0x70-byte descriptor, then a DDS with mips). */
+dmc_texture* dmc_effect_texture(const dmc_effect_bank* bank, size_t index, char** error);
+
+typedef struct dmc_sprite_frame {
+    uint16_t x, y, w, h;         /* in the texture's pixels */
+} dmc_sprite_frame;
+
+/* A: a sprite animation over one T texture. */
+typedef struct dmc_effect_sprite {
+    uint8_t texture;             /* T id */
+    uint8_t frame_time;          /* ticks per frame */
+    uint8_t loop;
+    uint8_t loop_frame;          /* the frame a looping animation restarts at */
+    size_t frame_count;
+    const dmc_sprite_frame* frames;
+} dmc_effect_sprite;
+dmc_effect_sprite* dmc_effect_sprite_get(const dmc_effect_bank* bank, size_t index);
+void dmc_effect_sprite_free(dmc_effect_sprite* sprite);
+
+/* E: one sprite effect. Groups whose `*_known` flag is 0 were not in the
+ * record and hold defaults. */
+typedef struct dmc_effect_sprite_desc {
+    uint8_t mode;
+    uint8_t animation_gate;      /* 1 with animation != 0xFFFF: draw through the A record */
+    uint16_t texture;            /* T id */
+    uint16_t animation;          /* A id, 0xFFFF none */
+    dmc_sprite_frame rectangle;  /* used when no animation runs */
+    int32_t lifetime_ticks;
+    uint8_t lifetime_known;
+    uint8_t held_by_parent;      /* lives until its parent retires it */
+    uint8_t geometry_known;
+    uint8_t colour_known;
+    float size[3];               /* effect-local units */
+    float pivot[3];
+    float scale[3];
+    float rotation_degrees[3];
+    uint8_t orientation;
+    uint8_t blend;               /* 2 additive, otherwise alpha */
+} dmc_effect_sprite_desc;
+bool dmc_effect_sprite_desc_get(const dmc_effect_bank* bank, size_t index, dmc_effect_sprite_desc* out);
+
+/* V: a composite: child records placed with their own transforms. */
+typedef struct dmc_effect_child {
+    uint8_t kind;                /* 0 P, 1 E, 2 G, 3 V */
+    uint16_t id;
+    int16_t activation_offset;
+    float translation[3];
+    float rotation_degrees[3];
+    float scale[3];
+} dmc_effect_child;
+typedef struct dmc_effect_composite {
+    size_t count;
+    const dmc_effect_child* children;
+} dmc_effect_composite;
+dmc_effect_composite* dmc_effect_composite_get(const dmc_effect_bank* bank, size_t index);
+void dmc_effect_composite_free(dmc_effect_composite* composite);
+
+/* G: a generator. Fields keep their record offsets as names: their
+ * gameplay meaning is not settled, only that the game reads them. */
+typedef struct dmc_effect_generator {
+    uint8_t mode;
+    uint8_t mode_30;
+    uint8_t value_59;
+    uint16_t c_id;               /* C record it spawns */
+    uint16_t steps_40;
+    int32_t value_18;
+    int32_t value_20;
+    float value_38;
+    float value_3c;
+    float value_50;
+    float value_54;
+} dmc_effect_generator;
+bool dmc_effect_generator_get(const dmc_effect_bank* bank, size_t index, dmc_effect_generator* out);
+
+/* P: a particle system's root: version, subtype (0..5) and its child
+ * targets, as offsets into the record's bytes. */
+typedef struct dmc_effect_particles {
+    uint32_t version;
+    uint8_t subtype;
+    uint32_t root_offset;
+    uint32_t list_offset;
+    size_t target_count;
+    const uint32_t* target_offsets;
+} dmc_effect_particles;
+dmc_effect_particles* dmc_effect_particles_get(const dmc_effect_bank* bank, size_t index);
+void dmc_effect_particles_free(dmc_effect_particles* particles);
+
 /* The C API's version: a shell checks it was built against the same core.
- * v3 adds dmc_child_meta. A version check is necessary but not sufficient
+ * v3 adds dmc_child_meta; v4 adds the decoded payloads (dmc_texture_decode,
+ * dmc_effect_bank_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 3
+#define DMC_API_VERSION 4
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */

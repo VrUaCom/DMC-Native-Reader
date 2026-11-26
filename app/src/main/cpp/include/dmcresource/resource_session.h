@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -158,6 +159,27 @@ struct Session {
     std::shared_ptr<const std::vector<std::uint8_t>> container_source;
     std::string container_name;
     int container_slot{-1};
+
+    // The bytes the children's source spans are relative to (for an archive
+    // stored with zlib-compressed slots, the inflated archive the core rebuilt,
+    // not the file), kept only for sessions an engine host opened through
+    // dmc_open_source and for children opened from them: the C API's
+    // dmc_child_texture / dmc_child_effect_bank read a child's payload here.
+    // A child shares its parent's buffer as a sub-range. Never shown or saved.
+    struct SpanSource final {
+        std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+        std::size_t offset{};
+        std::size_t size{};
+
+        [[nodiscard]] bool available() const noexcept {
+            return bytes != nullptr && offset <= bytes->size() && size <= bytes->size() - offset;
+        }
+        [[nodiscard]] std::span<const std::uint8_t> view() const noexcept {
+            if (!available()) return {};
+            return std::span<const std::uint8_t>{*bytes}.subspan(offset, size);
+        }
+    };
+    SpanSource span_source;
 
     // SHW shadow hulls placed on this session's models (PAC assembly).
     std::vector<shadow::ShadowBinding> shadow_bindings;
@@ -382,6 +404,12 @@ struct CompositePartState final {
 [[nodiscard]] const ImagePreview* session_child_preview(
     const Session* session, int index, ImagePreview* scratch);
 [[nodiscard]] std::unique_ptr<Session> open_session_child(const Session* session, int index);
+// open_session, also handing back the bytes the session's child spans are
+// relative to: the inflated / BC3-rewritten archive when the file needed it,
+// else a copy of the file. *opened is left empty when the file did not open.
+[[nodiscard]] std::unique_ptr<Session> open_session_retaining(
+    std::string_view name, const std::uint8_t* bytes, std::size_t size,
+    std::shared_ptr<const std::vector<std::uint8_t>>* opened);
 // The files of a session that opens as a scene but is an archive (a
 // cutscene's PAC): the same children as a file gallery, nothing drawn.
 [[nodiscard]] std::unique_ptr<Session> open_files_view(const Session* session);
