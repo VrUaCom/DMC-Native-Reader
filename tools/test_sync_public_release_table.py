@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import copy
+import hashlib
+import io
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import sync_public_release_table as sync
@@ -47,6 +50,32 @@ class ReleaseTable(unittest.TestCase):
             sync.select(rows)
         with self.assertRaises(ValueError):
             sync.select([])
+
+    def test_cached_audit_and_changed_asset(self):
+        payload = b"asset"
+        rows = [rel("linux-v1", "2026-02-02", ["linux.tar.gz"])]
+        asset = rows[0]["assets"][0]
+        asset.update(size=len(payload), id=9, updated_at="2026-02-02",
+                     digest="sha256:" + hashlib.sha256(payload).hexdigest(), download_count=7)
+        receipts = {}
+        selected = sync.select(rows)
+        original_key = sync.audit_key(selected)
+        with patch.object(sync, "urlopen", return_value=io.BytesIO(payload)) as network:
+            report = sync.verify(selected, receipts)
+            self.assertEqual(report[0]["status"], "verified")
+            self.assertEqual(network.call_count, 1)
+        with patch.object(sync, "urlopen", side_effect=AssertionError("cache should avoid downloading")):
+            report = sync.verify(selected, receipts)
+            self.assertEqual(report[0]["status"], "cached-verified")
+            self.assertFalse(report[0]["download_attempted"])
+        asset["download_count"] = 8
+        self.assertEqual(sync.audit_key(sync.select(rows)), original_key)
+        self.assertEqual(sync.download_metrics(rows)["total"], 8)
+        asset["updated_at"] = "2026-02-03"
+        self.assertNotEqual(sync.audit_key(sync.select(rows)), original_key)
+        with patch.object(sync, "urlopen", return_value=io.BytesIO(payload)) as network:
+            self.assertEqual(sync.verify(sync.select(rows), receipts)[0]["status"], "verified")
+            self.assertEqual(network.call_count, 1)
 
     def test_readme_markers(self):
         document = (sync.ROOT / "README.md").read_text(encoding="utf-8")
