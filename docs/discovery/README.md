@@ -7,3 +7,7 @@ Manual read-only byte audit: `python tools/sync_public_release_table.py --verify
 Manual generation: `python tools/sync_public_release_table.py --write`.
 
 The Modding Hub independently refreshes its release inventory from the same GitHub release metadata. The reviewed capability matrix is a distinct evidence record. See [launch kit](launch-kit.md) for owner-controlled external publishing and measurement.
+
+## Download metrics and byte receipts
+
+Scheduled jobs capture the raw GitHub package download counters before this run's audit, excluding checksum sidecars and source archives. They record this run's audit download attempts separately. Counters are not unique users, and earlier CI, retries and maintainer traffic can affect them. The downloadable metrics artifact is a snapshot, not a permanent analytics store. Verified byte receipts are reused only for matching tag, file, asset ID, update timestamp, size and digest. Cached evidence is labeled with its original verification timestamp; a missing cache or changed identity triggers a new bounded download. No device acceptance is inferred.
