@@ -2,7 +2,7 @@
 
 **DMC Native Reader** is a native 3D model viewer, texture viewer, animation player and game asset inspector for **Devil May Cry 3: Special Edition**, as distributed in **Devil May Cry HD Collection (DMC3 HD)**. It helps modders and researchers open and inspect supported DMC3 resources without editing original game files, using a reusable **C++23** core and canonical DMC Rengine read-side architecture.
 
-Public packages exist for Android, Windows x64, Linux x86_64 and unsigned iOS, with different release and validation levels. Features vary by platform and build.
+Public package availability is tracked below by platform. Features, installation requirements and validation levels vary by build.
 
 **[GitHub Releases](https://github.com/VrUaCom/DMC-Native-Reader/releases)** · **[Nexus Mods](https://www.nexusmods.com/devilmaycryhdcollection/mods/533)** · **[DMC Modding Hub](https://vruacom.github.io/dmc-rengine-cpp/)** · **[File format capabilities](https://vruacom.github.io/dmc-rengine-cpp/capabilities/)**
 
@@ -23,19 +23,22 @@ Native Reader opens supported resources read-only. The NBZ guide describes a sep
 
 Choose a package for your operating system. Public artifacts, accepted source baselines and device-test builds are not interchangeable.
 
-| Platform | Public package | Status |
-| --- | --- | --- |
-| Android (arm64-v8a) | [v151 / 1.0.124](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) | Debug-signed device-test APK; emulator checked, physical-phone acceptance not reported for this build |
-| Windows x64 | [v1.0.0 Preview](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.0.0-preview) | Portable technical preview |
-| Linux x86_64 | [v1.0.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.0.0) | Initial standalone desktop release; portable tar.gz and SHA-256 manifest attached |
-| iOS | [Unsigned IPA](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-latest) | Unsigned preview; requires signing before installation |
+<!-- BEGIN GENERATED PUBLIC RELEASES -->
+| Platform | Most recently published package-bearing tag | Files | Release boundary |
+| --- | --- | ---: | --- |
+| Android | [android-v151-1.0.124](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) | 2 | Device-test APK; no physical-phone acceptance claimed |
+| Windows | [windows-v1.0.0-preview](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.0.0-preview) | 1 | Technical preview |
+| Linux | [linux-v1.0.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.0.0) | 1 | Public release; check notes and validation |
+| iOS | [ios-unsigned-latest](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-latest) | 1 | Unsigned; signing required |
+| macOS | No recognized public package | — | Not established |
+<!-- END GENERATED PUBLIC RELEASES -->
+
+The table is generated from public GitHub release metadata. A tag may contain more than one package; select the exact asset and review its release notes. This is not a stable-release or physical-device acceptance registry.
 
 - Accepted Android v68 / 1.0.41 baseline: [release notes](docs/releases/android-v68-1.0.41.md).
-- Windows is an earlier public snapshot; do not assume parity with the Android development line.
-- The Linux release notes describe an AppImage, but the public release currently attaches the portable archive rather than a separate AppImage.
-- No standalone macOS package is listed in GitHub Releases at the time of this update.
-
-Release inventory checked 2026-11-28. See [all releases](https://github.com/VrUaCom/DMC-Native-Reader/releases) for subsequent builds and download checksums where provided.
+- The Windows v1.0.0 technical preview is an earlier snapshot; do not assume parity with Android development builds.
+- The initial Linux v1.0.0 notes describe an AppImage, but that release attached a portable archive rather than a separate AppImage when reviewed on 2026-11-28.
+- See [all releases](https://github.com/VrUaCom/DMC-Native-Reader/releases) for exact downloads and available checksums.
 
 ## Quick start: open DMC3 game assets
 
@@ -154,11 +157,11 @@ Accepted baseline (not the newest public test APK):
 - package: `com.dmcrengine.nativereader`
 - native language: target-scoped **C++23**
 
-See [Android v68 release notes](docs/releases/android-v68-1.0.41.md). The newer [v151 / 1.0.124 device-test APK](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) is published from `NR-Luna-v73` and is not a production release.
+See [Android v68 release notes](docs/releases/android-v68-1.0.41.md). The [v151 / 1.0.124 device-test APK](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) is published from `NR-Luna-v73` and is not a production release.
 
 ## Windows
 
-The public Windows build is currently **v1.0.0 Preview**.
+The **Windows v1.0.0 Preview** is a documented public baseline; see the generated release table for newer packages.
 
 It is a portable Windows x64 technical preview with read-only MOD / SCM / DDS / PTX viewing from the shared native architecture. Windows parity with the newer Android line is active work and should be described as such until a newer Windows release is published.
 
