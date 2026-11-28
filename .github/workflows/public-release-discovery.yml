@@ -1,0 +1,69 @@
+name: Public release discovery
+
+on:
+  pull_request:
+    paths:
+      - README.md
+      - tools/sync_public_release_table.py
+      - tools/test_sync_public_release_table.py
+      - .github/workflows/public-release-discovery.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/sync_public_release_table.py
+      - tools/test_sync_public_release_table.py
+      - .github/workflows/public-release-discovery.yml
+  release:
+    types: [published, edited, deleted]
+  schedule:
+    - cron: '13 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release-discovery-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'refs/heads/main' }}
+          persist-credentials: false
+      - run: python3 tools/test_sync_public_release_table.py
+
+  refresh:
+    if: github.event_name != 'pull_request' && github.repository == 'VrUaCom/DMC-Native-Reader' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify current public package bytes and regenerate README
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/sync_public_release_table.py --verify-report release-byte-audit.json --write
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-reader-release-byte-audit
+          path: release-byte-audit.json
+          if-no-files-found: warn
+      - name: Publish only generated README changes
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- README.md; then exit 0; fi
+          test "$(git diff --name-only)" = README.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md
+          git commit -m 'docs: refresh generated public release table'
+          git push origin HEAD:main
