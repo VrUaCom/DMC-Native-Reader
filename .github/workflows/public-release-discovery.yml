@@ -7,6 +7,12 @@ on:
       - tools/sync_public_release_table.py
       - tools/test_sync_public_release_table.py
       - .github/workflows/public-release-discovery.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/sync_public_release_table.py
+      - tools/test_sync_public_release_table.py
+      - .github/workflows/public-release-discovery.yml
   release:
     types: [published, edited, deleted]
   schedule:
@@ -26,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'refs/heads/main' }}
           persist-credentials: false
       - run: python3 tools/test_sync_public_release_table.py
 
