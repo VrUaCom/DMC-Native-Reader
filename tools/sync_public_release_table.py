@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -102,8 +103,54 @@ def replace_block(document, block):
     return document[:left] + block + document[right + len(END):]
 
 
-def verify(selected):
-    """Download package bytes without executing them; compare reported digest and size."""
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def audit_identity(rel, asset):
+    # Include mutable-release identity as well as digest and size.
+    return json.dumps([rel["tag_name"], asset["name"], asset.get("id"),
+                       asset.get("updated_at"), asset["size"], asset.get("digest")],
+                      separators=(",", ":"))
+
+
+def audit_key(selected):
+    keys = sorted(audit_identity(rel, asset)
+                  for rel, assets in selected.values() for asset in assets)
+    return hashlib.sha256(json.dumps(keys).encode()).hexdigest()
+
+
+def download_metrics(releases):
+    rows = []
+    for rel in releases:
+        tag = rel.get("tag_name")
+        match = TAG.fullmatch(tag) if isinstance(tag, str) else None
+        if rel.get("draft") or not match:
+            continue
+        for asset in rel.get("assets", []):
+            name = asset.get("name")
+            count = asset.get("download_count")
+            if (asset.get("state") == "uploaded" and isinstance(name, str)
+                    and ASSET.fullmatch(name) and type(count) is int and count >= 0):
+                rows.append({"platform": match.group(1), "tag": tag, "asset": name,
+                             "asset_id": asset.get("id"), "download_count": count})
+    return {"captured_at": timestamp(),
+            "scope": "Raw GitHub package downloads before this audit; includes CI, repeat downloads and maintainer activity; not unique users.",
+            "total": sum(row["download_count"] for row in rows), "assets": rows}
+
+
+def read_receipts(path):
+    if not path or not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Invalid audit cache")
+    return data
+
+
+def verify(selected, receipts=None):
+    """Verify changed package bytes; distinguish fresh verification and cached evidence."""
+    receipts = receipts if receipts is not None else {}
     results = []
     for platform, (rel, assets) in selected.items():
         for asset in assets:
@@ -113,6 +160,17 @@ def verify(selected):
                 row["status"] = "skipped-size-or-missing-digest"
                 results.append(row)
                 continue
+            key = audit_identity(rel, asset)
+            previous = receipts.get(key)
+            if (isinstance(previous, dict) and previous.get("sha256") == expected[7:]
+                    and previous.get("size") == asset["size"]
+                    and isinstance(previous.get("verified_at"), str)
+                    and previous["verified_at"]):
+                row.update(status="cached-verified", sha256=previous["sha256"],
+                           verified_at=previous["verified_at"], download_attempted=False)
+                results.append(row)
+                continue
+            row["download_attempted"] = True
             digest = hashlib.sha256()
             count = 0
             with urlopen(Request(asset["browser_download_url"], headers={"User-Agent": "DMC-Native-Reader-byte-audit"}), timeout=60) as response:
@@ -123,6 +181,10 @@ def verify(selected):
                     digest.update(chunk)
             row["sha256"] = digest.hexdigest()
             row["status"] = "verified" if count == asset["size"] and expected == "sha256:" + row["sha256"] else "mismatch"
+            if row["status"] == "verified":
+                row["verified_at"] = timestamp()
+                receipts[key] = {"sha256": row["sha256"], "size": count,
+                                 "verified_at": row["verified_at"]}
             results.append(row)
     return results
 
@@ -131,15 +193,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--verify-report", type=Path)
+    parser.add_argument("--prepare", type=Path, help="Save one API snapshot and print the immutable audit key")
+    parser.add_argument("--snapshot", type=Path, help="Use the prepared snapshot rather than refetching")
+    parser.add_argument("--metrics-report", type=Path)
+    parser.add_argument("--receipts", type=Path)
     args = parser.parse_args()
-    if not args.write and not args.verify_report:
-        parser.error("select --write and/or --verify-report")
-    selected = select(fetch_releases())
+    if not any((args.write, args.verify_report, args.prepare, args.metrics_report)):
+        parser.error("select a generation, preparation, verification or metrics mode")
+    releases = json.loads(args.snapshot.read_text(encoding="utf-8")) if args.snapshot else fetch_releases()
+    selected = select(releases)
+    if args.prepare:
+        args.prepare.write_text(json.dumps(releases), encoding="utf-8")
+        print(audit_key(selected))
+    metrics = download_metrics(releases) if args.metrics_report else None
+    if metrics is not None:
+        args.metrics_report.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     if args.verify_report:
-        results = verify(selected)
-        args.verify_report.write_text(json.dumps({"scope": "Downloaded byte identity, not runtime acceptance", "assets": results}, indent=2) + "\n")
+        receipts = read_receipts(args.receipts)
+        results = verify(selected, receipts)
+        attempted = sum(row.get("download_attempted", False) for row in results)
+        args.verify_report.write_text(json.dumps({"scope": "Downloaded byte identity or cached past verification, not runtime acceptance",
+                                                "audit_download_attempts": attempted, "assets": results}, indent=2) + "\n")
+        if metrics is not None:
+            metrics["audit_download_attempts_this_run"] = attempted
+            args.metrics_report.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
         if any(row["status"] == "mismatch" for row in results):
             raise SystemExit("Release asset SHA-256 or size mismatch")
+        if args.receipts:
+            args.receipts.parent.mkdir(parents=True, exist_ok=True)
+            active = {audit_identity(rel, asset) for rel, assets in selected.values() for asset in assets}
+            args.receipts.write_text(json.dumps({key: value for key, value in receipts.items() if key in active}, indent=2) + "\n", encoding="utf-8")
     if args.write:
         path = ROOT / "README.md"
         old = path.read_text(encoding="utf-8")
