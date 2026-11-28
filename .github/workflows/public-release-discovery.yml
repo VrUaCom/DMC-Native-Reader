@@ -47,15 +47,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Verify current public package bytes and regenerate README
+      - name: Prepare release metadata snapshot and cache key
+        id: release_metadata
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/sync_public_release_table.py --verify-report release-byte-audit.json --write
+        run: |
+          set -euo pipefail
+          key="$(python3 tools/sync_public_release_table.py --prepare "$RUNNER_TEMP/native-reader-releases.json")"
+          echo "audit_key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore verified byte receipts
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/native-reader-byte-receipts
+          key: native-reader-receipts-v1-${{ steps.release_metadata.outputs.audit_key }}
+          restore-keys: native-reader-receipts-v1-
+      - name: Verify changed public package bytes and regenerate README
+        run: |
+          python3 tools/sync_public_release_table.py \
+            --snapshot "$RUNNER_TEMP/native-reader-releases.json" \
+            --receipts "$RUNNER_TEMP/native-reader-byte-receipts/receipts.json" \
+            --metrics-report release-download-metrics.json \
+            --verify-report release-byte-audit.json --write
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-reader-release-byte-audit
           path: release-byte-audit.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-reader-release-download-metrics
+          path: release-download-metrics.json
           if-no-files-found: warn
       - name: Publish only generated README changes
         run: |
