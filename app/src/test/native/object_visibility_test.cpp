@@ -162,6 +162,27 @@ int main() {
     // Rudra plays em026.pac's motions without its models.
     assert(m::character_kit("em027.pac").size() == 1U && m::character_kit("em027.pac")[0].start);
     assert(m::motions_only_archive("a/em027.pac", "EM026.PAC") && !m::motions_only_archive("em026.pac", "em027.pac"));
+    // Agni and Rudra wear their own waist cloth (CEm026 [this+0x3B79]): slot 4
+    // for Agni, 5 for Rudra, on body joint 12 with no offset; .clt 6 and 7.
+    {
+        const auto ar = m::archive_variants("em026.pac");
+        assert(ar.size() == 3U);
+        const auto cloth_on = [](const m::ArchiveVariant& v, std::uint32_t slot) {
+            for (std::size_t i = 0U; i < v.part_attachment_count; ++i) {
+                const auto& a = v.part_attachments[i];
+                if (a.child_model_slot == slot) {
+                    return a.host_model_slot == 1U && a.host_joint == 12U && a.explicit_offset &&
+                           a.translation == std::array<float, 3>{} && a.rotation_xyz_radians == std::array<float, 3>{};
+                }
+            }
+            return false;
+        };
+        assert(ar[0].label == "Agni" && shows(ar[0], 4U) && !shows(ar[0], 5U) && cloth_on(ar[0], 4U));
+        assert(ar[1].label == "Rudra" && shows(ar[1], 5U) && !shows(ar[1], 4U) && cloth_on(ar[1], 5U));
+        assert(!shows(ar[2], 4U) && !shows(ar[2], 5U));
+        assert(m::enemy_cloth_slot("em026.pac", 4U) == 6U && m::enemy_cloth_slot("x/EM026.PAC", 5U) == 7U);
+        assert(!m::enemy_cloth_slot("em027.pac", 4U).has_value());
+    }
 
     // A character's kit: Dante's base motions, weapons by motion bank, DT bodies.
     const auto kit = m::character_kit("PL000.pac");
