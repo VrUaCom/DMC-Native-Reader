@@ -1246,12 +1246,24 @@ std::vector<ArchiveVariant> archive_variants(std::string_view archive_name) {
     };
     // Both brothers load em026.pac (case 0x1B); brother 0 hides object 3 of
     // the body, brother 1 object 2 (0x140122ED0). Kind 2 draws both swords.
+    // Waist cloth: the pair creator 0x1401AC6D0 passes brother i + 1 as
+    // [this+0x3B79]; draw 0x140126E20 shows slot 4 for 1 (Agni) and slot 5
+    // for 2 (Rudra), and 0x140121D50 poses it from body joint 12's world
+    // (entry [this+0x11D0] +0x110) through CDraw slot 0x190 with no offset.
+    // The single creator (both swords) passes 0: no cloth.
     if (named("em026.pac") || named("em027.pac")) {
         const bool two = named("em026.pac");
-        const auto brother = [](std::string label, bool agni_sword, bool rudra_sword, std::uint32_t hidden) {
+        const auto brother = [](std::string label, bool agni_sword, bool rudra_sword, std::uint32_t hidden,
+                                std::uint32_t cloth = 0U) {
             ArchiveVariant v;
             v.label = std::move(label);
             v.include_top_level_mod_slots[v.include_top_level_mod_count++] = 1U;
+            if (cloth != 0U) {
+                // The waist cloth: posed from body joint 12's world with no offset.
+                v.include_top_level_mod_slots[v.include_top_level_mod_count++] = cloth;
+                v.part_attachments[v.part_attachment_count++] =
+                    {1U, cloth, 12U, false, true, true, {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}, true};
+            }
             if (agni_sword) {
                 v.include_top_level_mod_slots[v.include_top_level_mod_count++] = 2U;
                 v.part_attachments[v.part_attachment_count++] =
@@ -1270,8 +1282,8 @@ std::vector<ArchiveVariant> archive_variants(std::string_view archive_name) {
             return v;
         };
         if (two) {
-            out.push_back(brother("Agni", true, false, 3U));
-            out.push_back(brother("Rudra", false, true, 2U));
+            out.push_back(brother("Agni", true, false, 3U, 4U));
+            out.push_back(brother("Rudra", false, true, 2U, 5U));
             out.push_back(brother("Both swords", true, true, 0U));
         } else {
             out.push_back(brother("Rudra", false, true, 0U));

@@ -56,7 +56,7 @@ struct EnemyClothSource final {
     std::uint32_t clt_slot;
 };
 
-inline constexpr std::array<EnemyClothSource, 35> kEnemyClothSources{{
+inline constexpr std::array<EnemyClothSource, 37> kEnemyClothSources{{
     // Player devil triggers (inits 0x140212BE0, 0x140220970, 0x140225D70).
     {"pl005", 2U, 3U}, {"pl005", 4U, 5U},
     {"pl008", 2U, 3U}, {"pl008", 4U, 5U},
@@ -91,6 +91,10 @@ inline constexpr std::array<EnemyClothSource, 35> kEnemyClothSources{{
     {"em035", 52U, 53U},
     {"em030", 3U, 7U},  // CEm030 init 0x14014D8B0
     {"em031", 2U, 4U},  // CEm031 init 0x140157A10
+    // CEm026 (Agni, Rudra) init 0x140122ED0: waist cloth 4 <- .clt 6 and
+    // 5 <- .clt 7 (ClothChain_AttachPart at 0x14012334F / 0x14012339F).
+    {"em026", 4U, 6U},
+    {"em026", 5U, 7U},
 }};
 
 // Texture scroll (.tsc) slot and the model slots its CDrawUV objects drive:
