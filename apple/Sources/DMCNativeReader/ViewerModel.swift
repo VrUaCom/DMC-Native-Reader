@@ -209,6 +209,7 @@ final class ViewerModel: ObservableObject {
         sounds = next.soundRows().rows
         hitboxAttack = nil
         collisionRoles = nil
+        collisionEntries = []
         classEvents = isPicture ? [] : next.classEvents()
         dualPreview = next.hasDualPreview
         infoPreviewShown = dualPreview && next.infoPreviewActive
@@ -424,6 +425,8 @@ final class ViewerModel: ObservableObject {
     /// The character collision roles shown: nil off, else DMC_COLLISION_* bits
     /// (hit: the attacks' hitboxes; hurt + push: the body).
     @Published private(set) var collisionRoles: UInt32?
+    /// The entries of the shown roles, listed on the left while collision is on.
+    @Published private(set) var collisionEntries: [CollisionEntry] = []
     static let hitRoles = UInt32(DMC_COLLISION_HIT)
     static let bodyRoles = UInt32(DMC_COLLISION_HURT) | UInt32(DMC_COLLISION_PUSH)
 
@@ -439,10 +442,13 @@ final class ViewerModel: ObservableObject {
             }
             let label = session.selectAttack(attack)
             message = "Collision: \(label)"
-            // The core's account of what is shown sits beside the view.
+            // The core's account of what is shown sits beside the view, and its
+            // entries are listed on the left.
             collisionReport = session.collisionReport(attack: true)
+            collisionEntries = collisionReport.map(CollisionEntry.parse) ?? []
         } else {
             collisionRoles = nil
+            collisionEntries = []
             message = "Collision off"
             if collisionReport?.title == "Character collision" { collisionReport = nil }
         }
@@ -925,6 +931,26 @@ final class ViewerModel: ObservableObject {
                        bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+/// One entry of the character collision as the core's report lists it
+/// ("attack 4: bone 3, sphere #4, radius 100.0" under its role heading).
+struct CollisionEntry: Identifiable, Hashable {
+    let id: Int
+    let role: String
+    let text: String
+
+    static func parse(_ report: CollisionReport) -> [CollisionEntry] {
+        var out: [CollisionEntry] = []
+        for group in report.groups {
+            for line in group.lines.split(separator: "\n") {
+                guard line.hasPrefix("attack "), let colon = line.firstIndex(of: ":"),
+                      let id = Int(line[line.index(line.startIndex, offsetBy: 7)..<colon]) else { continue }
+                out.append(CollisionEntry(id: id, role: group.heading, text: String(line)))
+            }
+        }
+        return out
     }
 }
 

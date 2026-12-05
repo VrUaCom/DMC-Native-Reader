@@ -162,8 +162,8 @@ CollisionReport attack_collision_report(const Session* session) {
         }
     };
     report.summary = (binding->name.empty() ? std::string{"This model"} : binding->name) + ": " +
-                     plural(used.size(), "attack", "attacks") + " used of " + std::to_string(binding->attacks.size()) +
-                     " entries, " + plural(binding->shapes.size(), "shape", "shapes") +
+                     plural(used.size(), "entry", "entries") + " shown of " + std::to_string(binding->attacks.size()) +
+                     ", " + plural(binding->shapes.size(), "shape", "shapes") +
                      ". Each entry places one shape on one bone; its mask says what the shape does (dmc3.exe "
                      "0x1402CCD60, 0x14005A7F0, 0x14005B180): hit (1) strikes the other factions, hurt (2) can be "
                      "struck by anyone, push (4) keeps bodies apart. Now shown: " +

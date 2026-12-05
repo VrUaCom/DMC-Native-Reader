@@ -471,7 +471,7 @@ int main() {
             dmcresource::Session fighter;
             fighter.collision = binding;
             const auto attacks = act::attack_collision_report(&fighter);
-            assert(attacks.summary.find("2 attacks used of 3 entries, 2 shapes") != std::string::npos);
+            assert(attacks.summary.find("2 entries shown of 3, 2 shapes") != std::string::npos);
             assert(attacks.groups.size() == 3U && attacks.groups[0].heading == "Shapes" &&
                    attacks.groups[0].colour == dmcresource::kAttackCollisionColor);
             assert(attacks.groups[1].heading == "hit (mask 1) \xC2\xB7 1 entry" &&
