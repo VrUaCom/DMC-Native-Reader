@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,9 @@ struct PipelineResult {
     RenderScene scene;
     ImagePreview image_preview;
     std::vector<ChildResource> children;
+    // Internal coordinate-space provenance for children copied from a source
+    // container; not part of the C ABI or any document format.
+    std::optional<SourceSpan> child_source_root;
 
     std::string detail;
     std::vector<ModuleState> modules;

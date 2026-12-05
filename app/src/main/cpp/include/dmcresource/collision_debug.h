@@ -51,13 +51,39 @@ struct CollisionBinding final {
     std::size_t node_count{};
     // -1: every used attack; >= 0: that attack id only.
     int attack{-1};
+    // Roles shown (CollisionRole bits): an entry is shown when its mask has one.
+    std::uint8_t roles{0x7U};
 };
+
+// What an index entry's mask bit makes its shape do, read from dmc3.exe:
+// 0x1402CCD60 turns the bits into collision layers by the handle's owner kind
+// k (0..5): bit 1 -> layers 6..11 without the owner's own kinds, bit 2 ->
+// layers 0..5 (every kind), bit 4 -> layers 12..17. The world pass
+// 0x14005A7F0 tests a shape with layer 6 + j against the shapes of kind j and
+// counts a contact only when the other shape has layer `k` of the striker's
+// kind (0x14005A5F0 / 0x14005A6F0; the striker records `0x40 << j`, the one
+// struck `1 << k`). 0x14005B180 tests layer 12 + k to push bodies apart,
+// weighing them by +0xE4.
+enum class CollisionRole : std::uint8_t {
+    Hit = 1U,   // strikes the other factions (hitbox)
+    Hurt = 2U,  // can be struck by any kind (hurtbox)
+    Push = 4U,  // keeps bodies apart (push box)
+};
+inline constexpr std::uint8_t kCollisionAllRoles = 0x7U;
+
+// "hit", "hurt + push", ... for a mask.
+[[nodiscard]] std::string collision_role_names(std::uint8_t mask);
 
 // World-space line pairs of the selected attack(s) on the current pose.
 [[nodiscard]] std::vector<Vec3> posed_collision_lines(const Session& session);
 
-// Used attack ids (mask != 0 and a valid bone/shape) of the session binding.
+// Used attack ids (mask != 0 and a valid bone/shape) of the session binding
+// whose mask has one of the shown roles.
 [[nodiscard]] std::vector<int> collision_attack_ids(const Session& session);
+
+// Shows only the entries of `roles` (CollisionRole bits; 0 means all) and
+// every one of them (the attack selection goes back to -1).
+bool select_collision_roles(Session* session, std::uint8_t roles) noexcept;
 
 // Selects the attack to show (-1 = all). Returns false without a binding.
 bool select_collision_attack(Session* session, int attack) noexcept;
