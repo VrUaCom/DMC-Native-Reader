@@ -826,7 +826,7 @@ final class ViewerModel: ObservableObject {
                     if frame == nil, self.image == nil, !self.shownDirectly {
                         self.message = self.children.isEmpty
                             ? "Nothing to draw in this file: see Info."
-                            : "Nothing to draw: its files are listed on the left."
+                            : "Pick one of its files to open it."
                     }
                 }
                 if self.pending {
