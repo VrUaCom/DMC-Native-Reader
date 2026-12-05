@@ -314,12 +314,17 @@ struct ContentView: View {
                 toolButton(Image(systemName: "square.grid.3x3"), help: "Stage collision (HITS) (right click: report)",
                            on: model.stageCollisionShown, enabled: model.canShowStageCollision) { model.toggleStageCollision() }
                     .contextMenu { Button("Stage collision report…") { model.showCollisionReport(attack: false) } }
-                toolButton(Image(systemName: "scope"), help: "Attack collision: all attacks, then each in turn, then off (right click: report)",
-                           on: model.hitboxAttack != nil, enabled: model.canShowHitboxes) { model.cycleHitboxes() }
+                toolButton(Image(systemName: "scope"), help: "Hit collision: the attacks' hitboxes, all, then each in turn, then off (right click: report)",
+                           on: model.collisionRoles == ViewerModel.hitRoles, enabled: model.canShowHitboxes) { model.cycleHitboxes() }
                     .contextMenu {
-                        Button("All attacks") { model.showHitboxes(-1) }
-                        Button("Hide hitboxes") { model.showHitboxes(nil) }
-                        Button("Hitbox report…") { model.showCollisionReport(attack: true) }
+                        Button("Hide collision") { model.showHitboxes(nil) }
+                        Button("Collision report…") { model.showCollisionReport(attack: true) }
+                    }
+                toolButton(Image(systemName: "shield.lefthalf.filled"), help: "Body collision: where the character is struck (hurt) and what keeps bodies apart (push) (right click: report)",
+                           on: model.collisionRoles == ViewerModel.bodyRoles, enabled: model.canShowHitboxes) { model.toggleBodyCollision() }
+                    .contextMenu {
+                        Button("Hide collision") { model.showHitboxes(nil) }
+                        Button("Collision report…") { model.showCollisionReport(attack: true) }
                     }
                 toolButton(Image(systemName: "info.circle"), help: "Resource information",
                            on: model.isShown(.info), enabled: true) { model.toggle(.info) }

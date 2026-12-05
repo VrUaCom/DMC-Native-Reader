@@ -1,5 +1,7 @@
 #include "dmcresource/collision_debug.h"
 
+#include <utility>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -109,6 +111,10 @@ void append_lines(std::vector<Vec3>& out, const WireMesh& mesh, auto&& place) {
     return e.mask != 0U && e.bone < b.node_count && e.shape < b.shapes.size();
 }
 
+[[nodiscard]] bool role_shown(const CollisionBinding& b, const AttackEntry& e) noexcept {
+    return (e.mask & b.roles) != 0U;
+}
+
 }  // namespace
 
 const WireMesh& debug_sphere() {
@@ -201,7 +207,7 @@ std::vector<Vec3> posed_collision_lines(const Session& session) {
     for (std::size_t id = 0U; id < binding->attacks.size(); ++id) {
         if (binding->attack >= 0 && static_cast<std::size_t>(binding->attack) != id) continue;
         const auto& e = binding->attacks[id];
-        if (!attack_valid(*binding, e)) continue;
+        if (!attack_valid(*binding, e) || !role_shown(*binding, e)) continue;
         const auto& world = session.scene.nodes[binding->node_begin + e.bone].world.values;
         for (const auto& p : shape_lines(binding->shapes[e.shape])) {
             const Vec3 w = transform_row(p, world);
@@ -218,9 +224,27 @@ std::vector<int> collision_attack_ids(const Session& session) {
     const auto* binding = session.collision.get();
     if (binding == nullptr) return ids;
     for (std::size_t id = 0U; id < binding->attacks.size(); ++id) {
-        if (attack_valid(*binding, binding->attacks[id])) ids.push_back(static_cast<int>(id));
+        const auto& e = binding->attacks[id];
+        if (attack_valid(*binding, e) && role_shown(*binding, e)) ids.push_back(static_cast<int>(id));
     }
     return ids;
+}
+
+std::string collision_role_names(std::uint8_t mask) {
+    std::string out;
+    for (const auto& [bit, name] : {std::pair<std::uint8_t, const char*>{1U, "hit"}, {2U, "hurt"}, {4U, "push"}}) {
+        if ((mask & bit) == 0U) continue;
+        if (!out.empty()) out += " + ";
+        out += name;
+    }
+    return out.empty() ? std::string{"none"} : out;
+}
+
+bool select_collision_roles(Session* session, std::uint8_t roles) noexcept {
+    if (session == nullptr || session->collision == nullptr) return false;
+    session->collision->roles = roles == 0U ? kCollisionAllRoles : static_cast<std::uint8_t>(roles & kCollisionAllRoles);
+    session->collision->attack = -1;
+    return true;
 }
 
 bool select_collision_attack(Session* session, int attack) noexcept {
@@ -233,7 +257,10 @@ std::string describe_collision_selection(const Session& session) {
     const auto* binding = session.collision.get();
     if (binding == nullptr) return {};
     if (binding->attack < 0) {
-        return "all " + std::to_string(collision_attack_ids(session).size()) + " attacks";
+        const auto count = collision_attack_ids(session).size();
+        std::string what = binding->roles == kCollisionAllRoles ? std::string{"entries"}
+                                                                : collision_role_names(binding->roles) + " entries";
+        return "all " + std::to_string(count) + " " + what;
     }
     const auto id = static_cast<std::size_t>(binding->attack);
     if (id >= binding->attacks.size()) return "attack " + std::to_string(id);
@@ -248,7 +275,7 @@ std::string describe_collision_selection(const Session& session) {
         }
     }
     return "attack " + std::to_string(id) + ": bone " + std::to_string(e.bone) + " " + shape + " #" +
-           std::to_string(e.shape) + " mask " + std::to_string(e.mask);
+           std::to_string(e.shape) + ", " + collision_role_names(e.mask) + " (mask " + std::to_string(e.mask) + ")";
 }
 
 }  // namespace dmcresource::collision

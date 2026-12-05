@@ -435,6 +435,8 @@ extension ReaderSession {
 
     /// Shows only `attack`'s hitboxes (-1: all); the core's description.
     func selectAttack(_ attack: Int) -> String { takeString(dmc_select_collision_attack(handle, Int32(attack))) ?? "" }
+    /// Shows only the entries of `roles` (DMC_COLLISION_HIT / HURT / PUSH bits).
+    func selectCollisionRoles(_ roles: UInt32) -> String { takeString(dmc_select_collision_roles(handle, roles)) ?? "" }
 
     var stageCollisionSources: Int { Int(dmc_stage_collision_source_count(handle)) }
 

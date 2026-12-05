@@ -140,6 +140,7 @@ struct SceneMenuItems: View {
         if model.canShowHitboxes {
             Divider()
             Button("Next hitboxes") { model.cycleHitboxes() }.keyboardShortcut("h", modifiers: [])
+            Button("Body collision (hurt + push)") { model.toggleBodyCollision() }.keyboardShortcut("b", modifiers: [])
             Menu("Hitboxes") {
                 Button("All attacks") { model.showHitboxes(-1) }
                 ForEach(model.attackIDs, id: \.self) { id in

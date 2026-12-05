@@ -551,6 +551,18 @@ size_t dmc_collision_attack_ids(const dmc_session* session, int* out, size_t cap
 /* Shows only `attack`'s hitboxes (-1: all); the core's description, "" when refused. */
 char* dmc_select_collision_attack(dmc_session* session, int attack);
 
+/* The character collision entries by what their shapes do (API v5), the
+ * bits of an entry's mask (dmc3.exe 0x1402CCD60 / 0x14005A7F0 / 0x14005B180): */
+enum {
+    DMC_COLLISION_HIT  = 1,  /* strikes the other factions (hitbox) */
+    DMC_COLLISION_HURT = 2,  /* can be struck by any kind (hurtbox) */
+    DMC_COLLISION_PUSH = 4   /* keeps bodies apart (push box) */
+};
+/* Shows only the entries with one of `roles` (0: all) and all of them;
+ * dmc_collision_attack_ids then lists those. The core's description, "" when
+ * the session has no character collision. */
+char* dmc_select_collision_roles(dmc_session* session, uint32_t roles);
+
 typedef struct dmc_report_group {
     int64_t rgb;                 /* 0xRRGGBB, -1 when the group has no colour */
     const char* heading;
@@ -961,11 +973,11 @@ void dmc_effect_particles_free(dmc_effect_particles* particles);
 
 /* The C API's version: a shell checks it was built against the same core.
  * v3 adds dmc_child_meta; v4 adds the decoded payloads (dmc_texture_decode,
- * dmc_effect_bank_*). A version check is necessary but not sufficient
+ * dmc_effect_bank_*); v5 dmc_select_collision_roles. A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 4
+#define DMC_API_VERSION 5
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */
