@@ -197,9 +197,12 @@ struct ContentView: View {
             } else {
                 HSplitView {
                     Group {
-                        if model.collisionRoles != nil { collisionList } else { files }
+                        if model.collisionRoles != nil {
+                            collisionList.frame(minWidth: 280, idealWidth: 320, maxWidth: 480)
+                        } else {
+                            files.frame(minWidth: 130, idealWidth: 260, maxWidth: 420)
+                        }
                     }
-                    .frame(minWidth: 130, idealWidth: 260, maxWidth: 420)
                     viewer.frame(minWidth: 180)
                 }
             }
