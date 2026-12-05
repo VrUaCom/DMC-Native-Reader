@@ -1574,6 +1574,17 @@ char* dmc_select_collision_attack(dmc_session* session, int attack) {
     } catch (...) { return copy_string({}); }
 }
 
+char* dmc_select_collision_roles(dmc_session* session, uint32_t roles) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        auto* s = core(session);
+        if (!dmcresource::collision::select_collision_roles(s, static_cast<std::uint8_t>(roles & 0x7U))) {
+            return copy_string({});
+        }
+        return copy_string(dmcresource::collision::describe_collision_selection(*s));
+    } catch (...) { return copy_string({}); }
+}
+
 dmc_report* dmc_collision_report(const dmc_session* session, bool attack) {
     try {
         const std::lock_guard lock{api_mutex()};

@@ -144,7 +144,7 @@ CollisionReport stage_collision_report(const Session* session) {
 
 CollisionReport attack_collision_report(const Session* session) {
     CollisionReport report;
-    report.title = "Attack collision (hitboxes)";
+    report.title = "Character collision";
     const auto* binding = session != nullptr ? session->collision.get() : nullptr;
     if (binding == nullptr) {
         report.summary = "No attack collision: it comes with a character's PAC (its index and shape tables).";
@@ -164,8 +164,9 @@ CollisionReport attack_collision_report(const Session* session) {
     report.summary = (binding->name.empty() ? std::string{"This model"} : binding->name) + ": " +
                      plural(used.size(), "attack", "attacks") + " used of " + std::to_string(binding->attacks.size()) +
                      " entries, " + plural(binding->shapes.size(), "shape", "shapes") +
-                     ". Each attack places one shape on one bone; all are drawn in one colour. Tap the tool: all "
-                     "attacks, then each in turn, then off. Now shown: " +
+                     ". Each entry places one shape on one bone; its mask says what the shape does (dmc3.exe "
+                     "0x1402CCD60, 0x14005A7F0, 0x14005B180): hit (1) strikes the other factions, hurt (2) can be "
+                     "struck by anyone, push (4) keeps bodies apart. Now shown: " +
                      collision::describe_collision_selection(*session) + ".";
 
     ReportGroup shapes;
@@ -202,8 +203,8 @@ CollisionReport attack_collision_report(const Session* session) {
             if (!layers.empty()) layers += " + ";
             layers += std::to_string(bit);
         }
-        group.heading = "Target layers " + (layers.empty() ? std::string{"none"} : layers) + " \xC2\xB7 " +
-                        plural(ids.size(), "attack", "attacks");
+        group.heading = collision::collision_role_names(mask) + " (mask " + (layers.empty() ? std::string{"0"} : layers) +
+                        ") \xC2\xB7 " + plural(ids.size(), "entry", "entries");
         for (const int id : ids) {
             const auto& e = binding->attacks[static_cast<std::size_t>(id)];
             std::string line = format("attack %d: bone %u, ", id, e.bone);

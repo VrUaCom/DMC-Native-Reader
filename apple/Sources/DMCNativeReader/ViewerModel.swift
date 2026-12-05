@@ -208,6 +208,7 @@ final class ViewerModel: ObservableObject {
         soundPlayer.stop()
         sounds = next.soundRows().rows
         hitboxAttack = nil
+        collisionRoles = nil
         classEvents = isPicture ? [] : next.classEvents()
         dualPreview = next.hasDualPreview
         infoPreviewShown = dualPreview && next.infoPreviewActive
@@ -420,25 +421,59 @@ final class ViewerModel: ObservableObject {
         (session?.stageCollisionSources ?? 0) > 0 || (roomName != nil && dmc_room_collision_source_count() > 0)
     }
 
-    /// Shows `attack`'s hitboxes (-1: all), or hides them (nil).
+    /// The character collision roles shown: nil off, else DMC_COLLISION_* bits
+    /// (hit: the attacks' hitboxes; hurt + push: the body).
+    @Published private(set) var collisionRoles: UInt32?
+    static let hitRoles = UInt32(DMC_COLLISION_HIT)
+    static let bodyRoles = UInt32(DMC_COLLISION_HURT) | UInt32(DMC_COLLISION_PUSH)
+
+    /// Shows `attack`'s entries (-1: all of the shown roles), or hides them (nil).
     func showHitboxes(_ attack: Int?) {
         guard let session else { return }
         hitboxAttack = attack
         if let attack {
+            if collisionRoles == nil {
+                collisionRoles = 7
+                _ = session.selectCollisionRoles(7)
+                attackIDs = session.attackIDs()
+            }
             let label = session.selectAttack(attack)
-            message = "Hitboxes: \(label)"
+            message = "Collision: \(label)"
+            // The core's account of what is shown sits beside the view.
+            collisionReport = session.collisionReport(attack: true)
         } else {
-            message = "Hitboxes off"
+            collisionRoles = nil
+            message = "Collision off"
+            if collisionReport?.title == "Character collision" { collisionReport = nil }
         }
         requestFrame()
     }
 
-    /// Off, every attack, then each attack in turn, as the Android button.
+    private func showRoles(_ roles: UInt32) {
+        guard let session else { return }
+        collisionRoles = roles
+        _ = session.selectCollisionRoles(roles)
+        attackIDs = session.attackIDs()
+        hitboxAttack = nil
+        showHitboxes(-1)
+        collisionRoles = roles
+    }
+
+    /// The attacks' hitboxes: all of them, then each attack in turn, then off
+    /// (the Android button's cycle, over the hit entries only).
     func cycleHitboxes() {
         guard canShowHitboxes else { return }
-        guard let current = hitboxAttack else { return showHitboxes(-1) }
+        guard collisionRoles == Self.hitRoles, let current = hitboxAttack else { return showRoles(Self.hitRoles) }
         let next = current == -1 ? 0 : (attackIDs.firstIndex(of: current).map { $0 + 1 } ?? attackIDs.count)
         showHitboxes(next < attackIDs.count ? attackIDs[next] : nil)
+    }
+
+    /// The body: the shapes the others strike (hurt) and the ones that keep
+    /// bodies apart (push). On, or off.
+    func toggleBodyCollision() {
+        guard canShowHitboxes else { return }
+        if collisionRoles == Self.bodyRoles { return showHitboxes(nil) }
+        showRoles(Self.bodyRoles)
     }
 
     // MARK: Meshes and bones (the Android W and bone buttons)

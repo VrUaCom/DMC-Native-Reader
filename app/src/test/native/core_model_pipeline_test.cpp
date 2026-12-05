@@ -474,9 +474,22 @@ int main() {
             assert(attacks.summary.find("2 attacks used of 3 entries, 2 shapes") != std::string::npos);
             assert(attacks.groups.size() == 3U && attacks.groups[0].heading == "Shapes" &&
                    attacks.groups[0].colour == dmcresource::kAttackCollisionColor);
-            assert(attacks.groups[1].heading == "Target layers 1 \xC2\xB7 1 attack" &&
+            assert(attacks.groups[1].heading == "hit (mask 1) \xC2\xB7 1 entry" &&
                    attacks.groups[1].lines[0] == "attack 0: bone 3, sphere #0, radius 30.0");
-            assert(attacks.groups[2].heading == "Target layers 1 + 2 \xC2\xB7 1 attack");
+            assert(attacks.groups[2].heading == "hit + hurt (mask 1 + 2) \xC2\xB7 1 entry");
+            // Roles: hit shows entries 0 and 2, hurt only 2 (mask 3), push none.
+            namespace col = dmcresource::collision;
+            assert(col::collision_role_names(6U) == "hurt + push" && col::collision_role_names(0U) == "none");
+            assert(col::select_collision_roles(&fighter, 1U));
+            assert((col::collision_attack_ids(fighter) == std::vector<int>{0, 2}));
+            assert(col::select_collision_roles(&fighter, 2U));
+            assert((col::collision_attack_ids(fighter) == std::vector<int>{2}));
+            assert(col::describe_collision_selection(fighter) == "all 1 hurt entries");
+            assert(col::select_collision_attack(&fighter, 2));
+            assert(col::describe_collision_selection(fighter).find("hit + hurt (mask 3)") != std::string::npos);
+            assert(col::select_collision_roles(&fighter, 4U) && col::collision_attack_ids(fighter).empty());
+            assert(col::select_collision_roles(&fighter, 0U) && fighter.collision->roles == col::kCollisionAllRoles);
+            assert(!col::select_collision_roles(nullptr, 1U));
         }
 
         // Layout states (st006's sets, comments in Shift-JIS): the entrance
