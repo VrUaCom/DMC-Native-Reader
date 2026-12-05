@@ -123,6 +123,7 @@ struct SceneMenuItems: View {
         }
         Button("Load base room…") { OpenPanel.choose { model.loadRoom(url: $0) } }
         if let room = model.roomName {
+            Toggle("Show base room", isOn: $model.roomShown)
             Button("Clear base room (\(room))") { model.clearRoom() }
             Button("Next spot") { model.nextSpot() }.keyboardShortcut("n", modifiers: [])
             let spawns = model.spawnPoints

@@ -738,6 +738,7 @@ enum RenderFlag {
     static let shadows: UInt32 = 1 << 6
     static let uvLayout: UInt32 = 1 << 5
     static let collision: UInt32 = 1 << 7          // attack hitboxes on the bones
+    static let room: UInt32 = 1 << 8               // the base room around a model
     static let roomCollision: UInt32 = 1 << 14     // the stage's HITS walls and floors
 }
 
