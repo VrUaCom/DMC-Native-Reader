@@ -376,6 +376,7 @@ const void* g_collision_owner = nullptr;
 std::optional<ActiveCollision> g_collision;
 std::uint64_t g_collision_revision = 0U;
 std::array<std::shared_ptr<const Session>, 2> g_effect_host;
+std::array<std::shared_ptr<const SoundHost>, 2> g_sound_host;
 std::shared_ptr<const Session> g_common_effect_host;
 std::atomic<int> g_active_slot{0};
 
@@ -1049,6 +1050,43 @@ void set_effect_host(StageSlot slot, std::shared_ptr<const Session> host) noexce
 std::shared_ptr<const Session> effect_host(StageSlot slot) noexcept {
     const std::lock_guard lock{g_mutex};
     return g_effect_host[static_cast<std::size_t>(slot)];
+}
+
+std::shared_ptr<const SoundHost> make_sound_host(std::string_view name, const std::uint8_t* bytes,
+                                                 std::size_t size) noexcept {
+    try {
+        if (bytes == nullptr || size == 0U) return nullptr;
+        auto opened = open_session(name, bytes, size);
+        if (opened == nullptr) return nullptr;
+        // The archive itself or one of its files (snd_rNNN.pac: a SNDHD and a VAG).
+        std::shared_ptr<const Session> bank;
+        if (session_sound_count(opened.get()) > 0U) {
+            bank = std::shared_ptr<const Session>{std::move(opened)};
+        } else {
+            for (std::size_t i = 0; i < opened->children.size() && bank == nullptr; ++i) {
+                auto child = open_session_child(opened.get(), static_cast<int>(i));
+                if (child != nullptr && session_sound_count(child.get()) > 0U) bank = std::move(child);
+            }
+        }
+        if (bank == nullptr) return nullptr;
+        auto host = std::make_shared<SoundHost>();
+        host->archive_name = std::string{name};
+        host->count = session_sound_count(bank.get());
+        host->bank = std::move(bank);
+        return host;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void set_sound_host(StageSlot slot, std::shared_ptr<const SoundHost> host) noexcept {
+    const std::lock_guard lock{g_mutex};
+    g_sound_host[static_cast<std::size_t>(slot)] = std::move(host);
+}
+
+std::shared_ptr<const SoundHost> sound_host(StageSlot slot) noexcept {
+    const std::lock_guard lock{g_mutex};
+    return g_sound_host[static_cast<std::size_t>(slot)];
 }
 
 void set_common_effect_host(std::shared_ptr<const Session> host) noexcept {

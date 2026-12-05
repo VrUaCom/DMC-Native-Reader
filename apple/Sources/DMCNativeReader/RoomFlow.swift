@@ -1,5 +1,5 @@
 // A full stage is four archives (stNNN.pac, stNNN_effect.pac, stNNNcfg.pac,
-// its sounds). When a base room loads, the core says which of the previous
+// snd_rNNN.pac: dmc3.exe's stage table 0x1405C4AA8). When a base room loads, the core says which of the previous
 // stage's effect bank and configuration stay (dmc_after_new_room); the shell
 // then looks beside the file for the stage's own (dmc_stage_archives), as
 // Android looks in its game folder.
@@ -21,17 +21,23 @@ extension ViewerModel {
             dmc_stage_config_clear(0)
             baseConfigName = nil
         }
-        findStageArchives(near: url, stage: room, slot: 0, effects: !change.keep_effects, config: !change.keep_config)
+        // The sound bank stays when it is this stage's own (snd_rNNN.pac).
+        let ownSounds = takeString(dmc_stage_sound_archive(room)) ?? ""
+        let keepSounds = !ownSounds.isEmpty && baseSoundsName?.caseInsensitiveCompare(ownSounds) == .orderedSame
+        if !keepSounds { clearRoomSounds(remember: false) }
+        findStageArchives(near: url, stage: room, slot: 0, effects: !change.keep_effects, config: !change.keep_config,
+                          sounds: !keepSounds)
     }
 
     /// The stage's effect bank and configuration from `url`'s folder onto `slot`.
-    func findStageArchives(near url: URL, stage: String, slot: Int, effects: Bool, config: Bool) {
-        guard effects || config else { return }
+    func findStageArchives(near url: URL, stage: String, slot: Int, effects: Bool, config: Bool, sounds: Bool = false) {
+        guard effects || config || sounds else { return }
         var effectsName: UnsafeMutablePointer<CChar>?
         var configName: UnsafeMutablePointer<CChar>?
         guard dmc_stage_archives(stage, &effectsName, &configName) else { return }
         let wantedEffects = takeString(effectsName) ?? ""
         let wantedConfig = takeString(configName) ?? ""
+        let wantedSounds = sounds ? takeString(dmc_stage_sound_archive(stage)) ?? "" : ""
         let folder = url.deletingLastPathComponent()
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         func find(_ wanted: String) -> URL? {
@@ -54,8 +60,11 @@ extension ViewerModel {
             if !outcome.message.isEmpty { found.append(file.lastPathComponent) }
             if slot == 0 { baseConfigName = file.lastPathComponent }
         }
+        if sounds, slot == 0, let file = find(wantedSounds), loadRoomSounds(url: file, remember: false) {
+            found.append(file.lastPathComponent)
+        }
         if found.isEmpty {
-            let names = [wantedEffects, wantedConfig].filter { !$0.isEmpty }.joined(separator: ", ")
+            let names = [wantedEffects, wantedConfig, wantedSounds].filter { !$0.isEmpty }.joined(separator: ", ")
             if !names.isEmpty { message = (message.map { $0 + "\n" } ?? "") + "Not beside it: \(names)" }
         } else {
             message = (message.map { $0 + "\n" } ?? "") + "Loaded with it: " + found.joined(separator: ", ")

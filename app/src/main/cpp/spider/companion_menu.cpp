@@ -94,8 +94,19 @@ void stage_ops(const Session* session, const ShellFacts& facts, CompanionMenu& m
         row(Companion::StageConfigLoad, "\xF0\x9F\x97\xBA", "Config", config_name, std::string{stem} + "cfg.pac",
             "missing, tap to add", config_summary);
     }
-    row(Companion::StageOpsSound, "\xF0\x9F\x94\x8A", "Sounds", std::string{}, "the stage's sound bank",
-        "not read by the Reader yet");
+    // The sound bank: se\snd_rNNN.pac of the same stage (stage_archives).
+    const auto sounds = stage_room::sound_host(slot);
+    const std::string sounds_name = sounds != nullptr ? sounds->archive_name : std::string{};
+    const int sounds_number = stage_markers::sound_bank_number(sounds_name);
+    char sounds_stem[24] = "snd_rNNN.pac";
+    if (number >= 0 && number < 1000) std::snprintf(sounds_stem, sizeof sounds_stem, "snd_r%03d.pac", number);
+    if (!sounds_name.empty() && number >= 0 && sounds_number >= 0 && sounds_number != number) {
+        other_stage(Companion::StageOpsSound, "\xF0\x9F\x94\x8A", "Sounds", sounds_name);
+    } else {
+        row(Companion::StageOpsSound, "\xF0\x9F\x94\x8A", "Sounds", sounds_name, sounds_stem,
+            facts.stage_sounds ? "missing, tap to add" : "not read by this shell yet",
+            sounds != nullptr ? " \xC2\xB7 " + std::to_string(sounds->count) + " sounds" : std::string{});
+    }
 }
 
 }  // namespace

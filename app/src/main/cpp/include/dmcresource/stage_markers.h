@@ -106,12 +106,18 @@ void set_selected(int marker) noexcept;  // -1 none
 // The stage number of a file name ("st006cfg.pac", "st006.pac": 6), -1 none.
 [[nodiscard]] int stage_number(std::string_view name) noexcept;
 // The archives that come with the stage of `name` (any of its files, e.g.
-// "ST001.pac"), in Stage Ops order: its effect bank "st001_effect.pac" and
-// its configuration "st001cfg.pac". Empty when the name holds no stNNN.
+// "ST001.pac"), in Stage Ops order: its effect bank "st001_effect.pac", its
+// configuration "st001cfg.pac" and its sound bank "snd_r001.pac". Empty when
+// the name holds no stNNN. The game's stage table (dmc3.exe 0x1405C4AA8)
+// lists them per stage as scr\stNNN.pac, room\stNNNcfg.pac,
+// room\stNNN_effect.pac and se\snd_rNNN.pac, always with the same number.
 struct StageArchives final {
     std::string effects;
     std::string config;
+    std::string sounds;
 };
+// The stage number of a sound bank's name ("snd_r003.pac": 3), -1 none.
+[[nodiscard]] int sound_bank_number(std::string_view name) noexcept;
 [[nodiscard]] std::optional<StageArchives> stage_archives(std::string_view name);
 // The spawn points (POS) of a slot's configuration, in room coordinates, in
 // their order: where a model can be put in the base room.

@@ -514,6 +514,17 @@ char* dmc_preset_label(const char* room);
 /* The base room's Stage Ops (room, effect bank, configuration, sounds). */
 dmc_menu* dmc_base_room_menu(bool room_loaded);
 
+/* A stage's sound bank (se\snd_rNNN.pac: the fourth archive of the stage's
+ * row in dmc3.exe's stage table, 0x1405C4AA8) onto slot `slot`: its VAG's
+ * sounds. Returns the core's detail ("31 sounds"), NULL when it holds none. */
+char* dmc_room_sounds_load(const char* name, const uint8_t* bytes, size_t size, int slot);
+void dmc_room_sounds_clear(int slot);
+/* The loaded sound bank's name ("" none), its sounds, and one as PCM. */
+char* dmc_room_sounds_name(int slot);
+dmc_menu* dmc_room_sound_menu(int slot);
+/* The name of a stage's sound bank ("snd_r003.pac" for any st003 file), NULL none. */
+char* dmc_stage_sound_archive(const char* stage_name);
+
 /* A stage's effect bank onto slot `slot`; the core's detail, NULL when refused. */
 char* dmc_room_effects_load(const char* name, const uint8_t* bytes, size_t size, int slot);
 void dmc_room_effects_clear(int slot);
@@ -599,7 +610,12 @@ typedef struct dmc_shell_facts {
     bool room_loaded;
     bool room_shown;
     bool recording;              /* a video of the view is being recorded */
+    bool stage_sounds;           /* the shell picks a stage's sound bank (snd_rNNN.pac) */
 } dmc_shell_facts;
+
+/* The base room's Stage Ops with the shell's facts (stage_sounds: the Sounds
+ * row offers adding one); dmc_base_room_menu is this without them. */
+dmc_menu* dmc_base_room_menu_facts(const dmc_shell_facts* facts);
 
 typedef enum dmc_companion_part {
     DMC_COMPANION_SHORTCUTS = 0, /* squares with a glyph */
@@ -634,6 +650,8 @@ typedef struct dmc_pcm {
 } dmc_pcm;
 dmc_pcm dmc_sound_pcm(const dmc_session* session, int index);
 void dmc_pcm_free(dmc_pcm* pcm);
+/* One sound of the base room's (slot 0) or opened stage's (1) sound bank. */
+dmc_pcm dmc_room_sound_pcm(int slot, int index);
 
 /* ---- Group 6: cutscenes (demo) ------------------------------------------- */
 
@@ -973,11 +991,13 @@ void dmc_effect_particles_free(dmc_effect_particles* particles);
 
 /* The C API's version: a shell checks it was built against the same core.
  * v3 adds dmc_child_meta; v4 adds the decoded payloads (dmc_texture_decode,
- * dmc_effect_bank_*); v5 dmc_select_collision_roles. A version check is necessary but not sufficient
+ * dmc_effect_bank_*); v5 dmc_select_collision_roles; v6 the stage sound bank
+ * (dmc_room_sounds_*, dmc_room_sound_*, dmc_stage_sound_archive,
+ * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 5
+#define DMC_API_VERSION 6
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */

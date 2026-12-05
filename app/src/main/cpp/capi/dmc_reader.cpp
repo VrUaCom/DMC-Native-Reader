@@ -1452,6 +1452,57 @@ dmc_menu* dmc_base_room_menu(bool room_loaded) {
     } catch (...) { return nullptr; }
 }
 
+dmc_menu* dmc_base_room_menu_facts(const dmc_shell_facts* facts) {
+    try {
+        const dmc_shell_facts f = facts != nullptr ? *facts : dmc_shell_facts{};
+        const std::lock_guard lock{api_mutex()};
+        const auto menu = actions::base_room_menu({.root_scene = true, .room_loaded = f.room_loaded,
+                                                   .room_shown = true, .stage_sounds = f.stage_sounds});
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, {.title = {}, .message = {}, .items = menu.stage_ops});
+        out->ready = menu.stage_ops_ready;
+        out->warn = menu.stage_ops_warn;
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_room_sounds_load(const char* name, const uint8_t* bytes, size_t size, int slot) {
+    try {
+        if (bytes == nullptr || size == 0U) return nullptr;
+        auto host = dmcresource::stage_room::make_sound_host(text_or_empty(name), bytes, size);
+        if (host == nullptr) return nullptr;
+        const std::string detail = std::to_string(host->count) + " sounds";
+        dmcresource::stage_room::set_sound_host(slot_of(slot), std::move(host));
+        return copy_string(detail);
+    } catch (...) { return nullptr; }
+}
+
+void dmc_room_sounds_clear(int slot) { dmcresource::stage_room::set_sound_host(slot_of(slot), nullptr); }
+
+char* dmc_room_sounds_name(int slot) {
+    try {
+        const auto host = dmcresource::stage_room::sound_host(slot_of(slot));
+        return copy_string(host != nullptr ? host->archive_name : std::string{});
+    } catch (...) { return nullptr; }
+}
+
+dmc_menu* dmc_room_sound_menu(int slot) {
+    try {
+        const auto host = dmcresource::stage_room::sound_host(slot_of(slot));
+        const std::lock_guard lock{api_mutex()};
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, actions::sound_menu(host != nullptr ? host->bank.get() : nullptr));
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_stage_sound_archive(const char* stage_name) {
+    try {
+        const auto archives = dmcresource::stage_markers::stage_archives(text_or_empty(stage_name));
+        return archives ? copy_string(archives->sounds) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
 char* dmc_room_effects_load(const char* name, const uint8_t* bytes, size_t size, int slot) {
     try {
         if (bytes == nullptr || size == 0U) return nullptr;
@@ -1674,7 +1725,8 @@ dmc_companion* dmc_companion_menu(const dmc_session* session, const dmc_shell_fa
                                                                   .stage_source = f.stage_source,
                                                                   .room_loaded = f.room_loaded,
                                                                   .room_shown = f.room_shown,
-                                                                  .recording = f.recording});
+                                                                  .recording = f.recording,
+                                                                  .stage_sounds = f.stage_sounds});
         auto out = std::make_unique<dmc_companion>();
         fill_menu(out->parts[DMC_COMPANION_SHORTCUTS], {.title = {}, .message = {}, .items = menu.shortcuts});
         fill_menu(out->parts[DMC_COMPANION_ROWS], {.title = {}, .message = {}, .items = menu.rows});
@@ -1738,6 +1790,26 @@ dmc_pcm dmc_sound_pcm(const dmc_session* session, int index) {
     try {
         const std::lock_guard lock{api_mutex()};
         const auto pcm = actions::sound_pcm(core(session), index);
+        out.sample_rate = pcm.sample_rate;
+        if (!pcm.samples.empty()) {
+            out.samples = static_cast<int16_t*>(std::malloc(pcm.samples.size() * sizeof(int16_t)));
+            if (out.samples != nullptr) {
+                std::memcpy(out.samples, pcm.samples.data(), pcm.samples.size() * sizeof(int16_t));
+                out.sample_count = pcm.samples.size();
+            }
+        }
+        out.message = copy_string(pcm.message);
+    } catch (...) {}
+    if (out.message == nullptr) out.message = copy_string({});
+    return out;
+}
+
+dmc_pcm dmc_room_sound_pcm(int slot, int index) {
+    dmc_pcm out{};
+    try {
+        const auto host = dmcresource::stage_room::sound_host(slot_of(slot));
+        const std::lock_guard lock{api_mutex()};
+        const auto pcm = actions::sound_pcm(host != nullptr ? host->bank.get() : nullptr, index);
         out.sample_rate = pcm.sample_rate;
         if (!pcm.samples.empty()) {
             out.samples = static_cast<int16_t*>(std::malloc(pcm.samples.size() * sizeof(int16_t)));
