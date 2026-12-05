@@ -192,11 +192,14 @@ struct ContentView: View {
             Color(nsColor: NSColor(calibratedWhite: 0.09, alpha: 1)).ignoresSafeArea()
             if model.session == nil {
                 start
-            } else if model.children.isEmpty {
+            } else if model.children.isEmpty && model.collisionRoles == nil {
                 viewer
             } else {
                 HSplitView {
-                    files.frame(minWidth: 130, idealWidth: 260, maxWidth: 420)
+                    Group {
+                        if model.collisionRoles != nil { collisionList } else { files }
+                    }
+                    .frame(minWidth: 130, idealWidth: 260, maxWidth: 420)
                     viewer.frame(minWidth: 180)
                 }
             }
@@ -220,6 +223,36 @@ struct ContentView: View {
             .frame(maxWidth: 640, maxHeight: 320)
         }
         .padding()
+    }
+
+    /// The character collision entries of the shown roles: All, or one entry,
+    /// drawn on the model. The files come back when collision is turned off.
+    private var collisionList: some View {
+        let roles = Array(Set(model.collisionEntries.map(\.role))).sorted()
+        return List {
+            Button { model.showHitboxes(-1) } label: {
+                collisionRow("All (\(model.collisionEntries.count))", selected: model.hitboxAttack == -1)
+            }
+            .buttonStyle(.plain)
+            ForEach(roles, id: \.self) { role in
+                Section(role) {
+                    ForEach(model.collisionEntries.filter { $0.role == role }) { entry in
+                        Button { model.showHitboxes(entry.id) } label: {
+                            collisionRow(entry.text, selected: model.hitboxAttack == entry.id)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func collisionRow(_ text: String, selected: Bool) -> some View {
+        Text(text)
+            .font(.system(.callout, design: .monospaced))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 1)
+            .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
     }
 
     /// An archive's files: each opens as its own session; Back returns.
