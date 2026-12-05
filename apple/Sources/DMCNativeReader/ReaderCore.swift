@@ -205,6 +205,19 @@ final class ReaderSession: @unchecked Sendable {
         return ok ? RGBAImage(width: Int(width), height: Int(height), pixels: pixels) : nil
     }
 
+    /// Child `index`'s thumbnail (a UV map, a texture, a model's preview); nil
+    /// when it has none.
+    func childPreview(_ index: Int) -> RGBAImage? {
+        var width: Int32 = 0
+        var height: Int32 = 0
+        guard dmc_child_preview_size(handle, index, &width, &height), width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        let ok = pixels.withUnsafeMutableBufferPointer { buffer in
+            dmc_child_preview(handle, index, buffer.baseAddress, buffer.count)
+        }
+        return ok ? RGBAImage(width: Int(width), height: Int(height), pixels: pixels) : nil
+    }
+
     /// A frame of the 3D view: its pixels, or shown straight on the attached
     /// window (dmc_gpu_attach); nil when the session draws none.
     enum Frame {

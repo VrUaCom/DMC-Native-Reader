@@ -253,6 +253,45 @@ struct ContentView: View {
         }
     }
 
+    /// The listed files as tiles (the Android gallery): a UV map, a texture or
+    /// a model's preview over its title; a click opens it like its list row.
+    private var thumbnailGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 10)], spacing: 10) {
+                ForEach(model.children) { child in
+                    Button { model.openChild(child.index) } label: {
+                        VStack(spacing: 6) {
+                            Group {
+                                if let image = model.thumbnails[child.index] {
+                                    Image(decorative: image, scale: 1)
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .aspectRatio(contentMode: .fit)
+                                } else {
+                                    Image(systemName: "doc").font(.system(size: 28)).foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 140)
+                            Text(child.title)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(8)
+                        .background(model.selectedChild == child.index ? Color.accentColor.opacity(0.5) : Self.buttonGreyDisabled,
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .help(child.title)
+                }
+            }
+            .padding(12)
+        }
+    }
+
     /// Grey square buttons on the dark strips: readable on black, lit when on.
     private static let stripBackground = Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1))
     private static let buttonGrey = Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1))
@@ -424,6 +463,8 @@ struct ContentView: View {
                         .resizable()
                         .interpolation(model.isPicture ? .none : .high)
                         .aspectRatio(contentMode: .fit)
+                } else if model.drawsNothing && !model.thumbnails.isEmpty {
+                    thumbnailGrid
                 } else if !model.drawsNothing {
                     ProgressView()
                 }

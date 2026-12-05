@@ -54,6 +54,10 @@ final class ViewerModel: ObservableObject {
     var canGoBack: Bool { !stack.isEmpty }
     /// The files inside the open session (a PAC's slots, a PTX's textures).
     @Published private(set) var children: [ChildFile] = []
+    /// Thumbnails of the listed files by index (the Android gallery tiles),
+    /// filled in the background while the list is shown.
+    @Published private(set) var thumbnails: [Int: CGImage] = [:]
+    private var thumbnailGeneration = 0
 
     // MARK: Animation state
     /// The animation strip of the open session (its motions and scripts).
@@ -188,6 +192,7 @@ final class ViewerModel: ObservableObject {
             children = (0..<next.childCount).map { ChildFile(index: $0, title: next.childTitle($0)) }
             listOwner = next.childCount > 0 ? next : nil
             selectedChild = nil
+            loadThumbnails(of: next)
         }
         keepList = false
         stopMotion()
@@ -827,6 +832,32 @@ final class ViewerModel: ObservableObject {
                 if self.pending {
                     self.pending = false
                     self.requestFrame()
+                }
+            }
+        }
+    }
+
+    /// The files' thumbnails, a few at a time on the render queue, so a long
+    /// list shows its first tiles at once. A newer list cancels an older one.
+    private func loadThumbnails(of owner: ReaderSession) {
+        thumbnailGeneration += 1
+        let generation = thumbnailGeneration
+        thumbnails = [:]
+        let count = min(owner.childCount, 1024)
+        guard count > 0, !isPicture else { return }
+        renderQueue.async { [weak self] in
+            var batch: [Int: CGImage] = [:]
+            for index in 0..<count {
+                if let preview = owner.childPreview(index), let image = Self.cgImage(preview) {
+                    batch[index] = image
+                }
+                if batch.count >= 8 || index == count - 1 {
+                    let ready = batch
+                    batch = [:]
+                    Task { @MainActor in
+                        guard let self, self.thumbnailGeneration == generation else { return }
+                        self.thumbnails.merge(ready) { _, new in new }
+                    }
                 }
             }
         }
