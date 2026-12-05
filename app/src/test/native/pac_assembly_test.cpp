@@ -709,6 +709,9 @@ int main() {
     assert(named[0].stem == "\xD0\xB0\xD0\xBD\xD1\x96\xD0\xBC\xD0\xB0\xD1\x86\xD1\x96" && named[0].kind == "MOT");
     assert(named[1].stem == "\xE6\xAD\xA9\xE3\x81\x8F\xE3\x83\xA2\xE3\x83\xBC\xE3\x82\xB7\xE3\x83\xA7\xE3\x83\xB3");
     assert(named[2].stem == "BAD?NAM");
+    // A pack's numbered MOT shows its number, not the folder or "SLOT_00".
+    const auto numbered = act::motion_strip(nullptr, false, {"slot_0002.pac/slot_0016.mot", "slot_0000.mot", "x/slot_ab.mot"});
+    assert(numbered[0].stem == "#16" && numbered[1].stem == "#0" && numbered[2].stem == "SLOT_AB");
 
     // A file the viewer closed on opens as its description only: nothing is
     // parsed or drawn, the reason is in Info, and it is not renderable.
