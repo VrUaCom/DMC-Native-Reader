@@ -2540,6 +2540,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     if (!view.uv_layout && session.collision != nullptr && has_render_flag(flags, RenderFlag::Collision)) {
         out->collision_lines = collision::posed_collision_lines(session);
         view.overlay_lines = out->collision_lines;
+        view.overlay_lines_faint = session.collision->attack < 0;
     }
     if (!view.uv_layout && out->room != nullptr &&
         has_render_flag(flags, RenderFlag::RoomCollision) &&

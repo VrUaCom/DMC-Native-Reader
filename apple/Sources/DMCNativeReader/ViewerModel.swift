@@ -339,7 +339,9 @@ final class ViewerModel: ObservableObject {
 
     // MARK: Base room, effects, export
 
-    @Published private(set) var roomName: String?
+    @Published var roomName: String?
+    /// The base room preset shown as chosen (1-5), republished when it or its room changes.
+    @Published var roomPresetShown = 1
     /// The settings panel beside the view (the toolbar's gear).
     @Published var settingsShown = false
     /// The Info panel is open (beside the view).
@@ -355,7 +357,7 @@ final class ViewerModel: ObservableObject {
     var commonEffectsFolder: URL?
     @Published private(set) var effects: [MenuRow] = []
 
-    func loadRoom(url: URL) {
+    func loadRoom(url: URL, remember: Bool = true) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
@@ -364,7 +366,8 @@ final class ViewerModel: ObservableObject {
         }
         if let detail = ReaderCore.loadRoom(name: url.lastPathComponent, bytes: data) {
             roomName = url.lastPathComponent
-            message = "Base room: \(url.lastPathComponent) — \(detail)"
+            message = "Base room \(currentRoomPreset): \(url.lastPathComponent) — \(detail)"
+            if remember { rememberRoom(url) }
             afterNewRoom(url: url)
         } else {
             message = "\(url.lastPathComponent) is not a room the core can draw."
@@ -374,8 +377,14 @@ final class ViewerModel: ObservableObject {
 
     func clearRoom() {
         ReaderCore.clearRoom()
+        dmc_room_effects_clear(0)
+        dmc_stage_config_clear(0)
+        baseEffectsName = nil
+        baseConfigName = nil
         roomName = nil
+        forgetRoom()
         refreshAfterChange()
+        requestFrame()
     }
 
     // MARK: Shell steps of the companion menu (ShellActions.swift)

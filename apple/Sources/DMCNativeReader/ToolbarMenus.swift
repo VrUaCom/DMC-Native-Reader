@@ -114,6 +114,13 @@ struct SceneMenuItems: View {
     @ObservedObject var model: ViewerModel
 
     var body: some View {
+        Menu("Base room \(model.roomPresetShown)") {
+            ForEach(1...ViewerModel.roomPresetCount, id: \.self) { preset in
+                let label = model.roomPresetLabel(preset)
+                Toggle("Base room \(preset)" + (label.isEmpty ? " (empty)" : ": \(label)"),
+                       isOn: Binding(get: { model.roomPresetShown == preset }, set: { if $0 { model.switchRoomPreset(preset) } }))
+            }
+        }
         Button("Load base room…") { OpenPanel.choose { model.loadRoom(url: $0) } }
         if let room = model.roomName {
             Button("Clear base room (\(room))") { model.clearRoom() }

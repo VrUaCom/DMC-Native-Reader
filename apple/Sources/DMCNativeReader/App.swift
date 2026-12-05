@@ -15,6 +15,7 @@ struct DMCNativeReaderApp: App {
             ContentView(model: model)
                 .onAppear {
                     appDelegate.model = model
+                    model.restoreRoomPreset()
                     if model.crashReport == nil, let report = appDelegate.lastCrash {
                         model.crashReport = report
                         appDelegate.lastCrash = nil

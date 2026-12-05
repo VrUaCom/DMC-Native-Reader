@@ -1477,9 +1477,11 @@ struct OverlayPen final {
 void draw_overlays(const OverlayPen& pen, const HierarchyOverlay* hierarchy) {
     const frame_profile::Scope timed{frame_profile::Stage::Overlays};
     const ViewState& view = pen.view;
+    const std::uint8_t overlay_alpha = view.overlay_lines_faint ? 96U : 255U;
+    const int overlay_px = view.overlay_lines_faint ? std::max(1, pen.collision_px / 2) : pen.collision_px;
     for (std::size_t i = 0U; i + 1U < view.overlay_lines.size(); i += 2U) {
         pen.line3(view.overlay_lines[i], view.overlay_lines[i + 1U], kAttackCollisionColor[0], kAttackCollisionColor[1],
-                  kAttackCollisionColor[2], 255U, pen.collision_px);
+                  kAttackCollisionColor[2], overlay_alpha, overlay_px);
     }
     for (std::size_t i = 0U; i + 1U < view.room_collision_lines.size(); i += 2U) {
         const auto color_class = i / 2U < view.room_collision_kinds.size() ? view.room_collision_kinds[i / 2U] : 0U;

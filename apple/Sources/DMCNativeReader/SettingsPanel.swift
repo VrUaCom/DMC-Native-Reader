@@ -111,15 +111,26 @@ struct SettingsPanel: View {
 
     @ViewBuilder private var baseRoom: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(model.roomName.map { "Now: \($0)" } ?? "No base room: the model stands on a plain floor.")
+            RoomPresetSquares(model: model)
+            Text(model.roomName.map { "Base room \(model.roomPresetShown): \($0)" }
+                 ?? "Base room \(model.roomPresetShown) is empty: the model stands on a plain floor. "
+                    + "Choose a stNNN.pac; its _effect and cfg archives beside it load with it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Button("Choose a room…") { OpenPanel.choose { model.loadRoom(url: $0) } }
                 Button("Next spot") { model.nextSpot() }
                     .disabled(model.roomName == nil)
                 Button("Remove") { model.clearRoom() }
                     .disabled(model.roomName == nil)
+            }
+            let spawns = model.roomName == nil ? [] : model.spawnPoints
+            if !spawns.isEmpty {
+                Menu("Spawn point") {
+                    ForEach(Array(spawns.enumerated()), id: \.offset) { i, title in Button(title) { model.standOnSpawn(i) } }
+                }
+                .fixedSize()
             }
         }
     }
@@ -170,5 +181,34 @@ struct SettingsPanel: View {
     private func choice(of row: CameraSettingRow) -> Int {
         guard let index = model.cameraRows.firstIndex(of: row), index < model.cameraChoices.count else { return row.start }
         return model.cameraChoices[index]
+    }
+}
+
+/// The five base rooms as numbered squares, the room's stage under each
+/// (Android's Settings → Base room 1-5); the lit one is in use.
+struct RoomPresetSquares: View {
+    @ObservedObject var model: ViewerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(1...ViewerModel.roomPresetCount, id: \.self) { preset in
+                let label = model.roomPresetLabel(preset)
+                Button { model.switchRoomPreset(preset) } label: {
+                    VStack(spacing: 1) {
+                        Text("\(preset)").font(.system(size: 13, weight: .bold))
+                        Text(label.isEmpty ? "—" : label).font(.system(size: 9, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white.opacity(label.isEmpty ? 0.6 : 1))
+                    .frame(width: 46, height: 38)
+                    .background(model.roomPresetShown == preset ? Color.accentColor.opacity(0.8)
+                                                                : Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1)),
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help(label.isEmpty ? "Base room \(preset): empty" : "Base room \(preset): \(model.roomFile(of: preset)?.path ?? label)")
+            }
+        }
     }
 }
