@@ -941,6 +941,15 @@ struct CollisionEntry: Identifiable, Hashable {
     let role: String
     let text: String
 
+    /// One line for the list: "15 · bone 13 · sphere #15 · r 20.0".
+    var short: String {
+        var rest = text.drop(while: { $0 != ":" }).dropFirst().trimmingCharacters(in: .whitespaces)
+        rest = rest.replacingOccurrences(of: ", radius ", with: " · r ")
+            .replacingOccurrences(of: ", half size ", with: " · ½ ")
+            .replacingOccurrences(of: ", ", with: " · ")
+        return "\(id) · \(rest)"
+    }
+
     static func parse(_ report: CollisionReport) -> [CollisionEntry] {
         var out: [CollisionEntry] = []
         for group in report.groups {

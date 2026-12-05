@@ -238,8 +238,9 @@ struct ContentView: View {
                 Section(role) {
                     ForEach(model.collisionEntries.filter { $0.role == role }) { entry in
                         Button { model.showHitboxes(entry.id) } label: {
-                            collisionRow(entry.text, selected: model.hitboxAttack == entry.id)
+                            collisionRow(entry.short, selected: model.hitboxAttack == entry.id)
                         }
+                        .help(entry.text)
                         .buttonStyle(.plain)
                     }
                 }
@@ -250,6 +251,8 @@ struct ContentView: View {
     private func collisionRow(_ text: String, selected: Bool) -> some View {
         Text(text)
             .font(.system(.callout, design: .monospaced))
+            .lineLimit(1)
+            .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 1)
             .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
@@ -440,7 +443,11 @@ struct ContentView: View {
                         .help(script.description)
                 }
             } label: { label }
-                .menuStyle(.borderlessButton)
+                // A plain-styled button menu draws the label as it is, so
+                // script cards are grey like the others (borderless drops it).
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .fixedSize()
                 .help(card.description)
         }
