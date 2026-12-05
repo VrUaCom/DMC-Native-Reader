@@ -122,6 +122,13 @@ struct SceneMenuItems: View {
             }
         }
         Button("Load base room…") { OpenPanel.choose { model.loadRoom(url: $0) } }
+        if !model.gameRooms.isEmpty {
+            Menu("Base room from the game folder") {
+                ForEach(model.gameRooms, id: \.self) { room in
+                    Button(room.deletingPathExtension().lastPathComponent) { model.loadRoom(url: room) }
+                }
+            }
+        }
         if let room = model.roomName {
             Toggle("Show base room", isOn: $model.roomShown)
             Button("Clear base room (\(room))") { model.clearRoom() }

@@ -29,7 +29,8 @@ extension ViewerModel {
                           sounds: !keepSounds)
     }
 
-    /// The stage's effect bank and configuration from `url`'s folder onto `slot`.
+    /// The stage's effect bank, configuration and sound bank onto `slot`:
+    /// from `url`'s folder, else from the game folder.
     func findStageArchives(near url: URL, stage: String, slot: Int, effects: Bool, config: Bool, sounds: Bool = false) {
         guard effects || config || sounds else { return }
         var effectsName: UnsafeMutablePointer<CChar>?
@@ -43,6 +44,7 @@ extension ViewerModel {
         func find(_ wanted: String) -> URL? {
             guard !wanted.isEmpty else { return nil }
             return files.first { $0.caseInsensitiveCompare(wanted) == .orderedSame }.map { folder.appendingPathComponent($0) }
+                ?? gameFile(named: wanted)
         }
         var found: [String] = []
         if effects, let file = find(wantedEffects), let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
@@ -65,7 +67,10 @@ extension ViewerModel {
         }
         if found.isEmpty {
             let names = [wantedEffects, wantedConfig, wantedSounds].filter { !$0.isEmpty }.joined(separator: ", ")
-            if !names.isEmpty { message = (message.map { $0 + "\n" } ?? "") + "Not beside it: \(names)" }
+            if !names.isEmpty {
+                message = (message.map { $0 + "\n" } ?? "") + "Not beside it"
+                    + (gameFolder == nil ? " (Settings → Game folder finds them anywhere): " : " nor in the game folder: ") + names
+            }
         } else {
             message = (message.map { $0 + "\n" } ?? "") + "Loaded with it: " + found.joined(separator: ", ")
         }
@@ -79,8 +84,11 @@ extension ViewerModel {
         let folder = url.deletingLastPathComponent()
         guard commonEffectsFolder != folder else { return }
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        guard let name = files.first(where: { $0.caseInsensitiveCompare("static_effect.pac") == .orderedSame }) else { return }
-        loadCommonEffects(url: folder.appendingPathComponent(name))
+        if let name = files.first(where: { $0.caseInsensitiveCompare("static_effect.pac") == .orderedSame }) {
+            loadCommonEffects(url: folder.appendingPathComponent(name))
+        } else if commonEffectsName == nil, let file = gameFile(named: "static_effect.pac") {
+            loadCommonEffects(url: file)
+        }
     }
 
     func loadCommonEffects(url: URL) {
