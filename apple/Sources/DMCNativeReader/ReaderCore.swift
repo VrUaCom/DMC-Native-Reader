@@ -93,6 +93,8 @@ struct ViewCamera: Equatable {
 struct SessionState: OptionSet {
     let rawValue: UInt64
     static let uvMapView = SessionState(rawValue: 1 << 18)
+    static let canWireframe = SessionState(rawValue: 1 << 1)
+    static let canShowHierarchy = SessionState(rawValue: 1 << 3)
     static let canShowUv = SessionState(rawValue: 1 << 14)
     static let canShowHitboxes = SessionState(rawValue: 1 << 33)
     static let canShowStageCollision = SessionState(rawValue: 1 << 34)
@@ -716,6 +718,8 @@ enum ReaderCore {
 
 /// Render flag bits the shell adds per session (view_renderer.h RenderFlag).
 enum RenderFlag {
+    static let wireframe: UInt32 = 1 << 0          // the meshes as lines
+    static let hierarchy: UInt32 = 1 << 1          // the bones over the model
     static let shadows: UInt32 = 1 << 6
     static let uvLayout: UInt32 = 1 << 5
     static let collision: UInt32 = 1 << 7          // attack hitboxes on the bones
