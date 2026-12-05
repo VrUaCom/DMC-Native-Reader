@@ -941,12 +941,16 @@ struct CollisionEntry: Identifiable, Hashable {
     let role: String
     let text: String
 
-    /// One line for the list: "15 · bone 13 · sphere #15 · r 20.0".
+    /// One line for the list: "15 · bone 13 · sphere · r 20". The shape's
+    /// number is left out when it is the entry's own, and whole sizes lose
+    /// their ".0", so the radius fits the column; the full line is the tooltip.
     var short: String {
         var rest = text.drop(while: { $0 != ":" }).dropFirst().trimmingCharacters(in: .whitespaces)
-        rest = rest.replacingOccurrences(of: ", radius ", with: " · r ")
+        rest = rest.replacingOccurrences(of: " #\(id),", with: ",")
+            .replacingOccurrences(of: ", radius ", with: " · r ")
             .replacingOccurrences(of: ", half size ", with: " · ½ ")
             .replacingOccurrences(of: ", ", with: " · ")
+            .replacingOccurrences(of: #"(\d)\.0\b"#, with: "$1", options: .regularExpression)
         return "\(id) · \(rest)"
     }
 
