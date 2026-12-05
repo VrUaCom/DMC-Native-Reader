@@ -181,7 +181,9 @@ CollisionReport attack_collision_report(const Session* session) {
             smallest = std::min(smallest, size);
             largest = std::max(largest, size);
         }
-        shapes.lines.push_back(plural(count, type_name(type).c_str(), (type_name(type) + "s").c_str()) +
+        const auto one = type_name(type);
+        const auto many = type == 3U ? std::string{"boxes"} : type <= 1U || type > 4U ? "shapes of " + one : one + "s";
+        shapes.lines.push_back(plural(count, (type <= 1U || type > 4U ? "shape of " + one : one).c_str(), many.c_str()) +
                                (largest > 0.0F ? format(", %s %.1f .. %.1f", type == 3U ? "half size" : "radius",
                                                         smallest, largest)
                                                : std::string{}));

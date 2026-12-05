@@ -32,6 +32,26 @@ namespace {
     return out;
 }
 
+// The card's label: the file name without its folders and extension. A
+// pack's numbered MOT (slot_0016.mot) is "#16": the first seven letters of
+// "slot_0016" are the same for every motion of the pack.
+[[nodiscard]] std::string short_stem(std::string_view name) {
+    const auto slash = name.find_last_of("/\\");
+    if (slash != std::string_view::npos && slash + 1U < name.size()) name.remove_prefix(slash + 1U);
+    const auto dot = name.rfind('.');
+    if (dot != std::string_view::npos && dot > 0U) name = name.substr(0, dot);
+    if (name.size() > 5U && (name.substr(0, 5) == "slot_" || name.substr(0, 5) == "SLOT_")) {
+        auto digits = name.substr(5);
+        bool numeric = true;
+        for (const char c : digits) numeric = numeric && c >= '0' && c <= '9';
+        if (numeric) {
+            while (digits.size() > 1U && digits.front() == '0') digits.remove_prefix(1);
+            return "#" + std::string{digits};
+        }
+    }
+    return std::string{name};
+}
+
 MotionCard card_for(const std::string& name, int pack_slot) {
     MotionCard card;
     card.name = name;
@@ -39,7 +59,7 @@ MotionCard card_for(const std::string& name, int pack_slot) {
     const auto dot = name.rfind('.');
     const bool has_extension = dot != std::string::npos && dot + 1U < name.size();
     card.kind = has_extension ? upper(std::string_view{name}.substr(dot + 1U), 4U) : std::string{"MOT"};
-    card.stem = upper(dot == std::string::npos ? std::string_view{name} : std::string_view{name}.substr(0, dot), 7U);
+    card.stem = upper(short_stem(name), 7U);
     card.description = "Play raw MOT " + name;
     return card;
 }

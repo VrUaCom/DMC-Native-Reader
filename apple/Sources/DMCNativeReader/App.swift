@@ -340,44 +340,60 @@ struct ContentView: View {
     /// stage collision, hitboxes, info, fly, bones. A right click opens the
     /// lists and reports the Android long press shows.
     private var toolRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        // One row when the view is wide enough, two when it is not: every
+        // button stays visible (a narrow window used to hide fly and bones).
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                toolButton(Image(systemName: "arrow.counterclockwise"), help: "Reset view",
-                           on: false, enabled: true) { model.resetCamera() }
-                toolButton(Text("W").font(.system(size: 13, weight: .bold)), help: "Wireframe (right click: meshes)",
-                           on: model.wireframeShown, enabled: model.canWireframe) { model.toggleWireframe() }
-                    .contextMenu { Button("Meshes…") { model.showInspection(2, title: "Meshes") } }
-                toolButton(Text("UV").font(.system(size: 11, weight: .bold)), help: "UV maps, one per texture (right click: UV list)",
-                           on: false, enabled: model.canShowUV) { model.openUVMaps() }
-                    .contextMenu { Button("UV…") { model.showInspection(1, title: "UV") } }
-                toolButton(Image(systemName: "square.grid.3x3"), help: "Stage collision (HITS) (right click: report)",
-                           on: model.stageCollisionShown, enabled: model.canShowStageCollision) { model.toggleStageCollision() }
-                    .contextMenu { Button("Stage collision report…") { model.showCollisionReport(attack: false) } }
-                toolButton(Image(systemName: "scope"), help: "Hit collision: the attacks' hitboxes, all, then each in turn, then off (right click: report)",
-                           on: model.collisionRoles == ViewerModel.hitRoles, enabled: model.canShowHitboxes) { model.cycleHitboxes() }
-                    .contextMenu {
-                        Button("Hide collision") { model.showHitboxes(nil) }
-                        Button("Collision report…") { model.showCollisionReport(attack: true) }
-                    }
-                toolButton(Image(systemName: "shield.lefthalf.filled"), help: "Body collision: where the character is struck (hurt) and what keeps bodies apart (push) (right click: report)",
-                           on: model.collisionRoles == ViewerModel.bodyRoles, enabled: model.canShowHitboxes) { model.toggleBodyCollision() }
-                    .contextMenu {
-                        Button("Hide collision") { model.showHitboxes(nil) }
-                        Button("Collision report…") { model.showCollisionReport(attack: true) }
-                    }
-                toolButton(Image(systemName: "info.circle"), help: "Resource information",
-                           on: model.isShown(.info), enabled: true) { model.toggle(.info) }
-                toolButton(Image(systemName: "airplane"), help: "Fly: the camera moves through the scene (F)",
-                           on: model.flying, enabled: true) { model.toggleFly() }
-                toolButton(Text("🦴").font(.system(size: 14)), help: "Bones / hierarchy (right click: hierarchy)",
-                           on: model.bonesShown, enabled: model.canShowBones) { model.toggleBones() }
-                    .contextMenu { Button("Hierarchy…") { model.showInspection(3, title: "Hierarchy") } }
+                viewTools
+                bodyTools
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 10)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) { viewTools }
+                HStack(spacing: 6) { bodyTools }
+            }
         }
-        .frame(height: 44)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Self.stripBackground)
+    }
+
+    /// Reset, meshes, UV, stage collision, hit collision.
+    @ViewBuilder private var viewTools: some View {
+        toolButton(Image(systemName: "arrow.counterclockwise"), help: "Reset view",
+                   on: false, enabled: true) { model.resetCamera() }
+        toolButton(Text("W").font(.system(size: 13, weight: .bold)), help: "Wireframe (right click: meshes)",
+                   on: model.wireframeShown, enabled: model.canWireframe) { model.toggleWireframe() }
+            .contextMenu { Button("Meshes…") { model.showInspection(2, title: "Meshes") } }
+        toolButton(Text("UV").font(.system(size: 11, weight: .bold)), help: "UV maps, one per texture (right click: UV list)",
+                   on: false, enabled: model.canShowUV) { model.openUVMaps() }
+            .contextMenu { Button("UV…") { model.showInspection(1, title: "UV") } }
+        toolButton(Image(systemName: "square.grid.3x3"), help: "Stage collision (HITS) (right click: report)",
+                   on: model.stageCollisionShown, enabled: model.canShowStageCollision) { model.toggleStageCollision() }
+            .contextMenu { Button("Stage collision report…") { model.showCollisionReport(attack: false) } }
+        toolButton(Image(systemName: "scope"), help: "Hit collision: the attacks' hitboxes, all, then each in turn, then off (right click: report)",
+                   on: model.collisionRoles == ViewerModel.hitRoles, enabled: model.canShowHitboxes) { model.cycleHitboxes() }
+            .contextMenu {
+                Button("Hide collision") { model.showHitboxes(nil) }
+                Button("Collision report…") { model.showCollisionReport(attack: true) }
+            }
+    }
+
+    /// Body collision, info, fly, bones.
+    @ViewBuilder private var bodyTools: some View {
+        toolButton(Image(systemName: "shield.lefthalf.filled"), help: "Body collision: where the character is struck (hurt) and what keeps bodies apart (push) (right click: report)",
+                   on: model.collisionRoles == ViewerModel.bodyRoles, enabled: model.canShowHitboxes) { model.toggleBodyCollision() }
+            .contextMenu {
+                Button("Hide collision") { model.showHitboxes(nil) }
+                Button("Collision report…") { model.showCollisionReport(attack: true) }
+            }
+        toolButton(Image(systemName: "info.circle"), help: "Resource information",
+                   on: model.isShown(.info), enabled: true) { model.toggle(.info) }
+        toolButton(Image(systemName: "airplane"), help: "Fly: the camera moves through the scene (F)",
+                   on: model.flying, enabled: true) { model.toggleFly() }
+        toolButton(Text("🦴").font(.system(size: 14)), help: "Bones / hierarchy (right click: hierarchy)",
+                   on: model.bonesShown, enabled: model.canShowBones) { model.toggleBones() }
+            .contextMenu { Button("Hierarchy…") { model.showInspection(3, title: "Hierarchy") } }
     }
 
     private func toolButton<Label: View>(_ label: Label, help: String, on: Bool, enabled: Bool,
