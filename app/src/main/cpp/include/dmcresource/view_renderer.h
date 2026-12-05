@@ -82,6 +82,9 @@ struct ViewState {
     std::span<const Vec3> floor_shadow{};
     // Optional coloured line pairs drawn over the model (collision debug).
     std::span<const Vec3> overlay_lines{};
+    // Every entry at once (no single one picked): thin, see-through lines, so
+    // the model shows through the many shapes; one picked entry is drawn full.
+    bool overlay_lines_faint{false};
     std::span<const Vec3> room_collision_lines{};
     // Colour class of each line pair of room_collision_lines (collision_color_class).
     std::span<const std::uint8_t> room_collision_kinds{};

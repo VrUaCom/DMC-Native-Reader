@@ -79,7 +79,9 @@ extension ViewerModel {
     }
 
     func standOnSpawn(_ index: Int) {
-        message = dmc_place_at_spawn(Int32(index)) ? "On spawn point \(index + 1)." : "That spawn point is not on the floor."
+        let placed = dmc_place_at_spawn(Int32(index))
+        message = placed ? "On spawn point \(index + 1)." : "That spawn point is not on the floor."
+        if placed { rememberSpawn(index) }
         requestFrame()
     }
 
