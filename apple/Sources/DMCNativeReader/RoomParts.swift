@@ -70,11 +70,11 @@ extension ViewerModel {
         case Self.partEffects:
             dmc_room_effects_clear(0)
             baseEffectsName = nil
-            rememberPart("effects", nil)
+            markPartRemoved("effects")
         case Self.partConfig:
             dmc_stage_config_clear(0)
             baseConfigName = nil
-            rememberPart("config", nil)
+            markPartRemoved("config")
         case Self.partSounds:
             clearRoomSounds(remember: true)
         default: break
@@ -142,7 +142,7 @@ extension ViewerModel {
     func clearRoomSounds(remember: Bool) {
         dmc_room_sounds_clear(0)
         baseSoundsName = nil
-        if remember { rememberPart("sounds", nil) }
+        if remember { markPartRemoved("sounds") }
         refreshRoomParts()
     }
 }

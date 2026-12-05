@@ -19,10 +19,19 @@ extension ViewerModel {
         if let url { UserDefaults.standard.set(url.path, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
     }
 
+    /// A part removed with its ✕: it stays away, also when the room's own is beside it.
+    func markPartRemoved(_ part: String) {
+        UserDefaults.standard.set("", forKey: Self.partKey(currentRoomPreset, part))
+    }
+
     private func keptPart(_ preset: Int, _ part: String) -> URL? {
-        guard let path = UserDefaults.standard.string(forKey: Self.partKey(preset, part)),
+        guard let path = UserDefaults.standard.string(forKey: Self.partKey(preset, part)), !path.isEmpty,
               FileManager.default.isReadableFile(atPath: path) else { return nil }
         return URL(fileURLWithPath: path)
+    }
+
+    private func partRemoved(_ preset: Int, _ part: String) -> Bool {
+        UserDefaults.standard.string(forKey: Self.partKey(preset, part)) == ""
     }
 
     /// The base room in use, 1-5.
@@ -81,6 +90,10 @@ extension ViewerModel {
         if let file = keptPart(preset, "effects") { loadBaseEffects(url: file, remember: false) }
         if let file = keptPart(preset, "config") { loadBaseConfig(url: file, remember: false) }
         if let file = keptPart(preset, "sounds") { loadRoomSounds(url: file, remember: false) }
+        // The ones removed with their ✕ stay removed.
+        if partRemoved(preset, "effects") { dmc_room_effects_clear(0); baseEffectsName = nil }
+        if partRemoved(preset, "config") { dmc_stage_config_clear(0); baseConfigName = nil }
+        if partRemoved(preset, "sounds") { dmc_room_sounds_clear(0); baseSoundsName = nil }
         refreshRoomParts()
         refreshAfterChange()
         requestFrame()
