@@ -468,6 +468,56 @@ int main(void) {
     dmc_string_free(fx);
     dmc_string_free(cfg);
     assert(!dmc_stage_archives("tri.mod", NULL, NULL));
+    /* The stage's sound bank: se\snd_rNNN.pac of the same number (stage table). */
+    char* sound_archive = dmc_stage_sound_archive("ST006cfg.pac");
+    assert(sound_archive != NULL && strcmp(sound_archive, "snd_r006.pac") == 0);
+    dmc_string_free(sound_archive);
+    assert(dmc_stage_sound_archive("tri.mod") == NULL);
+    assert(dmc_room_sounds_load("junk.pac", junk, sizeof junk, 0) == NULL);
+    {
+        /* A VAG of two sounds stands for the bank (families_test.cpp's layout):
+         * header, name, a silent frame, a frame of 0x77, an end frame. */
+        uint8_t vag[2 * 96];
+        memset(vag, 0, sizeof vag);
+        for (int c = 0; c < 2; ++c) {
+            uint8_t* h = vag + c * 96;
+            memcpy(h, "VAGp", 4);
+            h[7] = 0x20;                    /* version */
+            h[15] = 48;                     /* data size, big endian */
+            h[18] = 0x56; h[19] = 0x22;     /* 22050 Hz, big endian */
+            memcpy(h + 32, c == 0 ? "wind" : "door", 4);
+            memset(h + 66, 0x77, 14);       /* frame 1: shift 0, filter 0 */
+            h[81] = 1;                      /* frame 2: end flag */
+        }
+        char* detail = dmc_room_sounds_load("snd_r006.vag", vag, sizeof vag, 0);
+        assert(detail != NULL && strcmp(detail, "2 sounds") == 0);
+        dmc_string_free(detail);
+        char* loaded = dmc_room_sounds_name(0);
+        assert(loaded != NULL && strcmp(loaded, "snd_r006.vag") == 0);
+        dmc_string_free(loaded);
+        dmc_menu* sounds = dmc_room_sound_menu(0);
+        assert(sounds != NULL && dmc_menu_count(sounds) == 2);
+        dmc_menu_free(sounds);
+        dmc_pcm wind = dmc_room_sound_pcm(0, 0);
+        assert(wind.sample_rate == 22050 && wind.sample_count > 0 && wind.samples != NULL);
+        dmc_pcm_free(&wind);
+        dmc_shell_facts sound_facts;
+        memset(&sound_facts, 0, sizeof sound_facts);
+        sound_facts.stage_sounds = true;
+        dmc_menu* with_sounds = dmc_base_room_menu_facts(&sound_facts);
+        assert(with_sounds != NULL && dmc_menu_count(with_sounds) == 4);
+        const dmc_menu_item* sound_row = dmc_menu_at(with_sounds, 3);
+        assert(strstr(sound_row->label, "snd_r006.vag") != NULL && strstr(sound_row->label, "2 sounds") != NULL);
+        assert(dmc_menu_ready(with_sounds, sound_row->id));
+        dmc_menu_free(with_sounds);
+        dmc_room_sounds_clear(0);
+        char* none = dmc_room_sounds_name(0);
+        assert(none != NULL && none[0] == '\0');
+        dmc_string_free(none);
+        dmc_pcm silent = dmc_room_sound_pcm(0, 0);
+        assert(silent.sample_count == 0 && silent.message != NULL);
+        dmc_pcm_free(&silent);
+    }
     assert(dmc_stage_slot(model.session) == 0);
     float start_view[3] = {9, 9, 9};
     assert(!dmc_stage_start_view(model.session, start_view) && start_view[0] == 9);

@@ -373,6 +373,7 @@ final class ViewerModel: ObservableObject {
             message = "Base room \(currentRoomPreset): \(url.lastPathComponent) — \(detail)"
             if remember { rememberRoom(url) }
             afterNewRoom(url: url)
+            refreshRoomParts()
         } else {
             message = "\(url.lastPathComponent) is not a room the core can draw."
         }
@@ -387,7 +388,11 @@ final class ViewerModel: ObservableObject {
         baseConfigName = nil
         roomName = nil
         forgetRoom()
+        clearRoomSounds(remember: true)
+        rememberPart("effects", nil)
+        rememberPart("config", nil)
         refreshAfterChange()
+        refreshRoomParts()
         requestFrame()
     }
 
@@ -532,6 +537,23 @@ final class ViewerModel: ObservableObject {
 
     @Published private(set) var sounds: [MenuRow] = []
     private let soundPlayer = SoundPlayer()
+    /// The base room's four archives (RoomParts.swift) and its sound bank's sounds.
+    @Published var roomParts: [RoomPart] = []
+    @Published var roomSounds: [MenuRow] = []
+    var baseSoundsName: String?
+
+    /// One sound of the base room's sound bank (snd_rNNN.pac), played like a file's.
+    func playRoomSound(_ row: MenuRow) {
+        var pcm = dmc_room_sound_pcm(0, Int32(row.id))
+        defer { dmc_pcm_free(&pcm) }
+        let text = pcm.message.map { String(cString: $0) } ?? ""
+        guard pcm.sample_count > 0, let samples = pcm.samples else {
+            message = text.isEmpty ? "This sound could not be decoded." : text
+            return
+        }
+        soundPlayer.play(samples: Array(UnsafeBufferPointer(start: samples, count: pcm.sample_count)), rate: pcm.sample_rate)
+        if !text.isEmpty { message = text }
+    }
 
     func playSound(_ row: MenuRow) {
         guard let session else { return }

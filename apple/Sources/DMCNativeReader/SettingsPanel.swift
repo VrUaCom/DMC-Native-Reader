@@ -114,17 +114,18 @@ struct SettingsPanel: View {
             RoomPresetSquares(model: model)
             Text(model.roomName.map { "Base room \(model.roomPresetShown): \($0)" }
                  ?? "Base room \(model.roomPresetShown) is empty: the model stands on a plain floor. "
-                    + "Choose a stNNN.pac; its _effect and cfg archives beside it load with it.")
+                    + "Pick its room (stNNN.pac); its effects, config and sounds beside it load with it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            ForEach(model.roomParts) { part in roomPartRow(part) }
             HStack(spacing: 6) {
-                Button("Choose a room…") { OpenPanel.choose { model.loadRoom(url: $0) } }
                 Button("Next spot") { model.nextSpot() }
                     .disabled(model.roomName == nil)
-                Button("Remove") { model.clearRoom() }
-                    .disabled(model.roomName == nil)
+                Button("Remove all") { model.clearRoom() }
+                    .disabled(model.roomParts.allSatisfy { !$0.ready && !$0.warn })
             }
+            roomSoundList
             let spawns = model.roomName == nil ? [] : model.spawnPoints
             if !spawns.isEmpty {
                 Menu("Spawn point") {
@@ -132,6 +133,57 @@ struct SettingsPanel: View {
                 }
                 .fixedSize()
             }
+        }
+    }
+
+    /// One of the base room's archives: what it is, the file (or the one to
+    /// add), a click picks it, ✕ removes it.
+    private func roomPartRow(_ part: RoomPart) -> some View {
+        HStack(spacing: 8) {
+            Button { model.chooseRoomPart(part.id) } label: {
+                HStack(spacing: 8) {
+                    Text(part.icon).font(.system(size: 16))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(part.what).font(.callout.weight(.semibold))
+                        Text(part.detail)
+                            .font(.caption)
+                            .foregroundStyle(part.warn ? Color.orange : part.ready ? Color.green : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help("Choose the \(part.what.lowercased()) archive")
+            if part.ready || part.warn {
+                Button { model.removeRoomPart(part.id) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help("Remove the \(part.what.lowercased()) archive")
+            }
+        }
+    }
+
+    /// The base room's sounds (its snd_rNNN.pac), each with a play button.
+    @ViewBuilder private var roomSoundList: some View {
+        if !model.roomSounds.isEmpty {
+            DisclosureGroup("Room sounds (\(model.roomSounds.count))") {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.roomSounds) { row in
+                        Button { model.playRoomSound(row) } label: {
+                            Label(row.label, systemImage: "play.fill")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    Button("Stop") { model.stopSound() }.font(.caption)
+                }
+            }
+            .font(.callout)
         }
     }
 

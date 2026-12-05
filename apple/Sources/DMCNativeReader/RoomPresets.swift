@@ -10,6 +10,20 @@ extension ViewerModel {
     private static let presetKey = "room.preset"
     private static func pathKey(_ preset: Int) -> String { "room.\(preset).path" }
     private static func spawnKey(_ preset: Int) -> String { "room.\(preset).spawn" }
+    private static func partKey(_ preset: Int, _ part: String) -> String { "room.\(preset).\(part)" }
+
+    /// An archive picked by hand for the preset in use (effects, config,
+    /// sounds); nil forgets it. Ones found beside the room are not kept.
+    func rememberPart(_ part: String, _ url: URL?) {
+        let key = Self.partKey(currentRoomPreset, part)
+        if let url { UserDefaults.standard.set(url.path, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    private func keptPart(_ preset: Int, _ part: String) -> URL? {
+        guard let path = UserDefaults.standard.string(forKey: Self.partKey(preset, part)),
+              FileManager.default.isReadableFile(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
 
     /// The base room in use, 1-5.
     var currentRoomPreset: Int {
@@ -46,8 +60,10 @@ extension ViewerModel {
         ReaderCore.clearRoom()
         dmc_room_effects_clear(0)
         dmc_stage_config_clear(0)
+        dmc_room_sounds_clear(0)
         baseEffectsName = nil
         baseConfigName = nil
+        baseSoundsName = nil
         roomName = nil
         let preset = currentRoomPreset
         if let file = roomFile(of: preset) {
@@ -61,6 +77,11 @@ extension ViewerModel {
         } else if announce {
             message = "Base room \(preset) is empty: choose a room for it."
         }
+        // The archives picked by hand for this preset, over the ones found beside the room.
+        if let file = keptPart(preset, "effects") { loadBaseEffects(url: file, remember: false) }
+        if let file = keptPart(preset, "config") { loadBaseConfig(url: file, remember: false) }
+        if let file = keptPart(preset, "sounds") { loadRoomSounds(url: file, remember: false) }
+        refreshRoomParts()
         refreshAfterChange()
         requestFrame()
     }
@@ -70,6 +91,7 @@ extension ViewerModel {
         let preset = currentRoomPreset
         UserDefaults.standard.set(url.path, forKey: Self.pathKey(preset))
         UserDefaults.standard.removeObject(forKey: Self.spawnKey(preset))
+        for part in ["effects", "config", "sounds"] { UserDefaults.standard.removeObject(forKey: Self.partKey(preset, part)) }
         roomPresetShown = preset
     }
 

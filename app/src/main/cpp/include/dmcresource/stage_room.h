@@ -203,6 +203,19 @@ void set_effect_host(std::shared_ptr<const Session> host) noexcept;
 void set_effect_host(StageSlot slot, std::shared_ptr<const Session> host) noexcept;
 [[nodiscard]] std::shared_ptr<const Session> effect_host(StageSlot slot) noexcept;
 
+// The stage's sound bank (se\snd_rNNN.pac, the fourth archive of a stage
+// row in dmc3.exe's stage table 0x1405C4AA8): the archive's VAG opened as a
+// session whose sounds the shell lists and plays. One per StageSlot.
+struct SoundHost final {
+    std::string archive_name;
+    std::shared_ptr<const Session> bank;  // the VAG: session_sound_count > 0
+    std::size_t count{};
+};
+[[nodiscard]] std::shared_ptr<const SoundHost> make_sound_host(std::string_view name, const std::uint8_t* bytes,
+                                                               std::size_t size) noexcept;
+void set_sound_host(StageSlot slot, std::shared_ptr<const SoundHost> host) noexcept;
+[[nodiscard]] std::shared_ptr<const SoundHost> sound_host(StageSlot slot) noexcept;
+
 // The game's common effect bank (static_effect.pac: hits, sparks, auras the
 // characters fire). One for the whole reader, beside the stage slots: a base
 // room's or a stage's own bank does not replace it. nullptr: none loaded.

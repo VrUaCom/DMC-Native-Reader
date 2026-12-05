@@ -69,6 +69,7 @@ struct ShellFacts final {
     bool room_loaded{};
     bool room_shown{};
     bool recording{};              // a video of the view is being recorded
+    bool stage_sounds{};           // the shell can pick a stage's sound bank (snd_rNNN.pac)
 };
 
 // Where an item goes:

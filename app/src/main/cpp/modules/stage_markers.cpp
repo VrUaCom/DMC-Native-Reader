@@ -525,7 +525,22 @@ std::optional<StageArchives> stage_archives(std::string_view name) {
     if (number < 0) return std::nullopt;
     char stem[16]{};
     std::snprintf(stem, sizeof stem, "st%03d", number);
-    return StageArchives{std::string{stem} + "_effect.pac", std::string{stem} + "cfg.pac"};
+    char sounds[24]{};
+    std::snprintf(sounds, sizeof sounds, "snd_r%03d.pac", number);
+    return StageArchives{std::string{stem} + "_effect.pac", std::string{stem} + "cfg.pac", std::string{sounds}};
+}
+
+int sound_bank_number(std::string_view name) noexcept {
+    for (std::size_t i = 0; i + 8U <= name.size(); ++i) {
+        bool prefix = true;
+        for (std::size_t k = 0; k < 5U; ++k) prefix = prefix && (name[i + k] | 0x20) == "snd_r"[k];
+        if (!prefix) continue;
+        int number = 0;
+        std::size_t k = i + 5U;
+        for (; k < i + 8U && name[k] >= '0' && name[k] <= '9'; ++k) number = number * 10 + (name[k] - '0');
+        if (k == i + 8U) return number;
+    }
+    return -1;
 }
 
 std::vector<PlacedEffect> placed_effects(std::string_view stage_name) {
