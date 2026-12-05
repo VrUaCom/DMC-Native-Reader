@@ -456,11 +456,19 @@ struct ContentView: View {
                 .disabled(card.libraryIndex < 0)
         } else {
             Menu {
-                Button("Play \(card.name)") { model.play(card: card) }
-                Divider()
-                ForEach(card.scripts, id: \.self) { script in
-                    Button(script.label) { model.play(card: card, script: script) }
+                Section(card.name) {
+                    Button("▶ Play the motion as it is") { model.play(card: card) }
+                }
+                Section("With its MotionScript (effects, sounds, events)") {
+                    ForEach(card.scripts, id: \.self) { script in
+                        // The core's square label ("▶\nS3") is for Android's
+                        // small squares; a menu row says it in words.
+                        Button(script.slot >= 0 ? "▶ Through MotionScript slot \(script.slot)"
+                                                : "▶ Through MotionScript \(script.scriptIndex)") {
+                            model.play(card: card, script: script)
+                        }
                         .help(script.description)
+                    }
                 }
             } label: { label }
                 // A plain-styled button menu draws the label as it is, so

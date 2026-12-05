@@ -388,9 +388,8 @@ final class ViewerModel: ObservableObject {
         baseConfigName = nil
         roomName = nil
         forgetRoom()
-        clearRoomSounds(remember: true)
-        rememberPart("effects", nil)
-        rememberPart("config", nil)
+        clearRoomSounds(remember: false)
+        for part in ["effects", "config", "sounds"] { rememberPart(part, nil) }
         refreshAfterChange()
         refreshRoomParts()
         requestFrame()
