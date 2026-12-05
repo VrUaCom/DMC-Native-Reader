@@ -207,6 +207,8 @@ final class ViewerModel: ObservableObject {
         dualPreview = next.hasDualPreview
         infoPreviewShown = dualPreview && next.infoPreviewActive
         stageCollisionShown = false
+        wireframeShown = false
+        bonesShown = false
         attackIDs = next.state.contains(.canShowHitboxes) ? next.attackIDs() : []
         camera = startCamera(of: next)  // draws the first frame of a 3D session
     }
@@ -432,6 +434,27 @@ final class ViewerModel: ObservableObject {
         guard let current = hitboxAttack else { return showHitboxes(-1) }
         let next = current == -1 ? 0 : (attackIDs.firstIndex(of: current).map { $0 + 1 } ?? attackIDs.count)
         showHitboxes(next < attackIDs.count ? attackIDs[next] : nil)
+    }
+
+    // MARK: Meshes and bones (the Android W and bone buttons)
+
+    @Published private(set) var wireframeShown = false
+    @Published private(set) var bonesShown = false
+    var canWireframe: Bool { !isPicture && (session?.state.contains(.canWireframe) ?? false) }
+    var canShowBones: Bool { !isPicture && (session?.state.contains(.canShowHierarchy) ?? false) }
+
+    func toggleWireframe() {
+        guard canWireframe else { return }
+        wireframeShown.toggle()
+        message = wireframeShown ? "Wireframe" : "Wireframe off"
+        requestFrame()
+    }
+
+    func toggleBones() {
+        guard canShowBones else { return }
+        bonesShown.toggle()
+        message = bonesShown ? "Bones shown" : "Bones hidden"
+        requestFrame()
     }
 
     func toggleStageCollision() {
@@ -767,6 +790,8 @@ final class ViewerModel: ObservableObject {
             flags |= RenderFlag.shadows
         }
         if hitboxAttack != nil { flags |= RenderFlag.collision }
+        if wireframeShown { flags |= RenderFlag.wireframe }
+        if bonesShown { flags |= RenderFlag.hierarchy }
         if stageCollisionShown { flags |= RenderFlag.roomCollision }
         let camera = self.camera
         let motionFrame = self.motionFrame

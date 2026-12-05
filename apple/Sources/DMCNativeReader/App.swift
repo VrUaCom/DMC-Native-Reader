@@ -237,7 +237,8 @@ struct ContentView: View {
         }
     }
 
-    /// The view, with the animation strip under it when the session has motions.
+    /// The view, with the animation strip under it when the session has motions
+    /// and the view tools (the Android bottom bar) under that.
     private var viewer: some View {
         VStack(spacing: 0) {
             viewport
@@ -245,7 +246,70 @@ struct ContentView: View {
                 Divider()
                 motionStrip
             }
+            if model.has3D {
+                Divider()
+                toolRow
+            }
         }
+    }
+
+    /// Grey square buttons on the dark strips: readable on black, lit when on.
+    private static let stripBackground = Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1))
+    private static let buttonGrey = Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1))
+    private static let buttonGreyDisabled = Color(nsColor: NSColor(calibratedWhite: 0.20, alpha: 1))
+
+    /// The view tools, in the order of the Android bar: reset, meshes, UV,
+    /// stage collision, hitboxes, info, fly, bones. A right click opens the
+    /// lists and reports the Android long press shows.
+    private var toolRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                toolButton(Image(systemName: "arrow.counterclockwise"), help: "Reset view",
+                           on: false, enabled: true) { model.resetCamera() }
+                toolButton(Text("W").font(.system(size: 13, weight: .bold)), help: "Wireframe (right click: meshes)",
+                           on: model.wireframeShown, enabled: model.canWireframe) { model.toggleWireframe() }
+                    .contextMenu { Button("Meshes…") { model.showInspection(2, title: "Meshes") } }
+                toolButton(Text("UV").font(.system(size: 11, weight: .bold)), help: "UV maps, one per texture (right click: UV list)",
+                           on: false, enabled: model.canShowUV) { model.openUVMaps() }
+                    .contextMenu { Button("UV…") { model.showInspection(1, title: "UV") } }
+                toolButton(Image(systemName: "square.grid.3x3"), help: "Stage collision (HITS) (right click: report)",
+                           on: model.stageCollisionShown, enabled: model.canShowStageCollision) { model.toggleStageCollision() }
+                    .contextMenu { Button("Stage collision report…") { model.showCollisionReport(attack: false) } }
+                toolButton(Image(systemName: "scope"), help: "Attack collision: all attacks, then each in turn, then off (right click: report)",
+                           on: model.hitboxAttack != nil, enabled: model.canShowHitboxes) { model.cycleHitboxes() }
+                    .contextMenu {
+                        Button("All attacks") { model.showHitboxes(-1) }
+                        Button("Hide hitboxes") { model.showHitboxes(nil) }
+                        Button("Hitbox report…") { model.showCollisionReport(attack: true) }
+                    }
+                toolButton(Image(systemName: "info.circle"), help: "Resource information",
+                           on: model.isShown(.info), enabled: true) { model.toggle(.info) }
+                toolButton(Image(systemName: "airplane"), help: "Fly: the camera moves through the scene (F)",
+                           on: model.flying, enabled: true) { model.toggleFly() }
+                toolButton(Text("🦴").font(.system(size: 14)), help: "Bones / hierarchy (right click: hierarchy)",
+                           on: model.bonesShown, enabled: model.canShowBones) { model.toggleBones() }
+                    .contextMenu { Button("Hierarchy…") { model.showInspection(3, title: "Hierarchy") } }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+        }
+        .frame(height: 44)
+        .background(Self.stripBackground)
+    }
+
+    private func toolButton<Label: View>(_ label: Label, help: String, on: Bool, enabled: Bool,
+                                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label
+                .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.35))
+                .frame(width: 34, height: 28)
+                .background(on ? Color.accentColor.opacity(0.75) : (enabled ? Self.buttonGrey : Self.buttonGreyDisabled),
+                            in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .disabled(!enabled)
     }
 
     /// The animation strip: one card per motion; a card's scripts are in its menu.
@@ -253,7 +317,12 @@ struct ContentView: View {
         HStack(spacing: 8) {
             Button { model.togglePlaying() } label: {
                 Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                    .foregroundStyle(model.activeCard == nil ? Color.white.opacity(0.35) : Color.white)
+                    .frame(width: 34, height: 28)
+                    .background(model.activeCard == nil ? Self.buttonGreyDisabled : Self.buttonGrey,
+                                in: RoundedRectangle(cornerRadius: 6))
             }
+            .buttonStyle(.plain)
             .help(model.playing ? "Pause" : "Play")
             .disabled(model.activeCard == nil)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -268,7 +337,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 44)
-        .background(Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1)))
+        .background(Self.stripBackground)
     }
 
     @ViewBuilder
@@ -277,7 +346,8 @@ struct ContentView: View {
             .font(.system(.caption, design: .monospaced))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(model.activeCard == card.id ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.06),
+            .foregroundStyle(Color.white)
+            .background(model.activeCard == card.id ? Color.accentColor.opacity(0.75) : Self.buttonGrey,
                         in: RoundedRectangle(cornerRadius: 6))
         if card.scripts.isEmpty {
             Button { model.play(card: card) } label: { label }
