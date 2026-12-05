@@ -342,6 +342,10 @@ final class ViewerModel: ObservableObject {
     @Published var roomName: String?
     /// The base room preset shown as chosen (1-5), republished when it or its room changes.
     @Published var roomPresetShown = 1
+    /// The base room is drawn (Scene → Show base room), kept across launches.
+    @Published var roomShown = UserDefaults.standard.object(forKey: "room.shown") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(roomShown, forKey: "room.shown"); requestFrame() }
+    }
     /// The settings panel beside the view (the toolbar's gear).
     @Published var settingsShown = false
     /// The Info panel is open (beside the view).
@@ -848,6 +852,9 @@ final class ViewerModel: ObservableObject {
         if wireframeShown { flags |= RenderFlag.wireframe }
         if bonesShown { flags |= RenderFlag.hierarchy }
         if stageCollisionShown { flags |= RenderFlag.roomCollision }
+        // The base room is drawn around the model only when the shell asks
+        // (Android's setRoomVisible); without it a loaded room stayed unseen.
+        if roomName != nil, roomShown, !session.state.contains(.uvMapView) { flags |= RenderFlag.room }
         let camera = self.camera
         let motionFrame = self.motionFrame
         let window = presentLayer
