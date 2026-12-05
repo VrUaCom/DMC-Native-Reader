@@ -540,6 +540,10 @@ final class ViewerModel: ObservableObject {
     @Published var roomParts: [RoomPart] = []
     @Published var roomSounds: [MenuRow] = []
     var baseSoundsName: String?
+    /// The game folder (GameFolder.swift): where missing archives are looked for, and its rooms.
+    @Published var gameFolder: URL? = ViewerModel.storedGameFolder()
+    @Published var gameRooms: [URL] = []
+    var gameIndex: [String: URL]?
 
     /// One sound of the base room's sound bank (snd_rNNN.pac), played like a file's.
     func playRoomSound(_ row: MenuRow) {

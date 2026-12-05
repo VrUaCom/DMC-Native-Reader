@@ -53,6 +53,10 @@ extension ViewerModel {
     /// At start: the base room in use comes back with its spawn point.
     func restoreRoomPreset() {
         roomPresetShown = currentRoomPreset
+        if gameFolder != nil {
+            indexGameFolder()
+            if commonEffectsName == nil, let file = gameFile(named: "static_effect.pac") { loadCommonEffects(url: file) }
+        }
         loadRoomPreset(announce: false)
     }
 

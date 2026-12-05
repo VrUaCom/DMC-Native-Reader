@@ -118,6 +118,14 @@ struct SettingsPanel: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if !model.gameRooms.isEmpty {
+                Menu("Room from the game folder (\(model.gameRooms.count))") {
+                    ForEach(model.gameRooms, id: \.self) { room in
+                        Button(room.deletingPathExtension().lastPathComponent) { model.loadRoom(url: room) }
+                    }
+                }
+                .fixedSize()
+            }
             ForEach(model.roomParts) { part in roomPartRow(part) }
             HStack(spacing: 6) {
                 Button("Next spot") { model.nextSpot() }
@@ -126,6 +134,7 @@ struct SettingsPanel: View {
                     .disabled(model.roomParts.allSatisfy { !$0.ready && !$0.warn })
             }
             roomSoundList
+            gameFolderRow
             let spawns = model.roomName == nil ? [] : model.spawnPoints
             if !spawns.isEmpty {
                 Menu("Spawn point") {
@@ -165,6 +174,25 @@ struct SettingsPanel: View {
                     .help("Remove the \(part.what.lowercased()) archive")
             }
         }
+    }
+
+    /// The game folder: where a room's archives and the common effects are
+    /// found when they are not beside the file (Android's Settings → Game folder).
+    private var gameFolderRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Game folder").font(.callout.weight(.semibold))
+            Text(model.gameFolder.map { "\($0.path)\n\(model.gameRooms.count) rooms; a room's effects, config and sounds and static_effect.pac are found here." }
+                 ?? "Not set. Chosen once, it is where a room's effects, config and sounds and static_effect.pac are found, and its rooms are listed above.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            HStack(spacing: 6) {
+                Button(model.gameFolder == nil ? "Choose game folder…" : "Change…") { model.chooseGameFolder() }
+                if model.gameFolder != nil { Button("Forget") { model.setGameFolder(nil) } }
+            }
+        }
+        .padding(.top, 4)
     }
 
     /// The base room's sounds (its snd_rNNN.pac), each with a play button.
