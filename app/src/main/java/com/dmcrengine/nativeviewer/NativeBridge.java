@@ -260,6 +260,11 @@ public final class NativeBridge {
     public static native String[] libraryGroup(long library, int group);
     /** What comes with `opened`, five strings each: role, file, label, "1" = with the file, handle or "". */
     public static native String[] libraryCompanions(long library, String opened, String near);
+    /** A character's kit with what is put on (`loaded`: file names, one a line), seven strings each: title,
+     *  label, file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "". */
+    public static native String[] kit(long library, String opened, String near, String loaded);
+    /** The dolly after moving by `amount`, slower the closer it is. */
+    public static native float dollyStep(float dolly, float amount, float limit);
     /** A character's PACs, four strings each: kind (weapon, motions, dt), file, label, "1" = starts with it. */
     public static native String[] characterKit(String archive);
     /** The model's textures, two strings each: size, and the picture shown over it ("" = none). */

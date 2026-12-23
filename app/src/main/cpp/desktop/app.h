@@ -50,8 +50,8 @@ struct MotionCard {
 };
 
 struct KitItem {
-    std::string kind, file, label;
-    bool start{};
+    std::string title, label, file;
+    bool start{}, dt{}, on{};
     fs::path path;  // empty: not beside the opened file
 };
 
@@ -163,10 +163,10 @@ private:
     void find_stage_archives(const std::string& stage, int slot, bool effects, bool config, bool sounds);
 
     // Character: kit, looks, parts
-    void load_kit(const std::string& name);
+    [[nodiscard]] std::vector<KitItem> kit() const;
+    void load_kit();
     void add_archives(const std::vector<fs::path>& paths);
     void toggle_kit(const KitItem& item);
-    [[nodiscard]] bool kit_added(const KitItem& item) const;
     void reassemble();
     void select_variant(int index);
     void add_mod_parts(const std::vector<fs::path>& paths);
@@ -185,14 +185,15 @@ private:
     void play_pcm(dmc_pcm& pcm);
 
     // Base room
-    void load_room(const fs::path& path, bool remember);
-    void clear_room();
-    void load_room_part(int id, const fs::path& path, bool remember);
-    void remove_room_part(int id);
+    // Parts are DMC_ROOM_PART_*.
+    void load_room_part(int part, const fs::path& path);
+    bool load_part(int part, const fs::path& path, bool keep, std::string* missing);
+    void remove_room_part(int part);
+    void rooms_changed();
+    void keep_spawn(int index);
     void restore_preset(bool announce);
     void next_spot();
     [[nodiscard]] int preset() const;
-    [[nodiscard]] std::string preset_key(const std::string& part) const;
 
     // View, camera
     [[nodiscard]] dmc_view frame_view() const;
@@ -292,7 +293,6 @@ private:
     fs::path source_path_;
     std::vector<SourceFile> added_;
     std::optional<SourceFile> dt_body_;
-    std::vector<KitItem> kit_;
     std::vector<std::string> variants_;
     int variant_{};
     std::vector<std::pair<std::string, std::string>> staged_;
@@ -314,12 +314,14 @@ private:
     int attack_{-1};
     std::vector<int> attacks_;
 
-    std::string room_name_, base_effects_, base_config_, base_sounds_, common_effects_;
+    std::string room_name_, common_effects_;
     bool room_shown_{true}, files_shown_{true};
     fs::path common_folder_, game_folder_, near_folder_;
     std::vector<fs::path> game_files_;
     struct LibraryFree { void operator()(dmc_library* library) const { dmc_library_free(library); } };
     std::unique_ptr<dmc_library, LibraryFree> library_;
+    struct RoomsFree { void operator()(dmc_base_rooms* rooms) const { dmc_base_rooms_free(rooms); } };
+    std::unique_ptr<dmc_base_rooms, RoomsFree> rooms_;
 
     bool flying_{};
     std::set<int> held_;

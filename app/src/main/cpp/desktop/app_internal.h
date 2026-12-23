@@ -37,7 +37,7 @@ enum Companion : int {
     kEffects = 30, kRoom = 31, kSounds = 32, kSettings = 100, kGestures = 101, kRoomToggle = 102, kNextSpot = 103,
 };
 
-constexpr int kPresets = 5;
+constexpr int kPresets = DMC_BASE_ROOMS;
 constexpr std::uint32_t kBodyRoles = DMC_COLLISION_HURT | DMC_COLLISION_PUSH;
 
 [[maybe_unused]] std::string take(char* text) {

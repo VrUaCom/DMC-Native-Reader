@@ -1,32 +1,64 @@
-// A full stage is four archives (stNNN.pac, stNNN_effect.pac, stNNNcfg.pac,
-// snd_rNNN.pac: dmc3.exe's stage table 0x1405C4AA8). When a base room loads, the core says which of the previous
-// stage's effect bank and configuration stay (dmc_after_new_room); the shell
-// then looks beside the file for the stage's own (dmc_stage_archives), as
-// Android looks in its game folder.
+// Loading the base room's archives as the core asks for them (dmc_base_rooms_load),
+// an opened stage's own archives, and the game's common effect bank.
 import CDMCReader
 import Foundation
 
 extension ViewerModel {
-    /// After a base room loaded from `url`: drop the old stage's bank and
-    /// configuration unless they belong to it, then load its own from beside it.
-    func afterNewRoom(url: URL) {
-        let room = url.lastPathComponent
-        var change = dmc_after_new_room(room, baseEffectsName ?? "", baseConfigName ?? "")
-        defer { dmc_room_change_free(&change) }
-        if !change.keep_effects {
-            dmc_room_effects_clear(0)
-            baseEffectsName = nil
+    struct RoomStep {
+        let part: Int
+        let file: String
+        let url: URL?
+    }
+
+    func roomSteps(_ list: OpaquePointer?) -> [RoomStep] {
+        ReaderSession.strings(list).compactMap { line in
+            let f = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 3, let part = Int(f[0]) else { return nil }
+            return RoomStep(part: part, file: f[1], url: f[2].isEmpty ? nil : URL(fileURLWithPath: f[2]))
         }
-        if !change.keep_config {
-            dmc_stage_config_clear(0)
-            baseConfigName = nil
+    }
+
+    /// One archive of the base room (DMC_ROOM_PART_*) and what comes with it.
+    /// `keep`: the user picked it.
+    @discardableResult
+    func loadPart(_ part: Int, url: URL, keep: Bool) -> Bool {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            message = "Could not read \(url.lastPathComponent)."
+            return false
         }
-        // The sound bank stays when it is this stage's own (snd_rNNN.pac).
-        let ownSounds = takeString(dmc_stage_sound_archive(room)) ?? ""
-        let keepSounds = !ownSounds.isEmpty && baseSoundsName?.caseInsensitiveCompare(ownSounds) == .orderedSame
-        if !keepSounds { clearRoomSounds(remember: false) }
-        findStageArchives(near: url, stage: room, slot: 0, effects: !change.keep_effects, config: !change.keep_config,
-                          sounds: !keepSounds)
+        if part == 0 { lookBeside(url) }
+        var text: UnsafeMutablePointer<CChar>?
+        let list = data.withUnsafeBytes { raw in
+            dmc_base_rooms_load(baseRooms.handle, library?.handle, Int32(part), url.lastPathComponent, url.path,
+                                url.deletingLastPathComponent().path, raw.bindMemory(to: UInt8.self).baseAddress, raw.count,
+                                keep, &text)
+        }
+        var said = takeString(text) ?? ""
+        guard list != nil else { message = said; return false }
+        var found: [String] = [], missing: [String] = []
+        for step in roomSteps(list) {
+            if let file = step.url, loadPart(step.part, url: file, keep: false) { found.append(step.file) } else { missing.append(step.file) }
+        }
+        if !found.isEmpty { said += "\nLoaded with it: " + found.joined(separator: ", ") }
+        if !missing.isEmpty {
+            said += "\nNot beside it" + (gameFolder == nil ? " (Settings → Game folder finds them anywhere): " : " nor in the game folder: ")
+                + missing.joined(separator: ", ")
+        }
+        message = said
+        return true
+    }
+
+    /// Stores what the base rooms keep now and shows it.
+    func roomsChanged() {
+        baseRooms.store()
+        roomPresetShown = currentRoomPreset
+        let name = takeString(dmc_base_room_loaded(0)) ?? ""
+        roomName = name.isEmpty ? nil : name
+        refreshAfterChange()
+        refreshRoomParts()
+        requestFrame()
     }
 
     /// The stage's effect bank, configuration and sound bank onto `slot`:
@@ -45,24 +77,18 @@ extension ViewerModel {
             }
             if detail != nil {
                 found.append(file.lastPathComponent)
-                if slot == 0 { baseEffectsName = file.lastPathComponent }
             }
         }
         if config, let file = entry("config")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
             let outcome = ReaderCore.loadStageConfig(name: file.lastPathComponent, bytes: data, slot: slot)
             if !outcome.message.isEmpty { found.append(file.lastPathComponent) }
-            if slot == 0 { baseConfigName = file.lastPathComponent }
         }
-        if sounds, let file = entry("sounds")?.url {
-            if slot == 0 {
-                if loadRoomSounds(url: file, remember: false) { found.append(file.lastPathComponent) }
-            } else if let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
-                let detail = data.withUnsafeBytes { raw in
-                    takeString(dmc_room_sounds_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
-                                                    raw.count, Int32(slot)))
-                }
-                if detail != nil { found.append(file.lastPathComponent) }
+        if sounds, let file = entry("sounds")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+            let detail = data.withUnsafeBytes { raw in
+                takeString(dmc_room_sounds_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
+                                                raw.count, Int32(slot)))
             }
+            if detail != nil { found.append(file.lastPathComponent) }
         }
         if found.isEmpty {
             let names = with.filter { ($0.role == "effects" && effects) || ($0.role == "config" && config)

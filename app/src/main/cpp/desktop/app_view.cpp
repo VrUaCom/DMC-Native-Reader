@@ -559,21 +559,17 @@ std::vector<Row> App::model_rows() {
             return out;
         });
     }, variants_[static_cast<std::size_t>(variant_)]));
-    if (!kit_.empty()) {
-        for (const auto& [kind, title] : {std::pair{"weapon", "Weapons"}, {"motions", "Motions by weapon"}, {"dt", "Devil Trigger"}}) {
-            bool first = true;
-            for (const KitItem& item : kit_) {
-                if (item.kind != kind) continue;
-                if (first) rows.push_back(heading(title));
-                first = false;
-                Row row = action(item.label, [this, item] { toggle_kit(item); }, item.path.empty() ? "not beside it" : item.file, !item.path.empty());
-                row.checked = kit_added(item);
-                rows.push_back(std::move(row));
-            }
+    if (const auto pacs = kit(); !pacs.empty()) {
+        std::string group;
+        for (const KitItem& item : pacs) {
+            if (item.title != group) rows.push_back(heading(group = item.title));
+            Row row = action(item.label, [this, item] { toggle_kit(item); }, item.path.empty() ? "not beside it" : item.file, !item.path.empty());
+            row.checked = item.on;
+            rows.push_back(std::move(row));
         }
         rows.push_back(action("Add the whole kit (no DT)", [this] {
             std::vector<fs::path> paths;
-            for (const KitItem& item : kit_) if (item.kind != "dt" && !item.path.empty()) paths.push_back(item.path);
+            for (const KitItem& item : kit()) if (!item.dt && !item.path.empty()) paths.push_back(item.path);
             add_archives(paths);
         }));
     }
@@ -621,14 +617,18 @@ std::vector<Row> App::model_rows() {
     return rows;
 }
 
+// The base room menu's rows (spider/companion_menu.h) and the parts they stand for.
+static int room_part_of(int row) {
+    return row == kStageEffects ? DMC_ROOM_PART_EFFECTS : row == kStageConfig ? DMC_ROOM_PART_CONFIG : row == kSounds ? DMC_ROOM_PART_SOUNDS : DMC_ROOM_PART_ROOM;
+}
+
 std::vector<Row> App::room_rows() {
     std::vector<Row> rows{heading("Base room")};
     for (int i = 1; i <= kPresets; ++i) {
-        const std::string file = stored("room." + std::to_string(i) + ".path");
+        const std::string file = take(dmc_base_rooms_room(rooms_.get(), i));
         const std::string label = file.empty() ? "empty" : take(dmc_preset_label(utf8(from_utf8(file).filename()).c_str()));
         Row row = action("Base room " + std::to_string(i), [this, i] {
-            store("room.preset", std::to_string(i));
-            restore_preset(true);
+            if (dmc_base_rooms_choose(rooms_.get(), i)) restore_preset(true);
         }, label);
         row.checked = preset() == i;
         rows.push_back(std::move(row));
@@ -637,17 +637,17 @@ std::vector<Row> App::room_rows() {
     for (const MenuRow& item : take_menu(dmc_base_room_menu_facts(&shell))) {
         const auto [label, detail] = split_line(item.label);
         Row row = action(label, [this, id = item.id] {
-            choose_files("An archive of the base room", false, [this, id](const auto& p) { load_room_part(id, p.front(), true); });
+            choose_files("An archive of the base room", false, [this, id](const auto& p) { load_room_part(room_part_of(id), p.front()); });
         }, detail);
         row.colour = item.warn ? kWarn : item.ready ? kGood : 0U;
-        if (item.ready || item.warn) row.remove = [this, id = item.id] { remove_room_part(id); };
+        if (item.ready || item.warn) row.remove = [this, id = item.id] { remove_room_part(room_part_of(id)); };
         rows.push_back(std::move(row));
     }
     if (const auto rooms = library_group(DMC_LIBRARY_STAGES); !rooms.empty()) rows.push_back(action("Room from the game's files", [this] {
         show_panel("Rooms", [this] {
             std::vector<Row> out;
             for (const LibraryItem& item : library_group(DMC_LIBRARY_STAGES))
-                out.push_back(action(item.label, [this, path = item.path] { load_room(path, true); }));
+                out.push_back(action(item.label, [this, path = item.path] { load_room_part(DMC_ROOM_PART_ROOM, path); }));
             return out;
         });
     }, std::to_string(rooms.size())));
@@ -663,13 +663,13 @@ std::vector<Row> App::room_rows() {
                         out.push_back(action(names[i], [this, i] {
                             const bool placed = dmc_place_at_spawn(static_cast<int>(i));
                             say(placed ? "On spawn point " + std::to_string(i + 1) + "." : "That spawn point is not on the floor.");
-                            if (placed) store(preset_key("spawn"), std::to_string(i));
+                            if (placed) keep_spawn(static_cast<int>(i));
                             frame_dirty_ = true;
                         }));
                     return out;
                 });
             }, std::to_string(spawns.size())));
-        rows.push_back(action("Remove the room and its archives", [this] { clear_room(); }));
+        rows.push_back(action("Remove the room and its archives", [this] { remove_room_part(-1); }));
     }
     if (const auto sounds = take_menu(dmc_room_sound_menu(0)); !sounds.empty())
         rows.push_back(action("Room sounds", [this] {
@@ -1562,7 +1562,7 @@ void App::wheel(int x, int y, float steps, bool control) {
         // closer it is to what it looks at.
         float distance = 0.0F, limit = 0.9F;
         if (!dmc_camera_metrics(session_.get(), &distance, &limit)) return;
-        view_.dolly = std::clamp(view_.dolly + steps * 0.05F * std::max(0.12F, 1.0F - view_.dolly), -2.0F, limit);
+        view_.dolly = dmc_dolly_step(view_.dolly, steps * 0.05F, limit);
     } else {
         view_.zoom = dmc_pinch_zoom(view_.zoom, std::pow(1.1F, steps));
     }

@@ -135,4 +135,20 @@ std::vector<LibraryCompanion> GameLibrary::companions(std::string_view opened, s
     return out;
 }
 
+std::vector<KitRow> GameLibrary::kit(std::string_view opened, std::string_view near, std::string_view loaded) const {
+    std::vector<std::string> names;
+    while (!loaded.empty()) {
+        const std::size_t end = loaded.find('\n');
+        names.push_back(lowered(loaded.substr(0, end)));
+        loaded = end == std::string_view::npos ? std::string_view{} : loaded.substr(end + 1U);
+    }
+    const auto with = companions(opened, near);
+    std::vector<KitRow> out;
+    for (const auto& [role, title] : {std::pair{"weapon", "Weapons"}, {"motions", "Motions by weapon"}, {"dt", "Devil Trigger"}})
+        for (const auto& pac : with)
+            if (pac.role == role)
+                out.push_back({title, pac, pac.role == "dt", std::ranges::find(names, lowered(pac.file)) != names.end()});
+    return out;
+}
+
 }  // namespace dmcresource::spider

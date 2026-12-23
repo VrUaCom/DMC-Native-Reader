@@ -407,6 +407,9 @@ void dmc_view_reset(dmc_view* view);
 bool dmc_view_drag(dmc_view* view, float dx, float dy);
 /* Two fingers moved together over a width x height view: the content follows. */
 bool dmc_view_pan(dmc_view* view, float dx, float dy, int width, int height);
+/* The camera itself moved towards its subject by `amount` (> 0) or back: the
+ * new dolly, slower the closer it is, up to dmc_camera_metrics' limit. */
+float dmc_dolly_step(float dolly, float amount, float limit);
 /* The signed turn between two finger angles (radians), the short way round. */
 float dmc_angle_delta(float from, float to);
 /* Two fingers turned: with the room drawn the model turns in it, else the view. */
@@ -1019,6 +1022,41 @@ dmc_strings* dmc_library_group(const dmc_library* library, int group);
  * effects, config, sounds, common; start 1: added as the file opens; the
  * handle is empty when the library has no such file. */
 dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder);
+/* An opened character's kit in menu order, with what is put on (`loaded`: file
+ * names, one a line, the devil-trigger body too):
+ * "title\tlabel\tfile\tstart\tdt\ton\thandle" lines; an empty handle: not found. */
+dmc_strings* dmc_kit(const dmc_library* library, const char* opened, const char* near_folder, const char* loaded);
+
+/* ---- The base rooms (spider/base_rooms.h) ----------------------------------
+ * The stage around a model: five the user keeps and switches between. The
+ * core decides what is kept, loaded together, left in place or removed for
+ * good; the shell reads the files it is asked for and stores one text. */
+typedef struct dmc_base_rooms dmc_base_rooms;
+enum { DMC_ROOM_PART_ROOM = 0, DMC_ROOM_PART_EFFECTS = 1, DMC_ROOM_PART_CONFIG = 2, DMC_ROOM_PART_SOUNDS = 3 };
+#define DMC_BASE_ROOMS 5
+/* From the text stored before (NULL: empty). Text it cannot use is skipped. */
+dmc_base_rooms* dmc_base_rooms_new(const char* text);
+void dmc_base_rooms_free(dmc_base_rooms* rooms);
+char* dmc_base_rooms_text(const dmc_base_rooms* rooms);
+int dmc_base_rooms_chosen(const dmc_base_rooms* rooms); /* 1..DMC_BASE_ROOMS */
+bool dmc_base_rooms_choose(dmc_base_rooms* rooms, int number);
+/* The handle of the room a number keeps; empty: none. */
+char* dmc_base_rooms_room(const dmc_base_rooms* rooms, int number);
+/* Clears what is drawn and lists what the chosen number keeps, the room
+ * first: "part\t\thandle" lines. Load each, then dmc_base_rooms_stand. */
+dmc_strings* dmc_base_rooms_start(dmc_base_rooms* rooms);
+/* Loads one archive; `keep`: the user picked it. *message: what happened. NULL:
+ * refused. Else what comes with a room, to load with keep false:
+ * "part\tfile\thandle" lines, the handle empty when the library has no such file. */
+dmc_strings* dmc_base_rooms_load(dmc_base_rooms* rooms, const dmc_library* library, int part, const char* name,
+                                 const char* handle, const char* folder, const uint8_t* bytes, size_t size, bool keep,
+                                 char** message);
+/* A part's X: it goes and stays away. Part -1: the room and all of its parts. */
+void dmc_base_rooms_remove(dmc_base_rooms* rooms, int part);
+void dmc_base_rooms_set_spawn(dmc_base_rooms* rooms, int index);
+void dmc_base_rooms_stand(const dmc_base_rooms* rooms);
+/* The archive of a part loaded now; empty: none. */
+char* dmc_base_room_loaded(int part);
 
 /* ---- The bar of view tools (spider/tool_bar.h) ---------------------------- */
 enum {
@@ -1068,7 +1106,8 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * dmc_effect_bank_*); v5 dmc_select_collision_roles; v6 the stage sound bank
  * (dmc_room_sounds_*, dmc_room_sound_*, dmc_stage_sound_archive,
  * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
- * (dmc_library_*); v8 the tool bar (dmc_tool_bar). A version check is necessary but not sufficient
+ * (dmc_library_*); v8 the tool bar (dmc_tool_bar) and the base
+ * rooms (dmc_base_rooms_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */

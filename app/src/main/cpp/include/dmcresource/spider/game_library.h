@@ -34,6 +34,14 @@ struct LibraryCompanion final {
     std::string handle;  // empty: not in the library
 };
 
+// One PAC of an opened character's kit, in the order a menu lists them.
+struct KitRow final {
+    std::string title;  // the group: "Weapons", "Motions by weapon", "Devil Trigger"
+    LibraryCompanion pac;
+    bool dt{};  // takes the body's place instead of joining it
+    bool on{};  // among what is loaded: a tap takes it off
+};
+
 [[nodiscard]] LibraryGroup library_group(std::string_view file_name) noexcept;
 [[nodiscard]] std::string_view library_group_title(LibraryGroup group) noexcept;
 
@@ -51,6 +59,8 @@ public:
     // The .pac files of a group by name; a name found in several folders once.
     [[nodiscard]] std::vector<const LibraryFile*> group(LibraryGroup group) const;
     [[nodiscard]] std::vector<LibraryCompanion> companions(std::string_view opened, std::string_view near = {}) const;
+    // `loaded`: the file names put on now, one a line (the DT body too).
+    [[nodiscard]] std::vector<KitRow> kit(std::string_view opened, std::string_view near, std::string_view loaded) const;
 
 private:
     std::vector<LibraryFile> files_;

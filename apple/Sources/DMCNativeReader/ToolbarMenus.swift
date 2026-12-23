@@ -51,9 +51,7 @@ struct ModelMenuItems: View {
             .disabled(!model.has3D)
         if !model.kit.isEmpty {
             Divider()
-            kit("Weapons", kind: "weapon")
-            kit("Motions by weapon", kind: "motions")
-            kit("Devil Trigger", kind: "dt")
+            ForEach(kitTitles, id: \.self) { title in kit(title) }
             Button("Add the whole kit (no DT)") { model.addWholeKit() }
             Button("Choose a PAC file…") { model.choosePacs() }
         }
@@ -94,14 +92,18 @@ struct ModelMenuItems: View {
         Button(row.icon.isEmpty ? row.label : "\(row.icon) \(row.label)") { model.runCompanion(row) }
     }
 
+    private var kitTitles: [String] {
+        model.kit.map(\.title).reduce(into: []) { if $0.last != $1 { $0.append($1) } }
+    }
+
     /// One part of the kit: a tick per PAC added, dimmed when it is not beside the file.
-    @ViewBuilder private func kit(_ title: String, kind: String) -> some View {
-        let items = model.kit.filter { $0.kind == kind }
+    @ViewBuilder private func kit(_ title: String) -> some View {
+        let items = model.kit.filter { $0.title == title }
         if !items.isEmpty {
             Menu(title) {
                 ForEach(items) { item in
                     Toggle(item.label + (item.url == nil ? "  (\(item.file) not found)" : "  — \(item.file)"),
-                           isOn: Binding(get: { model.isAdded(item) }, set: { _ in model.toggle(item) }))
+                           isOn: Binding(get: { item.on }, set: { _ in model.toggle(item) }))
                         .disabled(item.url == nil)
                 }
             }

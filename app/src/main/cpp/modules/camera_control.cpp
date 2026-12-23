@@ -156,4 +156,10 @@ FlyStep fly_tick(float yaw_radians, float pitch_radians, const StickResponse& mo
     return out;
 }
 
+float dolly_step(float dolly, float amount, float limit) noexcept {
+    if (!std::isfinite(dolly)) dolly = 0.0F;
+    if (!std::isfinite(amount)) return dolly;
+    return std::max(-2.0F, std::min(limit, dolly + amount * std::max(0.12F, 1.0F - dolly)));
+}
+
 }  // namespace dmcresource::camera

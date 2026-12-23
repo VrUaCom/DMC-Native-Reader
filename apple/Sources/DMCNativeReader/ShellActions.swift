@@ -219,10 +219,8 @@ extension ViewerModel {
     /// The opened character's kit from the core; its start entries are added at once.
     func loadKit(name: String, near url: URL) {
         lookBeside(url)
-        kit = companions(of: name).filter { ["weapon", "motions", "dt"].contains($0.role) }.map {
-            KitItem(kind: $0.role, file: $0.file, label: $0.label, start: $0.start, url: $0.url)
-        }
-        let start = kit.filter { $0.start && $0.url != nil && $0.kind != "dt" }.compactMap(\.url)
+        refreshKit()
+        let start = kit.filter { $0.start && $0.url != nil }.compactMap(\.url)
         if !start.isEmpty {
             addArchives(start)
             let missing = kit.filter { $0.start && $0.url == nil }.map(\.file)
@@ -231,19 +229,26 @@ extension ViewerModel {
         }
     }
 
-    func isAdded(_ item: KitItem) -> Bool {
-        if item.kind == "dt" { return dtBody?.caseInsensitiveCompare(item.file) == .orderedSame }
-        return addedPacs.contains { $0.name.caseInsensitiveCompare(item.file) == .orderedSame }
+    /// The kit's rows and which of them are put on (dmc_kit).
+    func refreshKit() {
+        guard let source = sourceFile else { kit = []; return }
+        let loaded = ([dtBody ?? ""] + addedPacs.map(\.name)).joined(separator: "\n")
+        kit = ReaderSession.strings(dmc_kit(library?.handle, source.name, nearFolder?.path ?? "", loaded)).compactMap { line in
+            let f = line.split(separator: "\t", maxSplits: 6, omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 7 else { return nil }
+            return KitItem(title: f[0], label: f[1], file: f[2], start: f[3] == "1", dt: f[4] == "1", on: f[5] == "1",
+                           url: f[6].isEmpty ? nil : URL(fileURLWithPath: f[6]))
+        }
     }
 
     /// Adds or removes one kit PAC; a devil-trigger body replaces the body (or puts it back).
     func toggle(_ item: KitItem) {
         guard let url = item.url else { message = "\(item.file) is not beside the opened file nor in the game folder."; return }
-        if item.kind == "dt" {
-            dtBody = isAdded(item) ? nil : item.file
-            dtData = dtBody == nil ? nil : read(url)
+        if item.dt {
+            dtBody = item.on ? nil : item.file
+            dtData = item.on ? nil : read(url)
             reassemble()
-        } else if isAdded(item) {
+        } else if item.on {
             addedPacs.removeAll { $0.name.caseInsensitiveCompare(item.file) == .orderedSame }
             reassemble()
         } else {
@@ -252,7 +257,7 @@ extension ViewerModel {
     }
 
     /// Every PAC of the kit found beside the opened file (no devil trigger).
-    func addWholeKit() { addArchives(kit.filter { $0.kind != "dt" }.compactMap(\.url)) }
+    func addWholeKit() { addArchives(kit.filter { !$0.dt }.compactMap(\.url)) }
 
     /// Shows the in-game look `index` of the opened archive (dmc_variant_names).
     func selectVariant(_ index: Int) {
@@ -263,6 +268,7 @@ extension ViewerModel {
 
     /// The opened character's PAC, the added PACs and the chosen look as one scene.
     private func reassemble() {
+        refreshKit()
         guard let current = sourceFile else { return }
         var sources: [ReaderSession] = []
         var names: [String] = []
@@ -330,14 +336,14 @@ extension ViewerModel {
     }
 
     func loadRoomEffects(url: URL) {
-        guard let data = read(url) else { return }
         let slot = session.map { Int(dmc_stage_slot($0.handle)) } ?? 0
+        if slot == 0 { return pickPart(1, url: url) }
+        guard let data = read(url) else { return }
         let text = data.withUnsafeBytes { raw in
             takeString(dmc_room_effects_load(url.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
                                              raw.count, Int32(slot)))
         } ?? ""
         message = text.isEmpty ? "\(url.lastPathComponent): no effects read." : text
-        if !text.isEmpty, slot == 0 { baseEffectsName = url.lastPathComponent }
         refreshAfterChange()
     }
 

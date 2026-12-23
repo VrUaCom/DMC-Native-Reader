@@ -1,7 +1,7 @@
 // The base room's four archives as Android's Stage Ops rows (Settings → Base
 // room): room, effect bank, configuration and sound bank, each named by the
 // core with its state; a row picks its archive, its ✕ removes it. A part
-// picked by hand is kept by the base room preset (RoomPresets.swift).
+// picked by hand is kept by the base room in use (RoomPresets.swift).
 import CDMCReader
 import Foundation
 
@@ -46,103 +46,29 @@ extension ViewerModel {
         }
     }
 
+    /// The core's part (DMC_ROOM_PART_*) a row stands for.
+    private static func part(of row: Int) -> Int {
+        [partEffects: 1, partConfig: 2, partSounds: 3][row] ?? 0
+    }
+
     /// A row picked: its archive is chosen from disk.
     func chooseRoomPart(_ id: Int) {
-        OpenPanel.choose { [weak self] url in
-            guard let self else { return }
-            switch id {
-            case Self.partRoom: self.loadRoom(url: url)
-            case Self.partEffects: self.loadBaseEffects(url: url)
-            case Self.partConfig: self.loadBaseConfig(url: url)
-            case Self.partSounds: _ = self.loadRoomSounds(url: url)
-            default: break
-            }
-        }
+        OpenPanel.choose { [weak self] url in self?.pickPart(Self.part(of: id), url: url) }
     }
 
-    /// A row's ✕: only that archive goes.
-    func removeRoomPart(_ id: Int) {
-        switch id {
-        case Self.partRoom:
-            ReaderCore.clearRoom()
-            roomName = nil
-            forgetRoom()
-        case Self.partEffects:
-            dmc_room_effects_clear(0)
-            baseEffectsName = nil
-            markPartRemoved("effects")
-        case Self.partConfig:
-            dmc_stage_config_clear(0)
-            baseConfigName = nil
-            markPartRemoved("config")
-        case Self.partSounds:
-            clearRoomSounds(remember: true)
-        default: break
-        }
-        refreshAfterChange()
-        refreshRoomParts()
-        requestFrame()
+    /// An archive picked by hand: the base room in use keeps it.
+    func pickPart(_ part: Int, url: URL) {
+        loadPart(part, url: url, keep: true)
+        roomsChanged()
     }
 
-    func loadBaseEffects(url: URL, remember: Bool = true) {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-            message = "Could not read \(url.lastPathComponent)."
-            return
-        }
-        let text = data.withUnsafeBytes { raw in
-            takeString(dmc_room_effects_load(url.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
-                                             raw.count, 0))
-        } ?? ""
-        message = text.isEmpty ? "\(url.lastPathComponent): no effects read." : "Effects: \(url.lastPathComponent) — \(text)"
-        if !text.isEmpty {
-            baseEffectsName = url.lastPathComponent
-            if remember { rememberPart("effects", url) }
-        }
-        refreshAfterChange()
-        refreshRoomParts()
-    }
+    /// A row's ✕: only that archive goes, and stays away.
+    func removeRoomPart(_ id: Int) { removePart(Self.part(of: id)) }
 
-    func loadBaseConfig(url: URL, remember: Bool = true) {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-            message = "Could not read \(url.lastPathComponent)."
-            return
-        }
-        let outcome = ReaderCore.loadStageConfig(name: url.lastPathComponent, bytes: data, slot: 0)
-        message = outcome.message.isEmpty ? "\(url.lastPathComponent) is not a stage configuration." : outcome.message
-        if outcome.ok {
-            baseConfigName = url.lastPathComponent
-            if remember { rememberPart("config", url) }
-        }
-        refreshAfterChange()
-        refreshRoomParts()
-        requestFrame()
-    }
-
-    /// The stage's sound bank (snd_rNNN.pac) for the base room; true when it held sounds.
-    @discardableResult
-    func loadRoomSounds(url: URL, remember: Bool = true) -> Bool {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-            message = "Could not read \(url.lastPathComponent)."
-            return false
-        }
-        let detail = data.withUnsafeBytes { raw in
-            takeString(dmc_room_sounds_load(url.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress, raw.count, 0))
-        }
-        guard let detail else {
-            message = "\(url.lastPathComponent) holds no sounds the Reader can play."
-            return false
-        }
-        baseSoundsName = url.lastPathComponent
-        if remember { rememberPart("sounds", url) }
-        message = "Sounds: \(url.lastPathComponent) — \(detail)"
-        refreshRoomParts()
-        return true
-    }
-
-    func clearRoomSounds(remember: Bool) {
-        dmc_room_sounds_clear(0)
-        baseSoundsName = nil
-        if remember { markPartRemoved("sounds") }
-        refreshRoomParts()
+    /// Part -1: the room and all of its archives.
+    func removePart(_ part: Int) {
+        if part == 3 || part < 0 { stopSound() }
+        dmc_base_rooms_remove(baseRooms.handle, Int32(part))
+        roomsChanged()
     }
 }

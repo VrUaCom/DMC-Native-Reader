@@ -90,6 +90,11 @@ struct FlyStep final {
 [[nodiscard]] FlyStep fly_tick(float yaw_radians, float pitch_radians, const StickResponse& move,
                                const StickResponse& look, float dt_seconds, float speed) noexcept;
 
+// The dolly after moving by `amount` (half the view's short side of drag is
+// 1): slower the closer the camera is to its target, so the approach stays
+// controllable; within -2..limit (session_dolly_limit).
+[[nodiscard]] float dolly_step(float dolly, float amount, float limit) noexcept;
+
 // Walking the fly eye (model units): forward and sideways along the ground
 // as the camera faces (`yaw`; looking down does not sink it), up along the
 // world's up. False when the camera is not flying.

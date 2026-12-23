@@ -55,6 +55,13 @@ int main() {
         assert(entry.role != "effects");
     }
     assert(weapon);
+    // The kit: in menu order, with what is put on whatever the case.
+    const auto kit = library.kit("pl000.pac", "", "");
+    assert(!kit.empty() && kit.front().title == "Weapons");
+    const auto worn = library.kit("pl000.pac", "", "\n" + kit.front().pac.file + "\nnone.pac");
+    assert(worn.size() == kit.size() && worn.front().on && !worn.back().on);
+    for (const auto& row : kit) assert(!row.on && row.dt == (row.title == "Devil Trigger") && !(row.dt && row.pac.start));
+    assert(library.kit("st001.pac", "", "").empty());
     // A companion of its own stage asks for nothing but the common effects.
     assert(library.companions("st001_effect.pac").size() == 1U);
     assert(library.companions("static_effect.pac").empty());

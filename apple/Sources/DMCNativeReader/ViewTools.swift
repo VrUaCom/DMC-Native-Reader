@@ -74,6 +74,7 @@ extension ViewerModel {
             let title = spot.title.map { String(cString: $0) } ?? ""
             message = (spot.spawn ? "Spawn point " : "Spot ") + "\(spot.index + 1) of \(spot.count)"
                 + (title.isEmpty ? "" : ": \(title)")
+            rememberSpawn(spot.spawn ? Int(spot.index) : -1)
         }
         requestFrame()
     }
