@@ -10,6 +10,11 @@ endif()
 # The same arithmetic on every CPU: clang on arm64 (Apple, iOS, Android devices) fuses a*b+c into one
 # rounding by default, which moved a particle colour from 60 to 59 against the x86 references in the host
 # tests. Keep every multiply and add rounded on its own.
+if(MSVC)
+    # The sources are UTF-8 and so is every text the core returns; without this
+    # the compiler reads and writes them in the machine's own code page.
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
+endif()
 if(NOT MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-ffp-contract=off>)
 endif()
