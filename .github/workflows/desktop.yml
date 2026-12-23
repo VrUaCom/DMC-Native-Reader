@@ -65,6 +65,59 @@ jobs:
           name: DMC-Native-Reader-android-debug
           path: app/build/outputs/apk/debug/*.apk
 
+  # The Android shell running: made files only, nothing of the game.
+  android-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK, NDK, CMake and an emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;30.0.16248370" "cmake;3.22.1" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
+      - name: APK for the emulator
+        run: gradle --no-daemon :app:assembleDebug -PdmcAbi=x86_64
+      - name: Test files
+        run: |
+          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF
+          cmake --build build -j 4 --target desktop_shell_test
+          build/desktop_shell_test
+          mkdir -p files shots
+          cp "$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)" files/model.mod
+          cp /tmp/dmc_desktop_shell_test/made/outer.pac files/outer.pac
+      - name: Start the emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd -n reader -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
+          nohup "$ANDROID_HOME/emulator/emulator" -avd reader -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global hide_error_dialogs 1
+      - name: Opens files, survives a crash
+        run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
+      - name: Buttons and panels
+        if: always()
+        run: tools/emulator_ui.sh outer.pac model.mod shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -115,7 +168,10 @@ jobs:
       - name: Build
         run: cmake --build build -j 4
       - name: Host tests
-        run: ctest --test-dir build --output-on-failure -j 2
+        run: |
+          ctest --test-dir build --output-on-failure -j 2
+          ctest --test-dir build -R "^gpu_view$" -V | grep -E "mean difference|focus|Metal|skipped"
+          ctest --test-dir build -R "^gpu_view$" -V | grep -E "mean difference|focus|OpenGL|Direct3D|skipped"
       - name: Shell and CLI exist
         run: |
           test -f build/dmc_native_reader_desktop.exe
@@ -164,7 +220,10 @@ jobs:
       - name: Build
         run: cmake --build build --config Release -j 4
       - name: Host tests
-        run: ctest --test-dir build -C Release --output-on-failure -j 2
+        run: |
+          ctest --test-dir build -C Release --output-on-failure -j 2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ctest --test-dir build -C Release -R "^gpu_view$" -V | Select-String "mean difference|focus|Direct3D|skipped"
       - uses: actions/upload-artifact@v4
         with:
           name: DMC-Native-Reader-windows-x64-dev

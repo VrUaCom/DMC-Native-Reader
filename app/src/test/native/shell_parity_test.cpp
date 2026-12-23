@@ -105,7 +105,7 @@ constexpr Feature kFeatures[] = {
      "baseSpawnPoints placeAtSpawn nextBaseSpot setRoomBroken stageStartView"},
     {"Character collision by role and attack",
      "select_collision_roles collision_attack_ids select_collision_attack",
-     "selectCollisionRoles collisionAttackIds selectCollisionAttack"},
+     "nextHitboxes"},
     {"Collision report, stage collision",
      "collision_report collision_kinds stage_collision_source_count room_collision_source_count",
      "collisionReport collisionKinds stageCollisionSourceCount roomCollisionSourceCount"},
@@ -133,6 +133,9 @@ constexpr Feature kFeatures[] = {
     {"Benchmark, build identity, welcome",
      "benchmark build_identity welcome_text",
      "benchmarkView buildIdentity welcomeText"},
+    {"The bar of view tools, the hitbox steps",
+     "tool_bar next_hitboxes toggle_body_collision",
+     "toolBar nextHitboxes"},
     {"Game folder: what is in it, what belongs together",
      "library_new library_add library_find library_group library_group_title library_companions",
      "libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
@@ -198,14 +201,15 @@ Names words(std::string_view text) {
 bool identifier(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 
 // What follows `prefix` and is called: "dmc_open(" gives "open".
-void calls_in(std::string_view text, std::string_view prefix, Names* out) {
+void calls_in(std::string_view text, std::string_view prefix, Names* out, bool calls = true) {
     for (std::size_t at = text.find(prefix); at != std::string_view::npos; at = text.find(prefix, at + 1U)) {
         if (at > 0 && identifier(text[at - 1U])) continue;
         std::size_t end = at + prefix.size();
         while (end < text.size() && identifier(text[end])) ++end;
         std::size_t open = end;
         while (open < text.size() && text[open] == ' ') ++open;
-        if (open < text.size() && text[open] == '(') out->insert(std::string(text.substr(at + prefix.size(), end - at - prefix.size())));
+        // `calls`: only what is called; else also what is handed on by name.
+        if (!calls || (open < text.size() && text[open] == '(')) out->insert(std::string(text.substr(at + prefix.size(), end - at - prefix.size())));
     }
 }
 
@@ -236,7 +240,7 @@ Names calls(const fs::path& folder, std::string_view prefix) {
     Names out;
     for (const auto& entry : fs::recursive_directory_iterator{folder}) {
         const std::string kind = entry.path().extension().string();
-        if (kind == ".cpp" || kind == ".h" || kind == ".swift" || kind == ".java") calls_in(without_comments(read(entry.path())), prefix, &out);
+        if (kind == ".cpp" || kind == ".h" || kind == ".swift" || kind == ".java") calls_in(without_comments(read(entry.path())), prefix, &out, false);
     }
     return out;
 }

@@ -23,7 +23,7 @@ constexpr std::uint32_t kBack = 0x0B0B0E, kView = 0x121216, kBar = 0x101014, kBu
                         kActive = 0x2A3D66, kEdge = 0x333342, kText = 0xEBEBEE, kDim = 0x8A8A96, kAccent = 0x78AAFF,
                         kGood = 0x2ECC71, kWarn = 0xE67E22, kBad = 0xE74C3C, kOff = 0x55555F;
 
-constexpr int kHeader = 42, kStrip = 58, kFiles = 230, kPanelWidth = 390, kRow = 22, kStatus = 22;
+constexpr int kHeader = 42, kStrip = 58, kFiles = 230, kPanelWidth = 390, kRow = 22, kStatus = 22, kTools = 38;
 
 // Session state bits the shell looks at (spider/black_widow.h).
 constexpr int kBitWireframe = 1, kBitHierarchy = 3, kBitUv = 14, kBitUvMapView = 18, kBitHitboxes = 33, kBitBreakRoom = 36;
@@ -33,7 +33,7 @@ enum Companion : int {
     kOpenFile = 1, kTextureFormat = 2, kSaveFile = 3, kAddPac = 4, kBrowseAssembledPac = 5, kBrowseStagePac = 6,
     kStageEffects = 7, kAddModParts = 8, kCompositeParts = 9, kPlaceModPart = 10, kResetModPlacement = 11,
     kAttachPtx = 12, kStageMotion = 13, kStageTexture = 14, kStagePhysics = 15, kStageCloth = 16, kStageOther = 17,
-    kStageConfig = 18, kStageConfigRemove = 20, kDiagnostics = 21, kPhoto = 26, kVideo = 27, kCameraSettings = 28,
+    kStageConfig = 18, kStageConfigRemove = 20, kDiagnostics = 21, kGameCamera = 33, kPhoto = 26, kVideo = 27, kCameraSettings = 28,
     kEffects = 30, kRoom = 31, kSounds = 32, kSettings = 100, kGestures = 101, kRoomToggle = 102, kNextSpot = 103,
 };
 

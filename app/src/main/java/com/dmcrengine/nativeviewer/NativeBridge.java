@@ -237,6 +237,15 @@ public final class NativeBridge {
     public static native String loadCommonEffects(int fd, String filename);
     public static native void clearCommonEffects();
     /**
+     * The bar of view tools (spider/tool_bar.h), the same on every platform: the buttons this file has,
+     * in order, six strings each: id, glyph, name, what it does, what a long press opens or "", "1" = lit.
+     */
+    public static native String[] toolBar(long handle, boolean uvView, boolean wireframe, boolean bones, boolean shadows,
+                                          boolean stageCollision, boolean soundPlaying, boolean flying, int hitboxes);
+    public static final int HITBOXES_HIDDEN = -2;
+    /** The next step of the hitbox button (or the body one) from `view`: {the view after it, the message}. */
+    public static native String[] nextHitboxes(long handle, int view, boolean body);
+    /**
      * The game folder (spider/game_library.h): the shell gives each file's name, its folder and a
      * handle of its own; the core says what they are and which belong together.
      */

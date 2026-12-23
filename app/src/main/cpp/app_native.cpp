@@ -44,6 +44,7 @@
 #include "dmcresource/spider/motion_strip.h"
 #include "dmcresource/spider/companion_menu.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/enemy_effects.h"
@@ -1751,6 +1752,35 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadCommonEffects(JNIEnv* env, jcl
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_clearCommonEffects(JNIEnv*, jclass) {
     dmcresource::stage_room::set_common_effect_host(nullptr);
+}
+
+// The bar of view tools (spider/tool_bar.h): six strings a button.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_toolBar(
+        JNIEnv* env, jclass, jlong handle, jboolean uv_view, jboolean wireframe, jboolean bones, jboolean shadows,
+        jboolean stage_collision, jboolean sound_playing, jboolean flying, jint hitboxes) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        std::vector<std::string> out;
+        for (const auto& b : dmcresource::spider::tool_bar(
+                 from_handle(handle), {.uv_view = uv_view == JNI_TRUE, .wireframe = wireframe == JNI_TRUE, .bones = bones == JNI_TRUE,
+                                       .shadows = shadows == JNI_TRUE, .stage_collision = stage_collision == JNI_TRUE,
+                                       .sound_playing = sound_playing == JNI_TRUE, .flying = flying == JNI_TRUE,
+                                       .info_shown = false, .hitboxes = hitboxes}))
+            out.insert(out.end(), {std::to_string(static_cast<int>(b.id)), b.glyph, b.name, b.help, b.detail, b.on ? "1" : "0"});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// {the view after the step, the message}.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_nextHitboxes(JNIEnv* env, jclass, jlong handle, jint view, jboolean body) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto step = body == JNI_TRUE ? dmcresource::spider::toggle_body_collision(from_handle(handle), view)
+                                           : dmcresource::spider::next_hitboxes(from_handle(handle), view);
+        return utf_array(env, {std::to_string(step.view), step.message});
+    } catch (...) { return nullptr; }
 }
 
 // The game folder every shell shares (spider/game_library.h). The Java side

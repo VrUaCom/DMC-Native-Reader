@@ -212,7 +212,8 @@ final class ViewerModel: ObservableObject {
         actions = menu.rows
         moreActions = menu.more
         effects = isPicture ? [] : next.effectRows()
-        soundPlayer.stop()
+        stopSound()
+        shadowsHere = nil
         sounds = next.soundRows().rows
         hitboxAttack = nil
         collisionRoles = nil
@@ -524,31 +525,51 @@ final class ViewerModel: ObservableObject {
         requestFrame()
     }
 
-    private func showRoles(_ roles: UInt32) {
-        guard let session else { return }
-        collisionRoles = roles
-        _ = session.selectCollisionRoles(roles)
-        attackIDs = session.attackIDs()
-        hitboxAttack = nil
-        showHitboxes(-1)
-        collisionRoles = roles
+    /// What is shown, as the core's steps count it (spider/tool_bar.h).
+    var hitboxView: Int32 {
+        guard let roles = collisionRoles else { return DMC_HITBOXES_HIDDEN }
+        return roles == Self.bodyRoles ? DMC_HITBOXES_BODY : Int32(hitboxAttack ?? -1)
     }
 
-    /// The attacks' hitboxes: all of them, then each attack in turn, then off
-    /// (the Android button's cycle, over the hit entries only).
+    /// The attacks' hitboxes: every one, each in turn, off. The core's step.
     func cycleHitboxes() {
-        guard canShowHitboxes else { return }
-        guard collisionRoles == Self.hitRoles, let current = hitboxAttack else { return showRoles(Self.hitRoles) }
-        let next = current == -1 ? 0 : (attackIDs.firstIndex(of: current).map { $0 + 1 } ?? attackIDs.count)
-        showHitboxes(next < attackIDs.count ? attackIDs[next] : nil)
+        guard let session, canShowHitboxes else { return }
+        var view = hitboxView
+        let text = takeString(dmc_next_hitboxes(session.handle, &view)) ?? ""
+        showStep(view, text)
     }
 
-    /// The body: the shapes the others strike (hurt) and the ones that keep
-    /// bodies apart (push). On, or off.
+    /// The body: where the character is struck and what bumps. On, or off.
     func toggleBodyCollision() {
-        guard canShowHitboxes else { return }
-        if collisionRoles == Self.bodyRoles { return showHitboxes(nil) }
-        showRoles(Self.bodyRoles)
+        guard let session, canShowHitboxes else { return }
+        var view = hitboxView
+        let text = takeString(dmc_toggle_body_collision(session.handle, &view)) ?? ""
+        showStep(view, text)
+    }
+
+    private func showStep(_ view: Int32, _ text: String) {
+        if view == DMC_HITBOXES_HIDDEN {
+            showHitboxes(nil)
+        } else if let session {
+            collisionRoles = view == DMC_HITBOXES_BODY ? Self.bodyRoles : Self.hitRoles
+            attackIDs = session.attackIDs()
+            hitboxAttack = view >= 0 ? Int(view) : -1
+            collisionReport = session.collisionReport(attack: true)
+            collisionEntries = collisionReport.map(CollisionEntry.parse) ?? []
+            requestFrame()
+        }
+        message = text
+    }
+
+    // MARK: Shadows (the button over Settings, for the file open)
+
+    @Published private var shadowsHere: Bool?
+    var shadowsShown: Bool { shadowsHere ?? settings.shadows }
+
+    func toggleShadows() {
+        shadowsHere = !shadowsShown
+        message = shadowsShown ? "Shadows shown" : "Shadows hidden"
+        requestFrame()
     }
 
     // MARK: Meshes and bones (the Android W and bone buttons)
@@ -587,7 +608,13 @@ final class ViewerModel: ObservableObject {
     // MARK: Sounds
 
     @Published private(set) var sounds: [MenuRow] = []
-    private let soundPlayer = SoundPlayer()
+    /// A sound of the file or the room plays.
+    @Published private(set) var soundOn = false
+    private lazy var soundPlayer: SoundPlayer = {
+        let player = SoundPlayer()
+        player.ended = { [weak self] in self?.soundOn = false }
+        return player
+    }()
     /// The base room's four archives (RoomParts.swift) and its sound bank's sounds.
     @Published var roomParts: [RoomPart] = []
     @Published var roomSounds: [MenuRow] = []
@@ -610,6 +637,7 @@ final class ViewerModel: ObservableObject {
             message = text.isEmpty ? "This sound could not be decoded." : text
             return
         }
+        soundOn = true
         soundPlayer.play(samples: Array(UnsafeBufferPointer(start: samples, count: pcm.sample_count)), rate: pcm.sample_rate)
         if !text.isEmpty { message = text }
     }
@@ -621,11 +649,15 @@ final class ViewerModel: ObservableObject {
             message = pcm.message.isEmpty ? "This sound could not be decoded." : pcm.message
             return
         }
+        soundOn = true
         soundPlayer.play(samples: pcm.samples, rate: pcm.rate)
         if !pcm.message.isEmpty { message = pcm.message }
     }
 
-    func stopSound() { soundPlayer.stop() }
+    func stopSound() {
+        soundPlayer.stop()
+        soundOn = false
+    }
 
     func playEffect(_ row: MenuRow) {
         guard let session else { return }
@@ -930,7 +962,7 @@ final class ViewerModel: ObservableObject {
         var flags = settings.renderFlags
         if session.state.contains(.uvMapView) {
             flags = RenderFlag.uvLayout
-        } else if settings.shadows {
+        } else if shadowsShown {
             flags |= RenderFlag.shadows
         }
         if hitboxAttack != nil { flags |= RenderFlag.collision }

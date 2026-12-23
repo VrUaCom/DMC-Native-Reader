@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Presses the Android shell's buttons on a running emulator and reads what is
+# on the screen (uiautomator): the files panel (☰) with its two views, and the
+# bar of view tools. Run it after emulator_smoke.sh, which installs the app.
+#
+#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial]
+set -uo pipefail
+ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"
+ADB="adb -s ${SERIAL}"
+PACKAGE=com.dmcrengine.nativereader
+failures=0
+mkdir -p "$SHOTS"
+
+look() {  # name: the screen's texts and a picture
+    for _ in 1 2 3; do
+        $ADB shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && break
+        sleep 2
+    done
+    $ADB exec-out cat /sdcard/ui.xml > /tmp/ui.xml
+    $ADB exec-out screencap -p > "$SHOTS/$1.png"
+    echo "-- $1"
+    python3 - <<'P'
+import re
+for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf-8", errors="replace").read()):
+    get = lambda k: (re.search(k + r'="([^"]*)"', node) or [None, ""])[1]
+    if get("text") or get("content-desc"):
+        print("   ", get("bounds"), repr(get("text")), "|", get("content-desc"))
+P
+}
+has() { if grep -qF -- "$1" /tmp/ui.xml; then echo "ok   $1"; else echo "FAIL: no \"$1\" on the screen"; failures=$((failures + 1)); fi; }
+has_not() { if grep -qF -- "$1" /tmp/ui.xml; then echo "FAIL: \"$1\" is on the screen"; failures=$((failures + 1)); else echo "ok   no $1"; fi; }
+tap() {  # a text or a description that contains $1
+    local at
+    at="$(python3 - "$1" <<'P'
+import re, sys
+for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf-8", errors="replace").read()):
+    if any(sys.argv[1] in (re.search(k + r'="([^"]*)"', node) or [None, ""])[1] for k in ("text", "content-desc")):
+        a, b, c, d = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups())
+        print((a + c) // 2, (b + d) // 2)
+        break
+P
+)"
+    [ -n "$at" ] || { echo "FAIL: nothing to press for \"$1\""; failures=$((failures + 1)); return; }
+    # shellcheck disable=SC2086
+    $ADB shell input tap $at
+    sleep 3
+}
+open_file() {
+    $ADB shell am force-stop "$PACKAGE"
+    $ADB shell am start -W -a android.intent.action.VIEW -t "$2" -d "file:///data/user/0/${PACKAGE}/files/smoke/$1" \
+        -n "${PACKAGE}/com.dmcrengine.nativeviewer.DmcOpenActivity" >/dev/null 2>&1
+    sleep 12
+}
+FILES="Files of the opened archive"
+
+open_file "$ARCHIVE" application/vnd.dmc.pac
+look archive;          has "$FILES"; has_not "Game library"
+tap "$FILES"; look panel
+has "Panel, shown now"; has "Game library"; has "Open a file"; has "#0"
+$ADB shell input keyevent BACK; sleep 2; look panel-closed
+has "$FILES"; has_not "Game library"
+tap "$FILES"; look panel-again; tap "#0"; look file
+has_not "Game library"
+tap "$FILES"; look file-panel; has "#0"
+tap "Full screen"; look full-screen
+has "Full screen, shown now"
+tap "Panel"; look panel-from-full; has "Game library"
+
+open_file "$MODEL" application/vnd.dmc.mod
+look model
+has "Reset the view"; has "Wireframe"; has "Resource information"; has "$FILES"
+tap "Wireframe"; look wireframe; has "Wireframe"
+tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
+$ADB shell input keyevent BACK
+
+if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
+echo "== result: $failures failure(s)"
+[ "$failures" -eq 0 ]

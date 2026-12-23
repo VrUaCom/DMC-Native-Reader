@@ -1,0 +1,128 @@
+// The bar of view tools under the picture. Which buttons a file has, their
+// order and their names are the core's (dmc_tool_bar, spider/tool_bar.h), the
+// same on Android, Linux and Windows; a right click opens what a long press
+// opens there.
+import CDMCReader
+import SwiftUI
+
+struct ToolItem: Identifiable {
+    let id: Int
+    let glyph: String
+    let name: String
+    let help: String
+    let detail: String
+    let on: Bool
+}
+
+extension ViewerModel {
+    var tools: [ToolItem] {
+        var facts = dmc_tool_facts()
+        facts.uv_view = session?.state.contains(.uvMapView) ?? false
+        facts.wireframe = wireframeShown
+        facts.bones = bonesShown
+        facts.shadows = shadowsShown
+        facts.stage_collision = stageCollisionShown
+        facts.sound_playing = soundOn
+        facts.flying = flying
+        facts.info_shown = isShown(.info)
+        facts.hitboxes = hitboxView
+        return ReaderSession.strings(dmc_tool_bar(session?.handle, &facts)).compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 6, let id = Int(f[0]) else { return nil }
+            return ToolItem(id: id, glyph: f[1], name: f[2], help: f[3], detail: f[4], on: f[5] == "1")
+        }
+    }
+
+    func run(tool id: Int) {
+        switch id {
+        case Int(DMC_TOOL_OPEN): OpenPanel.choose { [weak self] in self?.open(url: $0) }
+        case Int(DMC_TOOL_RESET): resetCamera()
+        case Int(DMC_TOOL_EXPORT_PNG): askSave(suffix: ".png", types: [.png]) { exportPNG(to: $0) }
+        case Int(DMC_TOOL_WIREFRAME): toggleWireframe()
+        case Int(DMC_TOOL_BONES): toggleBones()
+        case Int(DMC_TOOL_SHADOWS): toggleShadows()
+        case Int(DMC_TOOL_HITBOXES): cycleHitboxes()
+        case Int(DMC_TOOL_BODY_COLLISION): toggleBodyCollision()
+        case Int(DMC_TOOL_STAGE_COLLISION): toggleStageCollision()
+        case Int(DMC_TOOL_SOUND): if soundOn { stopSound() } else if let first = sounds.first { playSound(first) }
+        case Int(DMC_TOOL_FLY): toggleFly()
+        case Int(DMC_TOOL_BREAK_ROOM): setRoomBroken(!roomBroken)
+        case Int(DMC_TOOL_UV_MAPS): openUVMaps()
+        case Int(DMC_TOOL_GAME_CAMERA): runCompanion(MenuRow(id: CompanionID.gameCamera, label: "", icon: ""))
+        case Int(DMC_TOOL_INFO): toggle(.info)
+        default: break
+        }
+    }
+
+    func showDetail(ofTool id: Int) {
+        switch id {
+        case Int(DMC_TOOL_WIREFRAME): showInspection(2, title: "Meshes")
+        case Int(DMC_TOOL_BONES): showInspection(3, title: "Hierarchy")
+        case Int(DMC_TOOL_UV_MAPS): showInspection(1, title: "UV")
+        case Int(DMC_TOOL_HITBOXES), Int(DMC_TOOL_BODY_COLLISION): showCollisionReport(attack: true)
+        case Int(DMC_TOOL_STAGE_COLLISION): showCollisionReport(attack: false)
+        default: break
+        }
+    }
+}
+
+struct ToolBar: View {
+    @ObservedObject var model: ViewerModel
+
+    var body: some View {
+        let tools = model.tools
+        // One row when the view is wide enough, two when it is not: every
+        // button stays visible.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { buttons(tools[...]) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) { buttons(tools.prefix((tools.count + 1) / 2)) }
+                HStack(spacing: 6) { buttons(tools.dropFirst((tools.count + 1) / 2)) }
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1)))
+    }
+
+    private func buttons(_ tools: ArraySlice<ToolItem>) -> some View {
+        ForEach(Array(tools)) { tool in
+            Button { model.run(tool: tool.id) } label: {
+                picture(of: tool)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 34, height: 28)
+                    .background(tool.on ? Color.accentColor.opacity(0.75) : Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1)),
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help(tool.detail.isEmpty ? tool.help : "\(tool.help) (right click: \(tool.detail))")
+            .accessibilityLabel(tool.name)
+            .contextMenu {
+                if tool.id == Int(DMC_TOOL_SOUND) {
+                    ForEach(model.sounds) { row in Button(row.label) { model.playSound(row) } }
+                } else if !tool.detail.isEmpty {
+                    Button("\(tool.detail)…") { model.showDetail(ofTool: tool.id) }
+                }
+            }
+        }
+    }
+
+    /// The system's symbol for a tool, else the core's glyph.
+    @ViewBuilder private func picture(of tool: ToolItem) -> some View {
+        if let symbol = Self.symbols[tool.id] {
+            Image(systemName: tool.id == Int(DMC_TOOL_SOUND) && tool.on ? "stop.fill" : symbol)
+        } else {
+            Text(tool.glyph).font(.system(size: 12, weight: .bold))
+        }
+    }
+
+    private static let symbols: [Int: String] = [
+        Int(DMC_TOOL_OPEN): "folder", Int(DMC_TOOL_RESET): "arrow.counterclockwise", Int(DMC_TOOL_EXPORT_PNG): "square.and.arrow.down",
+        Int(DMC_TOOL_SHADOWS): "circle.lefthalf.filled", Int(DMC_TOOL_HITBOXES): "scope",
+        Int(DMC_TOOL_BODY_COLLISION): "shield.lefthalf.filled", Int(DMC_TOOL_STAGE_COLLISION): "square.grid.3x3",
+        Int(DMC_TOOL_SOUND): "play.fill", Int(DMC_TOOL_FLY): "airplane", Int(DMC_TOOL_BREAK_ROOM): "hammer",
+        Int(DMC_TOOL_GAME_CAMERA): "video", Int(DMC_TOOL_INFO): "info.circle",
+    ]
+}
