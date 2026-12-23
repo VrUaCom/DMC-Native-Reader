@@ -69,6 +69,19 @@ constexpr std::uint32_t kBodyRoles = DMC_COLLISION_HURT | DMC_COLLISION_PUSH;
     return SourceFile{utf8(path.filename()), std::move(*bytes)};
 }
 
+// The first `count` tab-separated fields; the last one takes the rest.
+[[maybe_unused]] std::vector<std::string> split_tabs(const std::string& line, std::size_t count) {
+    std::vector<std::string> out;
+    std::size_t at = 0;
+    while (out.size() + 1U < count) {
+        const std::size_t tab = line.find('\t', at);
+        if (tab == std::string::npos) break;
+        out.push_back(line.substr(at, tab - at));
+        at = tab + 1U;
+    }
+    out.push_back(line.substr(at));
+    return out;
+}
 [[maybe_unused]] std::vector<std::string> take_strings(dmc_strings* list) {
     std::vector<std::string> out;
     if (list == nullptr) return out;

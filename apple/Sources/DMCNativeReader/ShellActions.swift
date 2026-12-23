@@ -72,15 +72,6 @@ extension ReaderSession {
     /// The classes an archive holds (em000.pac: several enemies), by its name.
     static func variantNames(_ archive: String) -> [String] { strings(dmc_variant_names(archive)) }
 
-    /// The character's kit: (kind, file, label, start) per PAC (dmc_character_kit).
-    static func characterKit(_ archive: String) -> [(kind: String, file: String, label: String, start: Bool)] {
-        strings(dmc_character_kit(archive)).compactMap { line in
-            let f = line.components(separatedBy: "\t")
-            guard f.count == 4 else { return nil }
-            return (f[0], f[1], f[2], f[3] == "1")
-        }
-    }
-
     /// The formats textures can be re-encoded to: the core's names and the labels shown.
     static var textureFormats: [(name: String, label: String)] {
         let names = strings(dmc_texture_format_names())
@@ -227,12 +218,9 @@ extension ViewerModel {
 
     /// The opened character's kit from the core; its start entries are added at once.
     func loadKit(name: String, near url: URL) {
-        let folder = url.deletingLastPathComponent()
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        kit = ReaderSession.characterKit(name).map { row in
-            let found = files.first { $0.caseInsensitiveCompare(row.file) == .orderedSame }
-            return KitItem(kind: row.kind, file: row.file, label: row.label, start: row.start,
-                           url: found.map { folder.appendingPathComponent($0) })
+        lookBeside(url)
+        kit = companions(of: name).filter { ["weapon", "motions", "dt"].contains($0.role) }.map {
+            KitItem(kind: $0.role, file: $0.file, label: $0.label, start: $0.start, url: $0.url)
         }
         let start = kit.filter { $0.start && $0.url != nil && $0.kind != "dt" }.compactMap(\.url)
         if !start.isEmpty {
@@ -250,7 +238,7 @@ extension ViewerModel {
 
     /// Adds or removes one kit PAC; a devil-trigger body replaces the body (or puts it back).
     func toggle(_ item: KitItem) {
-        guard let url = item.url else { message = "\(item.file) is not beside the opened file."; return }
+        guard let url = item.url else { message = "\(item.file) is not beside the opened file nor in the game folder."; return }
         if item.kind == "dt" {
             dtBody = isAdded(item) ? nil : item.file
             dtData = dtBody == nil ? nil : read(url)

@@ -43,6 +43,7 @@
 #include "dmcresource/spider/viewer_settings.h"
 #include "dmcresource/spider/motion_strip.h"
 #include "dmcresource/spider/companion_menu.h"
+#include "dmcresource/spider/game_library.h"
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/enemy_effects.h"
@@ -1750,6 +1751,76 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadCommonEffects(JNIEnv* env, jcl
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_clearCommonEffects(JNIEnv*, jclass) {
     dmcresource::stage_room::set_common_effect_host(nullptr);
+}
+
+// The game folder every shell shares (spider/game_library.h). The Java side
+// holds its lock around these calls.
+namespace {
+using dmcresource::spider::GameLibrary;
+GameLibrary* library_of(jlong handle) noexcept { return reinterpret_cast<GameLibrary*>(static_cast<std::intptr_t>(handle)); }
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryNew(JNIEnv*, jclass) {
+    try { return static_cast<jlong>(reinterpret_cast<std::intptr_t>(new GameLibrary)); } catch (...) { return 0; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryFree(JNIEnv*, jclass, jlong library) { delete library_of(library); }
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryAdd(JNIEnv* env, jclass, jlong library, jobjectArray names,
+                                                         jobjectArray folders, jobjectArray handles) {
+    try {
+        if (library == 0 || names == nullptr || folders == nullptr || handles == nullptr) return JNI_FALSE;
+        const jsize count = std::min({env->GetArrayLength(names), env->GetArrayLength(folders), env->GetArrayLength(handles)});
+        const auto text = [env](jobjectArray array, jsize index) {
+            auto* item = static_cast<jstring>(env->GetObjectArrayElement(array, index));
+            std::string out = item != nullptr ? to_utf8(env, item) : std::string{};
+            if (item != nullptr) env->DeleteLocalRef(item);
+            return out;
+        };
+        for (jsize i = 0; i < count; ++i)
+            if (!library_of(library)->add(text(names, i), text(folders, i), text(handles, i))) return JNI_FALSE;
+        return JNI_TRUE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryFind(JNIEnv* env, jclass, jlong library, jstring name, jstring near) {
+    try {
+        const auto* found = library != 0 ? library_of(library)->find(to_utf8(env, name), to_utf8(env, near)) : nullptr;
+        return found != nullptr ? utf(env, found->handle) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryGroupTitle(JNIEnv* env, jclass, jint group) {
+    try {
+        return utf(env, std::string(dmcresource::spider::library_group_title(static_cast<dmcresource::spider::LibraryGroup>(group))));
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryGroup(JNIEnv* env, jclass, jlong library, jint group) {
+    try {
+        std::vector<std::string> out;
+        if (library != 0)
+            for (const auto* file : library_of(library)->group(static_cast<dmcresource::spider::LibraryGroup>(group)))
+                out.insert(out.end(), {file->name, file->label, file->handle});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryCompanions(JNIEnv* env, jclass, jlong library, jstring opened, jstring near) {
+    try {
+        std::vector<std::string> out;
+        if (library != 0)
+            for (const auto& entry : library_of(library)->companions(to_utf8(env, opened), to_utf8(env, near)))
+                out.insert(out.end(), {entry.role, entry.file, entry.label, entry.start ? "1" : "0", entry.handle});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
 }
 
 // A character's PACs, four strings each: kind ("weapon", "motions", "dt"),

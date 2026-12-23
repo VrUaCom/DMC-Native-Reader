@@ -42,6 +42,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
@@ -1094,8 +1095,8 @@ public final class MainActivity extends Activity {
     // ---- Game folder: finds the archives that come with a picked stage.
 
     private final Object gameIndexLock = new Object();
-    /** Lower-case file name → document, of the game folder (built once, on first need). */
-    private java.util.Map<String, Uri> gameIndex;
+    /** The core's library of the game folder (built once, on first need; under gameIndexLock). */
+    private long gameLibrary;
 
     private Uri gameFolder() {
         final String text = prefs().getString(PREF_GAME_FOLDER, null);
@@ -1113,7 +1114,7 @@ public final class MainActivity extends Activity {
     private void setGameFolder(Uri tree) {
         prefs().edit().putString(PREF_GAME_FOLDER, tree.toString()).apply();
         synchronized (gameIndexLock) {
-            gameIndex = null;
+            dropGameLibrary();
         }
         notice("Game folder: " + gameFolderName(), Toast.LENGTH_SHORT);
         findCommonEffects();
@@ -1128,7 +1129,7 @@ public final class MainActivity extends Activity {
         }
         prefs().edit().remove(PREF_GAME_FOLDER).apply();
         synchronized (gameIndexLock) {
-            gameIndex = null;
+            dropGameLibrary();
         }
     }
 
@@ -1144,49 +1145,69 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /**
-     * A file of the game folder by name (any case): first next to `near`
-     * (a picked file of the same folder tree), else anywhere in the folder.
-     * Runs off the UI thread.
-     */
-    private Uri findGameFile(Uri near, String name) {
+    private void dropGameLibrary() {
+        if (gameLibrary != 0) NativeBridge.libraryFree(gameLibrary);
+        gameLibrary = 0;
+    }
+
+    /** The library, walked on first need. Call off the UI thread, with gameIndexLock held. */
+    private long gameLibrary() {
         final Uri tree = gameFolder();
-        if (tree == null) return null;
-        if (near != null && DocumentsContract.isDocumentUri(this, near)
-                && tree.getAuthority() != null && tree.getAuthority().equals(near.getAuthority())) {
-            try {
-                final String id = DocumentsContract.getDocumentId(near);
-                final int slash = id.lastIndexOf('/');
-                final String sibling = (slash >= 0 ? id.substring(0, slash + 1) : id.substring(0, id.indexOf(':') + 1))
-                        + name;
-                final Uri candidate = DocumentsContract.buildDocumentUriUsingTree(tree, sibling);
-                try (ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(candidate, "r")) {
-                    if (pfd != null) return candidate;
-                }
-            } catch (Exception ignored) {
-                // not in the folder, or another case: the index below
-            }
+        if (gameLibrary == 0 && tree != null) {
+            gameLibrary = NativeBridge.libraryNew();
+            if (gameLibrary != 0) walkGameFolder(tree, gameLibrary);
         }
-        synchronized (gameIndexLock) {
-            if (gameIndex == null) gameIndex = indexGameFolder(tree);
-            return gameIndex.get(name.toLowerCase(java.util.Locale.ROOT));
+        return gameLibrary;
+    }
+
+    /** The folder a document is in, as the library names it; "" when it is not in the game folder. */
+    private String folderOf(Uri document) {
+        final Uri tree = gameFolder();
+        if (tree == null || document == null || !DocumentsContract.isDocumentUri(this, document)
+                || tree.getAuthority() == null || !tree.getAuthority().equals(document.getAuthority())) return "";
+        try {
+            final String id = DocumentsContract.getDocumentId(document);
+            final int slash = id.lastIndexOf('/');
+            return slash >= 0 ? id.substring(0, slash) : id.substring(0, id.indexOf(':') + 1);
+        } catch (Exception e) {
+            return "";
         }
     }
 
-    private java.util.Map<String, Uri> indexGameFolder(Uri tree) {
-        final java.util.Map<String, Uri> index = new java.util.HashMap<>();
+    /** What comes with `name` (role, file, label, start, handle each); off the UI thread. */
+    private String[] gameCompanions(Uri near, String name) {
+        synchronized (gameIndexLock) {
+            final String[] found = NativeBridge.libraryCompanions(gameLibrary(), name, folderOf(near));
+            return found == null ? new String[0] : found;
+        }
+    }
+
+    private static Uri companion(String[] companions, String role) {
+        for (int i = 0; i + 4 < companions.length; i += 5) {
+            if (role.equals(companions[i]) && !companions[i + 4].isEmpty()) return Uri.parse(companions[i + 4]);
+        }
+        return null;
+    }
+
+    private static final int LIBRARY_MAX_DEPTH = 4;
+
+    private void walkGameFolder(Uri tree, long library) {
         final ArrayDeque<String> folders = new ArrayDeque<>();
+        final ArrayDeque<Integer> depths = new ArrayDeque<>();
         try {
             folders.add(DocumentsContract.getTreeDocumentId(tree));
+            depths.add(0);
         } catch (Exception e) {
-            return index;
+            return;
         }
         final String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
-        int visited = 0;
-        while (!folders.isEmpty() && visited < 4000) {
+        while (!folders.isEmpty()) {
             final String folder = folders.poll();
-            ++visited;
+            final int depth = depths.poll();
+            final List<String> names = new ArrayList<>();
+            final List<String> parents = new ArrayList<>();
+            final List<String> handles = new ArrayList<>();
             final Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder);
             try (Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
                 if (cursor == null) continue;
@@ -1195,17 +1216,76 @@ public final class MainActivity extends Activity {
                     final String name = cursor.getString(1);
                     if (id == null || name == null) continue;
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
-                        folders.add(id);
+                        if (depth < LIBRARY_MAX_DEPTH) {
+                            folders.add(id);
+                            depths.add(depth + 1);
+                        }
                     } else {
-                        index.putIfAbsent(name.toLowerCase(java.util.Locale.ROOT),
-                                DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                        names.add(name);
+                        parents.add(folder);
+                        handles.add(DocumentsContract.buildDocumentUriUsingTree(tree, id).toString());
                     }
                 }
             } catch (Exception ignored) {
                 // an unreadable folder is skipped
             }
+            if (!names.isEmpty() && !NativeBridge.libraryAdd(library, names.toArray(new String[0]),
+                    parents.toArray(new String[0]), handles.toArray(new String[0]))) return;
         }
-        return index;
+    }
+
+    // ---- The game library: every archive by what it is, in the core's groups.
+
+    private static final int LIBRARY_STAGES = 3;
+    private static final int LIBRARY_GROUPS = 6;
+
+    private void showLibrary() {
+        if (gameFolder() == null) {
+            notice("Set Settings → Game folder: its characters, enemies and stages are listed here", Toast.LENGTH_LONG);
+            return;
+        }
+        new Thread(() -> {
+            final String[][] groups = new String[LIBRARY_GROUPS][];
+            synchronized (gameIndexLock) {
+                final long library = gameLibrary();
+                for (int i = 0; i < groups.length; ++i) groups[i] = NativeBridge.libraryGroup(library, i);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                final List<Integer> filled = new ArrayList<>();
+                final List<String> titles = new ArrayList<>();
+                for (int i = 0; i < groups.length; ++i) {
+                    if (groups[i] == null || groups[i].length < 3) continue;
+                    filled.add(i);
+                    titles.add(NativeBridge.libraryGroupTitle(i) + "  (" + groups[i].length / 3 + ")");
+                }
+                if (filled.isEmpty()) {
+                    notice("The game folder has no archives the Reader knows", Toast.LENGTH_LONG);
+                    return;
+                }
+                new PanelBuilder().setTitle("Game library").setItems(titles.toArray(new String[0]),
+                        (d, which) -> showLibraryGroup(filled.get(which), groups[filled.get(which)])).show();
+            });
+        }).start();
+    }
+
+    private void showLibraryGroup(int group, String[] files) {
+        final String[] labels = new String[files.length / 3];
+        for (int i = 0; i < labels.length; ++i) {
+            final String file = files[i * 3];
+            final String label = files[i * 3 + 1];
+            labels[i] = file.equalsIgnoreCase(label + ".pac") ? label : label + "  (" + file + ")";
+        }
+        new PanelBuilder().setTitle(NativeBridge.libraryGroupTitle(group)).setItems(labels, (d, which) -> {
+            final Uri uri = Uri.parse(files[which * 3 + 2]);
+            if (group != LIBRARY_STAGES) {
+                openUri(uri, "library");
+                return;
+            }
+            new PanelBuilder().setTitle(labels[which]).setItems(new String[]{"Open", "Use as the base room"}, (e, use) -> {
+                if (use == 0) openUri(uri, "library"); else chooseRoom(uri);
+            }).show();
+        }).show();
     }
 
     /**
@@ -1226,9 +1306,10 @@ public final class MainActivity extends Activity {
         }
         final long handle = session;
         new Thread(() -> {
-            final Uri effects = wantEffects ? findGameFile(near, wanted[0]) : null;
-            final Uri config = wantConfig ? findGameFile(near, wanted[1]) : null;
-            final Uri sounds = wantSounds && !wanted[2].isEmpty() ? findGameFile(near, wanted[2]) : null;
+            final String[] with = gameCompanions(near, name);
+            final Uri effects = wantEffects ? companion(with, "effects") : null;
+            final Uri config = wantConfig ? companion(with, "config") : null;
+            final Uri sounds = wantSounds ? companion(with, "sounds") : null;
             runOnUiThread(() -> {
                 if (slot == 1 && session != handle) return;  // another file opened meanwhile
                 if (effects != null) chooseRoomEffects(effects, slot);
@@ -1499,7 +1580,11 @@ public final class MainActivity extends Activity {
     private void findCommonEffects() {
         if (gameFolder() == null || prefs().getString(PREF_COMMON_NAME, null) != null) return;
         new Thread(() -> {
-            final Uri found = findGameFile(null, "static_effect.pac");
+            final String handle;
+            synchronized (gameIndexLock) {
+                handle = NativeBridge.libraryFind(gameLibrary(), "static_effect.pac", "");
+            }
+            final Uri found = handle == null ? null : Uri.parse(handle);
             if (found != null) runOnUiThread(() -> chooseCommonEffects(found));
         }).start();
     }
@@ -1534,15 +1619,15 @@ public final class MainActivity extends Activity {
 
     /** The PACs the game starts this character with, found in the game folder and added. */
     private void addStartingKit(Uri character) {
-        final String[] kit = NativeBridge.characterKit(displayName(character));
-        if (gameFolder() == null || kit == null) return;
+        if (gameFolder() == null) return;
+        final String name = displayName(character);
         final long opened = session;
         new Thread(() -> {
             final ArrayList<Uri> found = new ArrayList<>();
-            for (int i = 0; i + 3 < kit.length; i += 4) {
-                if (!"1".equals(kit[i + 3]) || "dt".equals(kit[i])) continue;
-                final Uri file = findGameFile(character, kit[i + 1]);
-                if (file != null) found.add(file);
+            final String[] with = gameCompanions(character, name);
+            for (int i = 0; i + 4 < with.length; i += 5) {
+                if (!"1".equals(with[i + 3]) || with[i + 4].isEmpty()) continue;
+                if ("weapon".equals(with[i]) || "motions".equals(with[i])) found.add(Uri.parse(with[i + 4]));
             }
             if (found.isEmpty()) return;
             runOnUiThread(() -> {
@@ -1571,7 +1656,12 @@ public final class MainActivity extends Activity {
         }
         new Thread(() -> {
             final Uri[] files = new Uri[kit.length / 4];
-            for (int i = 0; i < files.length; ++i) files[i] = findGameFile(character, kit[i * 4 + 1]);
+            synchronized (gameIndexLock) {
+                for (int i = 0; i < files.length; ++i) {
+                    final String handle = NativeBridge.libraryFind(gameLibrary(), kit[i * 4 + 1], folderOf(character));
+                    if (handle != null) files[i] = Uri.parse(handle);
+                }
+            }
             runOnUiThread(() -> {
                 if (!character.equals(assembledPacUri)) return;
                 final String[] labels = new String[files.length];
@@ -3848,6 +3938,10 @@ public final class MainActivity extends Activity {
                 showRoomSounds(slot);
             }));
         }
+        if (gameFolder() != null) panel.addView(menuRow("Game library  ▸", 0xffe8eaf0, v -> {
+            if (shown[0] != null) shown[0].dismiss();
+            showLibrary();
+        }));
         final String[] kit = isRootScene() && assembledPacUri != null
                 ? NativeBridge.characterKit(displayName(assembledPacUri)) : null;
         if (kit != null && kit.length >= 4) panel.addView(menuRow("Weapons and motions  ▸", 0xffe8eaf0, v -> {

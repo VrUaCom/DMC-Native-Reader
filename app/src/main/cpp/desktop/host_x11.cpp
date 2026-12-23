@@ -25,6 +25,9 @@
 #include <thread>
 
 #include "app.h"
+#if defined(DMC_NATIVE_READER_GLES)
+#include "gpu_gles.h"
+#endif
 
 extern char** environ;
 
@@ -489,6 +492,9 @@ int main(int argc, char** argv) {
         std::cerr << "dmc_native_reader_linux: no X11 display (is DISPLAY set?)\n";
         return 1;
     }
+#if defined(DMC_NATIVE_READER_GLES)
+    dmc_desktop::install_gpu();
+#endif
     dmc_desktop::App app{host, width, height};
     if (argc > 1) app.open(dmc_desktop::fs::path{argv[1]});
     host.run(app);

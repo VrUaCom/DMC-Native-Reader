@@ -34,11 +34,11 @@ extension ViewerModel {
                             icon: String(cString: item.icon), ready: dmc_menu_ready(menu, item.id),
                             warn: dmc_menu_warn(menu, item.id))
         }
-        roomSounds = Self.soundRows()
+        roomSounds = Self.soundRows(slot: 0)
     }
 
-    private static func soundRows() -> [MenuRow] {
-        guard let menu = dmc_room_sound_menu(0) else { return [] }
+    static func soundRows(slot: Int) -> [MenuRow] {
+        guard let menu = dmc_room_sound_menu(Int32(slot)) else { return [] }
         defer { dmc_menu_free(menu) }
         return (0..<dmc_menu_count(menu)).compactMap { index in
             guard let item = dmc_menu_at(menu, index)?.pointee else { return nil }

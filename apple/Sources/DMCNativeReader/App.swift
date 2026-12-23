@@ -47,6 +47,7 @@ struct DMCNativeReaderApp: App {
                 Button("Reset View") { model.resetCamera() }.keyboardShortcut("0")
                 Divider()
             }
+            CommandMenu("Library") { LibraryMenuItems(model: model) }
             CommandMenu("Model") { ModelMenuItems(model: model) }
             CommandMenu("Scene") { SceneMenuItems(model: model) }
             CommandMenu("Inspect") { InspectMenuItems(model: model) }

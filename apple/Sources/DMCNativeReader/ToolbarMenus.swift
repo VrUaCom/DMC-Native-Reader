@@ -100,12 +100,31 @@ struct ModelMenuItems: View {
         if !items.isEmpty {
             Menu(title) {
                 ForEach(items) { item in
-                    Toggle(item.label + (item.url == nil ? "  (\(item.file) not beside it)" : "  — \(item.file)"),
+                    Toggle(item.label + (item.url == nil ? "  (\(item.file) not found)" : "  — \(item.file)"),
                            isOn: Binding(get: { model.isAdded(item) }, set: { _ in model.toggle(item) }))
                         .disabled(item.url == nil)
                 }
             }
         }
+    }
+}
+
+/// The game's archives by what they are, in the core's groups (dmc_library_group).
+struct LibraryMenuItems: View {
+    @ObservedObject var model: ViewerModel
+
+    var body: some View {
+        ForEach(model.libraryGroups) { group in
+            Menu("\(group.title) (\(group.files.count))") {
+                ForEach(group.files) { file in
+                    Button(file.label.lowercased() + ".pac" == file.name.lowercased() ? file.label : "\(file.label)  — \(file.name)") {
+                        model.open(url: file.url)
+                    }
+                }
+            }
+        }
+        if !model.libraryGroups.isEmpty { Divider() }
+        Button(model.gameFolder == nil ? "Choose game folder…" : "Change game folder…") { model.chooseGameFolder() }
     }
 }
 
@@ -138,6 +157,13 @@ struct SceneMenuItems: View {
                 Menu("Spawn points") {
                     ForEach(Array(spawns.enumerated()), id: \.offset) { i, title in Button(title) { model.standOnSpawn(i) } }
                 }
+            }
+        }
+        if !model.stageSounds.isEmpty {
+            Menu("Stage sounds") {
+                ForEach(model.stageSounds) { row in Button(row.label) { model.playRoomSound(row, slot: 1) } }
+                Divider()
+                Button("Stop") { model.stopSound() }
             }
         }
         if model.canBreakRoom {

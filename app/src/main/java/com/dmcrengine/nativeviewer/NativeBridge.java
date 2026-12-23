@@ -236,6 +236,21 @@ public final class NativeBridge {
     /** The game's common effect bank (static_effect.pac), for every view. */
     public static native String loadCommonEffects(int fd, String filename);
     public static native void clearCommonEffects();
+    /**
+     * The game folder (spider/game_library.h): the shell gives each file's name, its folder and a
+     * handle of its own; the core says what they are and which belong together.
+     */
+    public static native long libraryNew();
+    public static native void libraryFree(long library);
+    /** False when the library is full: the walk can stop. */
+    public static native boolean libraryAdd(long library, String[] names, String[] folders, String[] handles);
+    /** The handle of a file by name (any case), one in `near` first; null when there is none. */
+    public static native String libraryFind(long library, String name, String near);
+    public static native String libraryGroupTitle(int group);
+    /** The archives of a group, three strings each: file, label, handle. */
+    public static native String[] libraryGroup(long library, int group);
+    /** What comes with `opened`, five strings each: role, file, label, "1" = with the file, handle or "". */
+    public static native String[] libraryCompanions(long library, String opened, String near);
     /** A character's PACs, four strings each: kind (weapon, motions, dt), file, label, "1" = starts with it. */
     public static native String[] characterKit(String archive);
     /** The model's textures, two strings each: size, and the picture shown over it ("" = none). */

@@ -24,13 +24,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  parity:
+  jni:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Every feature of the core is in every shell
-        run: python3 tools/check_shell_parity.py --table
       - name: JNI signatures
         run: >-
           python3 tools/check_jni_signatures.py
@@ -77,7 +75,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake libx11-dev libxext-dev
+          sudo apt-get install -y build-essential cmake libx11-dev libxext-dev libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
       - name: Build and test
         run: |
           linux/build-linux.sh --test

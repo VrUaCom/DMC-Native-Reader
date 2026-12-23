@@ -11,11 +11,11 @@
 #
 # Requirements:
 #   Ubuntu/Debian:
-#     sudo apt install build-essential cmake libx11-dev libxext-dev
+#     sudo apt install build-essential cmake libx11-dev libxext-dev libegl-dev libgles-dev
 #   Fedora/RHEL:
-#     sudo dnf install gcc-c++ cmake libX11-devel libXext-devel
+#     sudo dnf install gcc-c++ cmake libX11-devel libXext-devel mesa-libEGL-devel mesa-libGLES-devel
 #   Arch Linux:
-#     sudo pacman -S base-devel cmake libx11 libxext
+#     sudo pacman -S base-devel cmake libx11 libxext libglvnd
 #
 set -euo pipefail
 

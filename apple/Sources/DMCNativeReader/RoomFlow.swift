@@ -33,21 +33,12 @@ extension ViewerModel {
     /// from `url`'s folder, else from the game folder.
     func findStageArchives(near url: URL, stage: String, slot: Int, effects: Bool, config: Bool, sounds: Bool = false) {
         guard effects || config || sounds else { return }
-        var effectsName: UnsafeMutablePointer<CChar>?
-        var configName: UnsafeMutablePointer<CChar>?
-        guard dmc_stage_archives(stage, &effectsName, &configName) else { return }
-        let wantedEffects = takeString(effectsName) ?? ""
-        let wantedConfig = takeString(configName) ?? ""
-        let wantedSounds = sounds ? takeString(dmc_stage_sound_archive(stage)) ?? "" : ""
-        let folder = url.deletingLastPathComponent()
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        func find(_ wanted: String) -> URL? {
-            guard !wanted.isEmpty else { return nil }
-            return files.first { $0.caseInsensitiveCompare(wanted) == .orderedSame }.map { folder.appendingPathComponent($0) }
-                ?? gameFile(named: wanted)
-        }
+        lookBeside(url)
+        let with = companions(of: stage)
+        func entry(_ role: String) -> GameLibrary.Companion? { with.first { $0.role == role } }
+        guard entry("effects") != nil else { return }
         var found: [String] = []
-        if effects, let file = find(wantedEffects), let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+        if effects, let file = entry("effects")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
             let detail = data.withUnsafeBytes { raw in
                 takeString(dmc_room_effects_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
                                                  raw.count, Int32(slot)))
@@ -57,16 +48,25 @@ extension ViewerModel {
                 if slot == 0 { baseEffectsName = file.lastPathComponent }
             }
         }
-        if config, let file = find(wantedConfig), let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+        if config, let file = entry("config")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
             let outcome = ReaderCore.loadStageConfig(name: file.lastPathComponent, bytes: data, slot: slot)
             if !outcome.message.isEmpty { found.append(file.lastPathComponent) }
             if slot == 0 { baseConfigName = file.lastPathComponent }
         }
-        if sounds, slot == 0, let file = find(wantedSounds), loadRoomSounds(url: file, remember: false) {
-            found.append(file.lastPathComponent)
+        if sounds, let file = entry("sounds")?.url {
+            if slot == 0 {
+                if loadRoomSounds(url: file, remember: false) { found.append(file.lastPathComponent) }
+            } else if let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+                let detail = data.withUnsafeBytes { raw in
+                    takeString(dmc_room_sounds_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
+                                                    raw.count, Int32(slot)))
+                }
+                if detail != nil { found.append(file.lastPathComponent) }
+            }
         }
         if found.isEmpty {
-            let names = [wantedEffects, wantedConfig, wantedSounds].filter { !$0.isEmpty }.joined(separator: ", ")
+            let names = with.filter { ($0.role == "effects" && effects) || ($0.role == "config" && config)
+                                      || ($0.role == "sounds" && sounds) }.map(\.file).joined(separator: ", ")
             if !names.isEmpty {
                 message = (message.map { $0 + "\n" } ?? "") + "Not beside it"
                     + (gameFolder == nil ? " (Settings → Game folder finds them anywhere): " : " nor in the game folder: ") + names
@@ -83,12 +83,10 @@ extension ViewerModel {
     func findCommonEffects(near url: URL) {
         let folder = url.deletingLastPathComponent()
         guard commonEffectsFolder != folder else { return }
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        if let name = files.first(where: { $0.caseInsensitiveCompare("static_effect.pac") == .orderedSame }) {
-            loadCommonEffects(url: folder.appendingPathComponent(name))
-        } else if commonEffectsName == nil, let file = gameFile(named: "static_effect.pac") {
-            loadCommonEffects(url: file)
-        }
+        lookBeside(url)
+        guard let file = gameFile(named: "static_effect.pac"),
+              commonEffectsName == nil || file.deletingLastPathComponent() == folder else { return }
+        loadCommonEffects(url: file)
     }
 
     func loadCommonEffects(url: URL) {
