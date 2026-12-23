@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@
 #include "dmcresource/resource_session.h"
 #include "dmcresource/session_inspection.h"
 #include "dmcresource/spider/black_widow.h"
+#include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/stage_actions.h"
 
 #ifndef DMC_NATIVE_READER_BUILD_SHA
@@ -617,12 +619,150 @@ int CmdCollision(const fs::path& input_path, bool attack) {
     return 0;
 }
 
+// One line of the survey: what the core makes of an archive with what comes with it.
+struct Survey final {
+    std::string opened{"rejected"};
+    std::string with, missing;
+    bool drawn{};
+    std::size_t files{}, textures{}, looks{}, motions{}, posed{}, attacks{}, effects{}, events{}, sounds{};
+};
+
+std::size_t CountMenu(dmc_menu* menu) {
+    const std::size_t count = menu != nullptr ? dmc_menu_count(menu) : 0U;
+    dmc_menu_free(menu);
+    return count;
+}
+
+std::size_t CountStrings(dmc_strings* list) {
+    const std::size_t count = list != nullptr ? dmc_strings_count(list) : 0U;
+    dmc_strings_free(list);
+    return count;
+}
+
+Survey SurveyFile(const dmcresource::spider::GameLibrary& library, const dmcresource::spider::LibraryFile& file) {
+    constexpr int side = 128;
+    Survey out;
+    const auto bytes = ReadFileBytes(fs::path(file.handle));
+    dmc_open_result opened = dmc_open(file.name.c_str(), bytes.data(), bytes.size());
+    dmc_string_free(opened.title);
+    if (opened.session == nullptr) return out;
+    dmc_session* session = opened.session;
+    out.opened = opened.opened_as == DMC_OPENED_STAGE ? "stage" : opened.opened_as == DMC_OPENED_ASSEMBLED_PAC ? "assembled" : "archive";
+    out.files = dmc_child_count(session);
+    const auto add = [](std::string& list, const std::string& name) { list += (list.empty() ? "" : ",") + name; };
+
+    // The kit it starts with, as the shells add it.
+    std::vector<dmc_session*> sources;
+    std::vector<const char*> names;
+    std::vector<std::vector<std::uint8_t>> kept;
+    std::vector<std::string> kept_names;
+    const auto companions = library.companions(file.name, file.folder);
+    if (opened.opened_as == DMC_OPENED_ASSEMBLED_PAC) {
+        kept_names.push_back(file.name);
+        kept.push_back(bytes);
+    }
+    for (const auto& item : companions) {
+        const bool kit = item.role == "weapon" || item.role == "motions";
+        if (!item.start || item.role == "common") continue;
+        if (item.handle.empty()) add(out.missing, item.file);
+        else if (kit && !kept.empty()) {
+            kept_names.push_back(item.file);
+            kept.push_back(ReadFileBytes(fs::path(item.handle)));
+            add(out.with, item.file);
+        }
+    }
+    if (kept.size() > 1U) {
+        for (std::size_t i = 0; i < kept.size(); ++i)
+            if (dmc_session* source = dmc_open_source(kept_names[i].c_str(), kept[i].data(), kept[i].size())) {
+                sources.push_back(source);
+                names.push_back(kept_names[i].c_str());
+            }
+        if (dmc_session* whole = dmc_assemble(sources.data(), names.data(), sources.size(), 0U)) {
+            dmc_close(session);
+            session = whole;
+        }
+        for (dmc_session* source : sources) dmc_close(source);
+    }
+
+    dmc_view view{};
+    dmc_view_reset(&view);
+    view.motion_frame = std::numeric_limits<float>::quiet_NaN();
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side) * side * 4U);
+    const auto drawn = [&] {
+        for (std::size_t i = 4; i < pixels.size(); i += 4)
+            if (!std::equal(pixels.begin() + static_cast<std::ptrdiff_t>(i), pixels.begin() + static_cast<std::ptrdiff_t>(i + 3U), pixels.begin())) return true;
+        return false;
+    };
+    out.drawn = dmc_render(session, side, side, &view, pixels.data(), pixels.size()) != 0 && drawn();
+    out.textures = dmc_texture_count(session);
+    out.looks = CountStrings(dmc_variant_names(file.name.c_str()));
+    out.attacks = dmc_collision_attack_ids(session, nullptr, 0U);
+    out.effects = CountMenu(dmc_effect_menu(session));
+    out.events = CountStrings(dmc_class_events(session));
+    out.sounds = CountMenu(dmc_sound_menu(session));
+    if (dmc_motion_strip* strip = dmc_motion_strip_build(session, true, nullptr, 0U)) {
+        for (std::size_t i = 0; i < dmc_motion_strip_count(strip); ++i) {
+            const int index = dmc_motion_strip_card(strip, i)->library_index;
+            if (index < 0) continue;
+            ++out.motions;
+            dmc_string_free(dmc_load_library_motion(session, static_cast<std::size_t>(index)));
+            view.motion_frame = 1.0F;
+            if (dmc_render(session, side, side, &view, pixels.data(), pixels.size()) == 1) ++out.posed;
+        }
+        dmc_motion_strip_free(strip);
+    }
+    dmc_close(session);
+    return out;
+}
+
+// Every character, enemy, weapon, stage and cutscene of a game folder: opened,
+// drawn and each of its motions posed. The table holds names and counts only,
+// nothing of the files, so tables of different platforms can be compared.
+int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
+    using namespace dmcresource::spider;
+    GameLibrary library;
+    std::error_code error;
+    for (fs::recursive_directory_iterator at{folder, fs::directory_options::skip_permission_denied, error}, end; !error && at != end; at.increment(error)) {
+        std::error_code ignored;
+        if (at.depth() >= static_cast<int>(GameLibrary::max_depth)) at.disable_recursion_pending();
+        if (at->is_regular_file(ignored) &&
+            !library.add(at->path().filename().string(), at->path().parent_path().string(), at->path().string())) break;
+    }
+    std::ofstream out(out_path, std::ios::binary);
+    if (library.size() == 0U || !out) {
+        std::cerr << "error: " << (out ? "no files in " + folder.string() : "could not write " + out_path.string()) << "\n";
+        return 1;
+    }
+    out << "group\tfile\topened\tdrawn\tfiles\ttextures\tlooks\tmotions\tposed\thitboxes\teffects\tevents\tsounds\twith\tmissing\n";
+    for (int index = 0; index < static_cast<int>(LibraryGroup::other); ++index) {
+        const auto group = static_cast<LibraryGroup>(index);
+        std::size_t total = 0, opened = 0, drawn = 0, motions = 0, posed = 0;
+        for (const LibraryFile* file : library.group(group)) {
+            std::cerr << file->name << "\n";  // the last one named is the one a crash is in
+            const Survey line = SurveyFile(library, *file);
+            out << library_group_title(group) << '\t' << file->name << '\t' << line.opened << '\t' << (line.drawn ? "yes" : "no") << '\t'
+                << line.files << '\t' << line.textures << '\t' << line.looks << '\t' << line.motions << '\t' << line.posed << '\t'
+                << line.attacks << '\t' << line.effects << '\t' << line.events << '\t' << line.sounds << '\t' << line.with << '\t'
+                << line.missing << std::endl;
+            ++total;
+            opened += line.opened != "rejected" ? 1U : 0U;
+            drawn += line.drawn ? 1U : 0U;
+            motions += line.motions;
+            posed += line.posed;
+        }
+        std::cout << library_group_title(group) << ": " << total << " files, " << opened << " opened, " << drawn << " drawn, "
+                  << posed << " of " << motions << " motions posed\n";
+    }
+    return 0;
+}
+
 void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
               << "  workspace-scan <folder> --json <out.json>\n"
+              << "  survey <game folder> <out.tsv>\n"
               << "  export <file> <out.png>\n"
               << "  export-dng <file> <out.dng>\n"
               << "  benchmark <file> [seconds]\n"
@@ -661,6 +801,9 @@ int main(int argc, char** argv) {
     }
     if (command == "workspace-scan" && argc >= 5 && std::string_view(argv[3]) == "--json") {
         return CmdWorkspaceScan(fs::path(argv[2]), fs::path(argv[4]));
+    }
+    if (command == "survey" && argc >= 4) {
+        return CmdSurvey(fs::path(argv[2]), fs::path(argv[3]));
     }
     if (command == "export" && argc >= 4) {
         return CmdExport(fs::path(argv[2]), fs::path(argv[3]));

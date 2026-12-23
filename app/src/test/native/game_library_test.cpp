@@ -17,6 +17,8 @@ int main() {
     assert(library_group("st001cfg.pac") == LibraryGroup::other);
     assert(library_group("st001_effect.pac") == LibraryGroup::other);
     assert(library_group("m01_c02_movie.pac") == LibraryGroup::cutscenes);
+    assert(library_group("m18_s00.pac") == LibraryGroup::cutscenes);
+    assert(library_group("m18_c00.pac") == LibraryGroup::cutscenes);
     assert(library_group("m10_b01.pac") == LibraryGroup::cutscenes);
     assert(library_group("menu.pac") == LibraryGroup::other);
     assert(library_group("m_c1.pac") == LibraryGroup::other);
