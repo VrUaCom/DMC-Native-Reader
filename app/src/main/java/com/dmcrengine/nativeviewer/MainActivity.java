@@ -2978,6 +2978,12 @@ public final class MainActivity extends Activity {
         big2.setMarginStart(dp(6));
         big2.setMarginEnd(dp(14));
         actions.addView(cameraRecordButton, big2);
+        final Button reset = makeSquareButton("🔄", "Reset view", 20f);
+        reset.setOnClickListener(v -> {
+            renderView.resetView();
+            freeCamera();
+        });
+        addToolButton(actions, reset);
         final Button focusLock = makeSquareButton("AF", "Lock the focus where it is, or let it go", 16f);
         focusLock.setOnClickListener(v -> {
             notice(NativeBridge.cameraFocusLock(), Toast.LENGTH_SHORT);
@@ -2987,12 +2993,6 @@ public final class MainActivity extends Activity {
         final Button level = makeSquareButton("⊖", "Level the camera", 20f);
         level.setOnClickListener(v -> levelCamera());
         addToolButton(actions, level);
-        final Button reset = makeSquareButton("🔄", "Reset view", 20f);
-        reset.setOnClickListener(v -> {
-            renderView.resetView();
-            freeCamera();
-        });
-        addToolButton(actions, reset);
         cameraGyroButton = makeSquareButton("🧭", "Gyroscope: turn the phone to turn the camera", 20f);
         cameraGyroButton.setOnClickListener(v -> toggleGyro());
         addToolButton(actions, cameraGyroButton);

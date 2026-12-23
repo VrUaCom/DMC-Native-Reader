@@ -75,8 +75,13 @@ $ADB shell input keyevent BACK
 
 sleep 2; look before-camera
 tap "Camera mode"; look camera
-has "Take a picture"; has "Record a video"; has "Camera settings"; has "Lock the focus"; has "Level the camera"; has "Back to the scene"
-tap "Lock the focus"; tap "Level the camera"; look camera-level; has "Take a picture"
+has "Take a picture"; has "Record a video"; has "Camera settings"; has "Reset view"; has "Lock the focus"
+tap "Lock the focus"
+$ADB shell input swipe 900 2226 300 2226 400; sleep 2; look camera-more; has "Level the camera"
+tap "Level the camera"
+$ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2
+look camera-end; has "Back to the scene"
+tap "Back to the scene"; look after-camera; has "Wireframe"; has_not "Take a picture"
 
 if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
 echo "== result: $failures failure(s)"
