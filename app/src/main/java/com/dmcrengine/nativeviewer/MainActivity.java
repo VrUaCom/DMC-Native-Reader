@@ -2480,10 +2480,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onCameraLevel() {
-            NativeBridge.cameraLevel();
-            NativeBridge.gyroReset();
-            renderView.renderNow();
-            notice("Level", Toast.LENGTH_SHORT);
+            levelCamera();
         }
 
         @Override public void onGestureNotice(String text) {
@@ -2981,6 +2978,15 @@ public final class MainActivity extends Activity {
         big2.setMarginStart(dp(6));
         big2.setMarginEnd(dp(14));
         actions.addView(cameraRecordButton, big2);
+        final Button focusLock = makeSquareButton("AF", "Lock the focus where it is, or let it go", 16f);
+        focusLock.setOnClickListener(v -> {
+            notice(NativeBridge.cameraFocusLock(), Toast.LENGTH_SHORT);
+            renderView.renderNow();
+        });
+        addToolButton(actions, focusLock);
+        final Button level = makeSquareButton("⊖", "Level the camera", 20f);
+        level.setOnClickListener(v -> levelCamera());
+        addToolButton(actions, level);
         final Button reset = makeSquareButton("🔄", "Reset view", 20f);
         reset.setOnClickListener(v -> {
             renderView.resetView();
@@ -3020,6 +3026,13 @@ public final class MainActivity extends Activity {
 
         root.addView(cameraPanel, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void levelCamera() {
+        NativeBridge.cameraLevel();
+        NativeBridge.gyroReset();
+        renderView.renderNow();
+        notice("Level", Toast.LENGTH_SHORT);
     }
 
     /** The drone (the fly camera with its sticks) on or off; the same button goes back to the orbit. */

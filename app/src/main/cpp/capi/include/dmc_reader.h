@@ -1074,7 +1074,16 @@ enum {
     DMC_TOOL_BREAK_ROOM = 12,
     DMC_TOOL_UV_MAPS = 13,
     DMC_TOOL_GAME_CAMERA = 14,
-    DMC_TOOL_INFO = 15
+    DMC_TOOL_INFO = 15,
+    DMC_TOOL_CAMERA_MODE = 16,
+    DMC_TOOL_PICTURE = 17,
+    DMC_TOOL_RAW_PICTURE = 18,
+    DMC_TOOL_VIDEO = 19,
+    DMC_TOOL_FOCUS_NEAR = 20,
+    DMC_TOOL_FOCUS_FAR = 21,
+    DMC_TOOL_FOCUS_LOCK = 22,
+    DMC_TOOL_LEVEL = 23,
+    DMC_TOOL_CAMERA_SETTINGS = 24
 };
 /* The character's collision on the view: an attack's id, or one of these. */
 #define DMC_HITBOXES_ALL (-1)
@@ -1089,6 +1098,8 @@ typedef struct dmc_tool_facts {
     bool sound_playing;
     bool flying;
     bool info_shown;
+    bool camera_tools; /* the photo camera's buttons belong in this bar */
+    bool recording;
     int hitboxes;
 } dmc_tool_facts;
 /* The buttons this file has, in order (NULL session: Open): an

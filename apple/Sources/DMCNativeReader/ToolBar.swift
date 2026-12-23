@@ -4,6 +4,7 @@
 // opens there.
 import CDMCReader
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ToolItem: Identifiable {
     let id: Int
@@ -25,6 +26,8 @@ extension ViewerModel {
         facts.sound_playing = soundOn
         facts.flying = flying
         facts.info_shown = isShown(.info)
+        facts.camera_tools = true
+        facts.recording = recording
         facts.hitboxes = hitboxView
         return ReaderSession.strings(dmc_tool_bar(session?.handle, &facts)).compactMap { line in
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -50,6 +53,16 @@ extension ViewerModel {
         case Int(DMC_TOOL_UV_MAPS): openUVMaps()
         case Int(DMC_TOOL_GAME_CAMERA): runCompanion(MenuRow(id: CompanionID.gameCamera, label: "", icon: ""))
         case Int(DMC_TOOL_INFO): toggle(.info)
+        case Int(DMC_TOOL_CAMERA_MODE): setCameraMode(!cameraModeChoice)
+        case Int(DMC_TOOL_PICTURE): askSave(suffix: " photo.png", types: [.png]) { self.savePhoto(to: $0) }
+        case Int(DMC_TOOL_RAW_PICTURE): askSave(suffix: ".dng", types: []) { self.saveDNG(to: $0) }
+        case Int(DMC_TOOL_VIDEO):
+            if recording { toggleRecording() } else { askSave(suffix: ".mov", types: [.quickTimeMovie]) { self.toggleRecording(to: $0) } }
+        case Int(DMC_TOOL_FOCUS_NEAR): focusRing(-1)
+        case Int(DMC_TOOL_FOCUS_FAR): focusRing(1)
+        case Int(DMC_TOOL_FOCUS_LOCK): focusLock()
+        case Int(DMC_TOOL_LEVEL): levelCamera()
+        case Int(DMC_TOOL_CAMERA_SETTINGS): settingsShown.toggle()
         default: break
         }
     }
@@ -124,5 +137,8 @@ struct ToolBar: View {
         Int(DMC_TOOL_BODY_COLLISION): "shield.lefthalf.filled", Int(DMC_TOOL_STAGE_COLLISION): "square.grid.3x3",
         Int(DMC_TOOL_SOUND): "play.fill", Int(DMC_TOOL_FLY): "airplane", Int(DMC_TOOL_BREAK_ROOM): "hammer",
         Int(DMC_TOOL_GAME_CAMERA): "video", Int(DMC_TOOL_INFO): "info.circle",
+        Int(DMC_TOOL_CAMERA_MODE): "camera.viewfinder", Int(DMC_TOOL_PICTURE): "camera", Int(DMC_TOOL_FOCUS_NEAR): "minus.magnifyingglass",
+        Int(DMC_TOOL_FOCUS_FAR): "plus.magnifyingglass", Int(DMC_TOOL_FOCUS_LOCK): "lock",
+        Int(DMC_TOOL_CAMERA_SETTINGS): "slider.horizontal.3",
     ]
 }

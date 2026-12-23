@@ -27,6 +27,16 @@ enum class Tool : int {
     uv_maps = 13,
     game_camera = 14,     // Companion::StageGameCamera
     info = 15,
+    // The photo camera (spider/camera.h), for a shell without a camera bar of its own.
+    camera_mode = 16,
+    picture = 17,
+    raw_picture = 18,
+    video = 19,
+    focus_near = 20,
+    focus_far = 21,
+    focus_lock = 22,
+    level = 23,
+    camera_settings = 24,
 };
 
 // What only the shell knows: what its view shows now.
@@ -39,6 +49,8 @@ struct ToolFacts final {
     bool sound_playing{};
     bool flying{};
     bool info_shown{};
+    bool camera_tools{};  // the photo camera's buttons belong in this bar
+    bool recording{};
     int hitboxes{};  // HitboxView of next_hitboxes
 };
 

@@ -358,7 +358,8 @@ dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* fact
         for (const auto& b : dmcresource::spider::tool_bar(core(session), {.uv_view = f.uv_view, .wireframe = f.wireframe, .bones = f.bones,
                                                                            .shadows = f.shadows, .stage_collision = f.stage_collision,
                                                                            .sound_playing = f.sound_playing, .flying = f.flying,
-                                                                           .info_shown = f.info_shown, .hitboxes = f.hitboxes}))
+                                                                           .info_shown = f.info_shown, .camera_tools = f.camera_tools,
+                                                                           .recording = f.recording, .hitboxes = f.hitboxes}))
             out->items.push_back(std::to_string(static_cast<int>(b.id)) + "\t" + b.glyph + "\t" + b.name + "\t" + b.help + "\t" + b.detail +
                                  "\t" + (b.on ? "1" : "0"));
         return out.release();
