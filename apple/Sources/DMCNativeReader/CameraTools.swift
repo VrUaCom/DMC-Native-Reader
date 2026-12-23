@@ -84,6 +84,7 @@ extension ViewerModel {
         next.zoom = dmc_pinch_zoom(view[2], 1)
         next.panX = 0
         next.panY = 0
+        next.dolly = 0
         camera = next
         message = "Free camera: Actions → Cutscene camera gives the view back to the cuts."
     }

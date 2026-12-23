@@ -57,7 +57,8 @@ else
 fi
 
 if [ "${1:-}" = "--test" ]; then
-    echo "== Running test suite"
+    echo "== Building and running the test suite"
+    cmake --build "$build" -j "$jobs"
     ctest --test-dir "$build" --output-on-failure
 fi
 

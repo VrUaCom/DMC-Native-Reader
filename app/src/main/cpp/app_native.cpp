@@ -18,6 +18,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +35,8 @@
 #include "dmcresource/spider/collision_report.h"
 #include "dmcresource/spider/camera.h"
 #include "dmcresource/spider/stage_actions.h"
+#include "dmcresource/motion/part_attachment.h"
+#include "dmcresource/texture_override.h"
 #include "dmcresource/spider/app_info.h"
 #include "dmcresource/crash_recorder.h"
 #include "dmcresource/text_utf8.h"
@@ -1255,7 +1258,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_clearStageConfig(JNIEnv*, jclass, 
 }
 
 // The archives that come with the stage of `name` (stage_markers::
-// stage_archives): {effect bank, configuration}, or an empty array.
+// stage_archives): {effect bank, configuration, sound bank}, or an empty array.
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_stageArchives(JNIEnv* env, jclass, jstring name) {
     try {
@@ -1263,7 +1266,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_stageArchives(JNIEnv* env, jclass,
         const std::string text = chars == nullptr ? std::string{} : std::string{chars};
         if (chars != nullptr) env->ReleaseStringUTFChars(name, chars);
         const auto archives = dmcresource::stage_markers::stage_archives(text);
-        jobjectArray out = env->NewObjectArray(archives ? 2 : 0, env->FindClass("java/lang/String"), nullptr);
+        jobjectArray out = env->NewObjectArray(archives ? 3 : 0, env->FindClass("java/lang/String"), nullptr);
         if (archives) {
             jstring effects = new_utf(env, archives->effects.c_str());
             jstring config = new_utf(env, archives->config.c_str());
@@ -1271,6 +1274,9 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_stageArchives(JNIEnv* env, jclass,
             env->SetObjectArrayElement(out, 1, config);
             env->DeleteLocalRef(effects);
             env->DeleteLocalRef(config);
+            jstring sounds = new_utf(env, archives->sounds.c_str());
+            env->SetObjectArrayElement(out, 2, sounds);
+            env->DeleteLocalRef(sounds);
         }
         return out;
     } catch (...) { return nullptr; }
@@ -1656,24 +1662,188 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_playEffect(JNIEnv* env, jclass, jl
     return outcome_object(env, stage_actions::play_effect(from_handle(handle), id));
 }
 
+namespace {
+
 // SoundPcm(int sampleRate, short[] samples, String message)
+jobject pcm_object(JNIEnv* env, const stage_actions::SoundPcm& pcm) {
+    jshortArray samples = env->NewShortArray(static_cast<jsize>(pcm.samples.size()));
+    if (samples == nullptr) return nullptr;
+    if (!pcm.samples.empty()) {
+        env->SetShortArrayRegion(samples, 0, static_cast<jsize>(pcm.samples.size()),
+                                 reinterpret_cast<const jshort*>(pcm.samples.data()));
+    }
+    jclass type = env->FindClass("com/dmcrengine/nativeviewer/SoundPcm");
+    if (type == nullptr) return nullptr;
+    jmethodID make = env->GetMethodID(type, "<init>", "(I[SLjava/lang/String;)V");
+    if (make == nullptr) return nullptr;
+    return env->NewObject(type, make, static_cast<jint>(pcm.sample_rate), samples, utf(env, pcm.message));
+}
+
+dmcresource::StageSlot stage_slot(jint slot) {
+    return slot == 1 ? dmcresource::StageSlot::scene : dmcresource::StageSlot::base;
+}
+
+}  // namespace
+
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_soundPcm(JNIEnv* env, jclass, jlong handle, jint index) {
     const SessionLock jni_lock{session_mutex()};
     try {
-        const auto pcm = stage_actions::sound_pcm(from_handle(handle), index);
-        jshortArray samples = env->NewShortArray(static_cast<jsize>(pcm.samples.size()));
-        if (samples == nullptr) return nullptr;
-        if (!pcm.samples.empty()) {
-            env->SetShortArrayRegion(samples, 0, static_cast<jsize>(pcm.samples.size()),
-                                     reinterpret_cast<const jshort*>(pcm.samples.data()));
-        }
-        jclass type = env->FindClass("com/dmcrengine/nativeviewer/SoundPcm");
-        if (type == nullptr) return nullptr;
-        jmethodID make = env->GetMethodID(type, "<init>", "(I[SLjava/lang/String;)V");
-        if (make == nullptr) return nullptr;
-        return env->NewObject(type, make, static_cast<jint>(pcm.sample_rate), samples, utf(env, pcm.message));
+        return pcm_object(env, stage_actions::sound_pcm(from_handle(handle), index));
     } catch (...) { return nullptr; }
+}
+
+// The stage's sound bank (snd_rNNN.pac) of a slot: loaded, cleared, listed, played.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_loadRoomSounds(JNIEnv* env, jclass, jint fd, jstring filename, jint slot) {
+    if (fd < 0) return nullptr;
+    ReadOnlyMap mapped(fd);
+    if (!mapped.valid()) return nullptr;
+    try {
+        auto host = dmcresource::stage_room::make_sound_host(to_utf8(env, filename), mapped.data(), mapped.size());
+        if (host == nullptr) return nullptr;
+        const std::string detail = std::to_string(host->count) + " sounds";
+        dmcresource::stage_room::set_sound_host(stage_slot(slot), std::move(host));
+        return new_utf(env, detail.c_str());
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_clearRoomSounds(JNIEnv*, jclass, jint slot) {
+    dmcresource::stage_room::set_sound_host(stage_slot(slot), nullptr);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_roomSoundMenu(JNIEnv* env, jclass, jint slot) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto host = dmcresource::stage_room::sound_host(stage_slot(slot));
+        return menu_object(env, stage_actions::sound_menu(host != nullptr ? host->bank.get() : nullptr));
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_roomSoundPcm(JNIEnv* env, jclass, jint slot, jint index) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto host = dmcresource::stage_room::sound_host(stage_slot(slot));
+        return pcm_object(env, stage_actions::sound_pcm(host != nullptr ? host->bank.get() : nullptr, index));
+    } catch (...) { return nullptr; }
+}
+
+// The game's common effect bank (static_effect.pac), for every view.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_loadCommonEffects(JNIEnv* env, jclass, jint fd, jstring filename) {
+    if (fd < 0) return nullptr;
+    ReadOnlyMap mapped(fd);
+    if (!mapped.valid()) return nullptr;
+    try {
+        auto host = dmcresource::stage_room::make_effect_host(to_utf8(env, filename), mapped.data(), mapped.size());
+        if (!host || host->effect_banks.empty()) return nullptr;
+        const std::string detail = std::to_string(host->effect_banks.front().bank.records.size()) + " effect records, " +
+                                   std::to_string(host->effect_banks.front().textures.size()) + " textures";
+        dmcresource::stage_room::set_common_effect_host(std::move(host));
+        return new_utf(env, detail.c_str());
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_clearCommonEffects(JNIEnv*, jclass) {
+    dmcresource::stage_room::set_common_effect_host(nullptr);
+}
+
+// A character's PACs, four strings each: kind ("weapon", "motions", "dt"),
+// file name, label, "1" when the character starts with it.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_characterKit(JNIEnv* env, jclass, jstring archive) {
+    try {
+        std::vector<std::string> out;
+        for (const auto& entry : dmcresource::motion::character_kit(to_utf8(env, archive))) {
+            out.push_back(entry.kind);
+            out.push_back(entry.file);
+            out.push_back(entry.label);
+            out.push_back(entry.start ? "1" : "0");
+        }
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// The model's textures as {"width x height", name of the picture over it or ""} pairs.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_textureSlots(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        std::vector<std::string> out;
+        for (const auto& slot : dmcresource::texture_slots(from_handle(handle))) {
+            out.push_back(std::to_string(slot.width) + " x " + std::to_string(slot.height));
+            out.push_back(slot.overridden ? slot.override_name : std::string{});
+        }
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// {width, height, ARGB pixels...} of a texture, at most max_side a side (0: as
+// it is); `original`: the file's own, whatever lies over it.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_texturePixels(JNIEnv* env, jclass, jlong handle, jint slot, jint max_side, jboolean original) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        if (slot < 0) return nullptr;
+        const auto image = dmcresource::texture_image(from_handle(handle), static_cast<std::size_t>(slot),
+                                                      static_cast<std::uint32_t>(std::max(0, static_cast<int>(max_side))),
+                                                      original == JNI_TRUE);
+        if (!image.available()) return nullptr;
+        const std::size_t count = static_cast<std::size_t>(image.width) * image.height;
+        std::vector<int> out;
+        out.reserve(count + 2U);
+        out.push_back(static_cast<int>(image.width));
+        out.push_back(static_cast<int>(image.height));
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto* p = image.rgba8.data() + i * 4U;
+            out.push_back(static_cast<int>((std::uint32_t{p[3]} << 24U) | (std::uint32_t{p[0]} << 16U) |
+                                           (std::uint32_t{p[1]} << 8U) | p[2]));
+        }
+        return int_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// A PNG or DDS of the user's over a texture (nothing is written); the line to show.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_overrideTexture(JNIEnv* env, jclass, jlong handle, jint slot, jint fd, jstring filename) {
+    if (fd < 0 || slot < 0) return new_utf(env, "Could not read the picture.");
+    ReadOnlyMap mapped(fd);
+    if (!mapped.valid()) return new_utf(env, "Could not read the picture.");
+    try {
+        const std::string name = to_utf8(env, filename);
+        std::string error;
+        auto image = dmcresource::decode_texture_file(std::span<const std::uint8_t>{mapped.data(), mapped.size()}, &error);
+        if (!image) return new_utf(env, (name + ": " + error + ".").c_str());
+        const std::string size = std::to_string(image->width) + " x " + std::to_string(image->height);
+        const SessionLock jni_lock{session_mutex()};
+        const bool done = dmcresource::override_texture(from_handle(handle), static_cast<std::size_t>(slot),
+                                                        std::move(*image), name);
+        return new_utf(env, (done ? "Texture #" + std::to_string(slot) + " shows " + name + " (" + size + "); nothing is written."
+                                  : "No texture #" + std::to_string(slot) + " here.").c_str());
+    } catch (...) { return new_utf(env, "The picture could not be used."); }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_restoreTexture(JNIEnv*, jclass, jlong handle, jint slot) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        return slot >= 0 && dmcresource::restore_texture(from_handle(handle), static_cast<std::size_t>(slot)) ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+// Which bodies of a character collision are drawn: 1 hit, 2 hurt, 4 push.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_selectCollisionRoles(JNIEnv* env, jclass, jlong handle, jint roles) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        auto* session = from_handle(handle);
+        if (!dmcresource::collision::select_collision_roles(session, static_cast<std::uint8_t>(roles & 0x7))) return new_utf(env, "");
+        return new_utf(env, dmcresource::collision::describe_collision_selection(*session).c_str());
+    } catch (...) { return new_utf(env, ""); }
 }
 
 // The ⋮ menu (spider/companion_menu.h). CompanionMenu(NativeMenu shortcuts,
@@ -1691,7 +1861,8 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_companionMenu(
                                   .stage_source = stage_source == JNI_TRUE,
                                   .room_loaded = room_loaded == JNI_TRUE,
                                   .room_shown = room_shown == JNI_TRUE,
-                                  .recording = recording == JNI_TRUE});
+                                  .recording = recording == JNI_TRUE,
+                                  .stage_sounds = true});
         jclass type = env->FindClass("com/dmcrengine/nativeviewer/CompanionMenu");
         if (type == nullptr) return nullptr;
         jmethodID make = env->GetMethodID(
@@ -1716,7 +1887,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomMenu(JNIEnv* env, jclass, 
     const SessionLock jni_lock{session_mutex()};
     try {
         const auto menu = dmcresource::spider::actions::base_room_menu(
-            {.root_scene = true, .room_loaded = room_loaded == JNI_TRUE, .room_shown = true});
+            {.root_scene = true, .room_loaded = room_loaded == JNI_TRUE, .room_shown = true, .stage_sounds = true});
         jclass type = env->FindClass("com/dmcrengine/nativeviewer/CompanionMenu");
         if (type == nullptr) return nullptr;
         jmethodID make = env->GetMethodID(

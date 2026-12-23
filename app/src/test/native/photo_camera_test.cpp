@@ -10,7 +10,11 @@
 #include <vector>
 
 #include <fcntl.h>
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include "dmcresource/camera_control.h"
 #include "dmcresource/spider/camera.h"
@@ -19,6 +23,12 @@ using namespace dmcresource;
 namespace cam = dmcresource::spider::camera;
 
 namespace {
+
+#if defined(_WIN32)
+constexpr int kBinary = _O_BINARY;  // or a DNG's 0x0A bytes grow
+#else
+constexpr int kBinary = 0;
+#endif
 
 int index_of(cam::Key key) {
     const auto& list = cam::settings();
@@ -236,7 +246,7 @@ int main() {
     // file to its end; full scale where the light is full.
     for (const bool bayer : {false, true}) {
         const std::string path = std::string(bayer ? "photo_camera_bayer" : "photo_camera_linear") + ".dng";
-        const int fd = ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+        const int fd = ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | kBinary, 0644);
         assert(fd >= 0);
         auto optical = grey(10, 6, 255U);
         auto preview = grey(5, 3, 128U);

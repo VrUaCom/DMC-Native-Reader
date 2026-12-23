@@ -41,6 +41,10 @@ jobs:
           test -x linux/.build/bin/dmc_native_reader_linux
           test -x linux/.build/bin/dmc_native_reader_cli
           linux/.build/bin/dmc_native_reader_cli || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-linux-x86_64-dev
+          path: linux/.build/bin
   windows-mingw:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -74,6 +78,32 @@ jobs:
           test -f build/dmc_native_reader_desktop.exe
           test -f build/dmc_native_reader_win.exe
           test -f build/dmc_native_reader_cli.exe
+      - name: Window opens and draws a model
+        shell: pwsh
+        run: |
+          $env:PATH = "$(msys2 -c 'cygpath -w /ucrt64/bin');$env:PATH"
+          New-Item -ItemType Directory -Force out/shots | Out-Null
+          & build/desktop_shell_test.exe
+          $made = Join-Path ([IO.Path]::GetTempPath()) "dmc_desktop_shell_test/made"
+          $model = Get-ChildItem $made -Filter *.mod | Select-Object -First 1
+          $p = Start-Process build/dmc_native_reader_desktop.exe -ArgumentList "`"$($model.FullName)`"" -PassThru
+          Start-Sleep 6
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD/out/shots/windows.png")
+          $p.Refresh()
+          if ($p.HasExited) { throw "the window closed by itself: $($p.ExitCode)" }
+          "title: $($p.MainWindowTitle)"
+          if ($p.MainWindowTitle -notlike "*DMC Native Reader*") { throw "no window" }
+          $null = $p.CloseMainWindow()
+          if (-not $p.WaitForExit(5000)) { $p.Kill(); throw "the window did not close" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-window-screenshot
+          path: out/shots
 
   windows-msvc:
     runs-on: windows-latest
@@ -85,15 +115,22 @@ jobs:
       - name: Configure
         run: >-
           cmake -S app/src/main/cpp -B build
+          -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           -DDMC_NATIVE_READER_FFMPEG=OFF
           -DDMC_NATIVE_READER_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --config Release -j 4
       - name: Host tests
         run: ctest --test-dir build -C Release --output-on-failure -j 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-windows-x64-dev
+          path: |
+            build/Release/dmc_native_reader_desktop.exe
+            build/Release/dmc_native_reader_cli.exe
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -105,4 +142,11 @@ jobs:
           cmake --build build -j 4
           ctest --test-dir build --output-on-failure -j 2
       - name: macOS app
-        run: DMC_FFMPEG=OFF apple/build-mac.sh
+        run: |
+          DMC_FFMPEG=OFF apple/build-mac.sh
+          ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" apple/.build/DMC-Native-Reader-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-macos-dev
+          path: apple/.build/*.zip
+          if-no-files-found: warn

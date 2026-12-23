@@ -161,7 +161,7 @@ extension ViewerModel {
         case CompanionID.settings, CompanionID.cameraSettings:
             settingsShown = true
         case CompanionID.gestures:
-            message = "Drag turns, two-finger drag or ⌥-drag pans, pinch zooms, rotate twists; F flies (WASD, arrows)."
+            message = "Drag turns, two-finger scroll or ⌥-drag pans, pinch or the wheel zooms, ⌃-scroll moves the camera, rotate twists; F flies (WASD, arrows)."
         default: run(action: row)
         }
     }

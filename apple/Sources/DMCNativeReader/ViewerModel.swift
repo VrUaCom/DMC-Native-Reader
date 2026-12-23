@@ -111,6 +111,7 @@ final class ViewerModel: ObservableObject {
             case .success(let (opened, data)):
                 self.stack.removeAll()
                 self.sourceFile = (name, data)
+                self.sourceOpenedAs = opened.openedAs
                 self.addedPacs.removeAll()
                 self.variantIndex = 0
                 self.variants = opened.openedAs == .assembledPac ? ReaderSession.variantNames(name) : []
@@ -201,7 +202,7 @@ final class ViewerModel: ObservableObject {
         motionRange = nil
         activeCard = nil
         motionCards = isPicture ? [] : next.motionCards(staged: stagedMotionNames)
-        let menu = next.companionRows()
+        let menu = next.companionRows(shellFacts())
         actions = menu.rows
         moreActions = menu.more
         effects = isPicture ? [] : next.effectRows()
@@ -244,6 +245,41 @@ final class ViewerModel: ObservableObject {
         camera.zoom = dmc_pinch_zoom(camera.zoom, factor)
     }
 
+    /// The view slides by dx, dy points (the core's limits).
+    func panView(dx: Float, dy: Float) {
+        guard session != nil, !isPicture, !dmc_camera_mode() else { return }
+        camera.pan(dx: dx, dy: dy, width: Int(viewSize.width), height: Int(viewSize.height))
+    }
+
+    /// The wheel or a two-finger scroll over the view: a trackpad slides it,
+    /// a wheel zooms, either with ⌃ moves the camera itself.
+    func scrolled(dx: Float, dy: Float, precise: Bool, control: Bool) {
+        guard session != nil, !isPicture else { return }
+        if control { moveCamera(steps: precise ? dy / 20 : dy) }
+        else if precise { panView(dx: dx, dy: dy) }
+        else { zoom(by: pow(1.1, max(-5, min(5, dy)))) }
+    }
+
+    /// Moves the camera itself towards its subject (steps > 0) or back,
+    /// slower the closer it is, as Android's hold-and-slide.
+    func moveCamera(steps: Float) {
+        guard let session, !isPicture, let limit = session.dollyLimit() else { return }
+        camera.dolly = min(limit, max(-2, camera.dolly + steps * 0.05 * max(0.12, 1 - camera.dolly)))
+    }
+
+    /// What this shell holds and shows, for the core's companion menu.
+    func shellFacts() -> dmc_shell_facts {
+        var facts = dmc_shell_facts()
+        facts.root_scene = stack.isEmpty
+        facts.assembled_pac_source = sourceFile != nil && sourceOpenedAs == .assembledPac
+        facts.stage_source = sourceFile != nil && sourceOpenedAs == .stage
+        facts.room_loaded = roomName != nil
+        facts.room_shown = roomShown
+        facts.recording = recording
+        facts.stage_sounds = true
+        return facts
+    }
+
     func resetCamera() {
         guard let session else { camera = ViewCamera(); return }
         if flying { toggleFly() }
@@ -256,6 +292,7 @@ final class ViewerModel: ObservableObject {
         // resetView): without this the next file was seen from there.
         dmc_camera_reset()
         var start = ViewCamera()
+        start.follow = camera.follow
         if let stage = session.stageStartView() {
             start.yaw = stage.yaw
             start.pitch = stage.pitch
@@ -328,7 +365,10 @@ final class ViewerModel: ObservableObject {
         let now = Date()
         let dt = Float(min(0.1, now.timeIntervalSince(lastTick)))
         lastTick = now
-        var frame = (motionFrame.isFinite ? motionFrame : 0) + dt * 60
+        // Settings → playback speed, as on Android; a cutscene keeps the
+        // game's, because its sound cannot be stretched.
+        let speed = settings.speed > 0 && session?.cutsceneAudioFormat() == nil ? settings.speed : 1
+        var frame = (motionFrame.isFinite ? motionFrame : 0) + dt * 60 * speed
         if range.end > 0, frame > range.end {
             let span = range.end - range.loopStart
             frame = span > 0 ? range.loopStart + (frame - range.end).truncatingRemainder(dividingBy: span) : range.end
@@ -403,6 +443,8 @@ final class ViewerModel: ObservableObject {
 
     /// The file opened from disk: the source for adding PACs or MOD parts.
     var sourceFile: (name: String, data: Data)?
+    /// What the core made of it: an assembled character, a stage, or the file itself.
+    var sourceOpenedAs = OpenedAs.plain
     /// PACs added to the opened character (weapons, motions), kept for re-assembly.
     var addedPacs: [(name: String, data: Data)] = []
     /// The opened file on disk (its folder holds the character's other PACs).
@@ -797,6 +839,7 @@ final class ViewerModel: ObservableObject {
             // The orbit turns about where the flight looked: the pan is spent.
             camera.panX = 0
             camera.panY = 0
+            camera.dolly = 0
             requestFrame()
             return
         }
@@ -840,7 +883,7 @@ final class ViewerModel: ObservableObject {
 
     func refreshAfterChange() {
         guard let session else { return }
-        let menu = session.companionRows()
+        let menu = session.companionRows(shellFacts())
         actions = menu.rows
         moreActions = menu.more
         effects = session.effectRows()
@@ -856,7 +899,7 @@ final class ViewerModel: ObservableObject {
         if outcome.opened != nil { handle(outcome); return }
         handle(outcome)
         // The session may have changed (a part attached, a texture re-encoded): refresh what depends on it.
-        let menu = session.companionRows()
+        let menu = session.companionRows(shellFacts())
         actions = menu.rows
         moreActions = menu.more
         motionCards = session.motionCards(staged: stagedMotionNames)
