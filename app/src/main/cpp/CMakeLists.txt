@@ -473,25 +473,66 @@ if(WIN32)
 
     dmc_native_reader_require_cpp23(dmc_native_reader_win PRIVATE)
 
-    # Headless CLI companion (master plan section 5.1.G): same core, console
-    # subsystem, no GUI/file-dialog dependencies.
+    if(MINGW)
+        # wWinMain: MinGW links the wide entry points with -municode.
+        target_compile_options(dmc_native_reader_win PRIVATE -municode)
+        target_link_options(dmc_native_reader_win PRIVATE -municode)
+    endif()
+endif()
+
+# The desktop shell over the C API: one shell (desktop/app*.cpp) with a thin
+# host per platform. A feature added to it reaches Linux and Windows at once.
+if(NOT ANDROID AND NOT APPLE)
+    add_library(dmc_native_reader_desktop_app STATIC
+        desktop/app.cpp
+        desktop/app_view.cpp
+    )
+    target_link_libraries(dmc_native_reader_desktop_app PUBLIC
+        dmc_reader_capi
+        DMCNativeReader::Core
+    )
+    dmc_native_reader_require_cpp23(dmc_native_reader_desktop_app PUBLIC)
+    find_package(Threads REQUIRED)
+    if(WIN32)
+        add_executable(dmc_native_reader_desktop WIN32 desktop/host_win32.cpp)
+        target_compile_definitions(dmc_native_reader_desktop PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+        target_link_libraries(dmc_native_reader_desktop PRIVATE
+            dmc_native_reader_desktop_app Threads::Threads
+            ole32 shell32 user32 gdi32 winmm uuid)
+        if(MINGW)
+            target_compile_options(dmc_native_reader_desktop PRIVATE -municode)
+            target_link_options(dmc_native_reader_desktop PRIVATE -municode)
+        endif()
+        dmc_native_reader_require_cpp23(dmc_native_reader_desktop PRIVATE)
+    else()
+        find_package(X11)
+        if(X11_FOUND)
+            add_executable(dmc_native_reader_linux desktop/host_x11.cpp)
+            target_link_libraries(dmc_native_reader_linux PRIVATE
+                dmc_native_reader_desktop_app Threads::Threads ${X11_LIBRARIES})
+            target_include_directories(dmc_native_reader_linux PRIVATE ${X11_INCLUDE_DIR})
+            dmc_native_reader_require_cpp23(dmc_native_reader_linux PRIVATE)
+        else()
+            message(STATUS "libX11 not found: the Linux desktop window is not built")
+        endif()
+    endif()
+endif()
+
+# Portable CLI companion for Linux, macOS, and Windows:
+# inspection topics, reports, workspace scan, PNG export, and benchmarking.
+if(NOT ANDROID)
     add_executable(dmc_native_reader_cli
-        win_cli.cpp
+        dmc_cli.cpp
     )
     target_link_libraries(dmc_native_reader_cli PRIVATE
+        dmc_reader_capi
         DMCNativeReader::Core
+        Threads::Threads
     )
     target_compile_definitions(dmc_native_reader_cli PRIVATE
         DMC_NATIVE_READER_BUILD_SHA="${DMC_NATIVE_READER_BUILD_SHA}"
     )
     dmc_native_reader_require_cpp23(dmc_native_reader_cli PRIVATE)
-    if(MINGW)
-        # wWinMain and wmain: MinGW links the wide entry points with -municode.
-        target_compile_options(dmc_native_reader_win PRIVATE -municode)
-        target_link_options(dmc_native_reader_win PRIVATE -municode)
-        target_compile_options(dmc_native_reader_cli PRIVATE -municode)
-        target_link_options(dmc_native_reader_cli PRIVATE -municode)
-    endif()
 endif()
 
 option(DMC_NATIVE_READER_BUILD_TESTS "Build portable native regressions" OFF)
@@ -541,6 +582,14 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
         target_compile_options(c_api_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME c_api COMMAND c_api_test)
+
+    # The desktop shell (Linux, Windows) driven without a window.
+    if(TARGET dmc_native_reader_desktop_app)
+        add_executable(desktop_shell_test ../../test/native/desktop_shell_test.cpp)
+        target_link_libraries(desktop_shell_test PRIVATE dmc_native_reader_desktop_app)
+        dmc_native_reader_require_cpp23(desktop_shell_test PRIVATE)
+        add_test(NAME desktop_shell COMMAND desktop_shell_test)
+    endif()
 
     # Decoded payloads for an engine (API v4): textures and effect banks from bytes.
     add_executable(c_api_payload_test ../../test/native/c_api_payload_test.c)

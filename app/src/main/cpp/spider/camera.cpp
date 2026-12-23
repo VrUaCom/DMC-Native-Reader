@@ -11,7 +11,11 @@
 #include <thread>
 #include <utility>
 
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include "dmcresource/camera_control.h"
 #include "dmcresource/frame_profile.h"
@@ -1169,7 +1173,11 @@ std::vector<std::uint8_t> ifd_bytes(std::vector<TiffEntry> entries, std::uint32_
 
 bool write_all(int fd, const std::uint8_t* data, std::size_t size) {
     while (size > 0U) {
+#if defined(_WIN32)
+        const auto n = ::_write(fd, data, static_cast<unsigned int>(std::min<std::size_t>(size, 1U << 30U)));
+#else
         const auto n = ::write(fd, data, size);
+#endif
         if (n <= 0) return false;
         data += n;
         size -= static_cast<std::size_t>(n);
