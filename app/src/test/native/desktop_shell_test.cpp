@@ -11,9 +11,9 @@
 #include <fstream>
 #include <iostream>
 
-#if defined(DMC_NATIVE_READER_GLES)
+#if defined(DMC_NATIVE_READER_GPU)
 #include "dmcresource/view_gpu.h"
-#include "gpu_gles.h"
+#include "gpu.h"
 #endif
 #include "../../main/cpp/desktop/app.h"
 #include "../../main/cpp/desktop/png_io.h"
@@ -450,9 +450,9 @@ void game_files(const fs::path& game, const fs::path& root) {
 }  // namespace
 
 int main(int argc, char** argv) {
-#if defined(DMC_NATIVE_READER_GLES)
+#if defined(DMC_NATIVE_READER_GPU)
     if (!dmc_desktop::install_gpu()) {
-        std::cout << "desktop shell: no OpenGL ES 3 here, skipped\n";
+        std::cout << "desktop shell: no graphics chip here, skipped\n";
         return 77;
     }
     const fs::path folder = "dmc_desktop_shell_gpu_test";
@@ -468,11 +468,11 @@ int main(int argc, char** argv) {
         fs::create_directories(root / "game");
         game_files(fs::path{argv[1]}, root / "game");
     }
-#if defined(DMC_NATIVE_READER_GLES)
+#if defined(DMC_NATIVE_READER_GPU)
     const auto stats = dmcresource::gpu_view_stats();
     std::cout << dmcresource::view_renderer_description() << ": " << stats.gpu_frames << " frames, " << stats.gpu_failures << " refused\n"
               << dmcresource::nr_shader_report() << '\n';
-    if (stats.gpu_frames == 0U || stats.gpu_failures != 0U) return 1;
+    if (stats.gpu_frames == 0U || stats.gpu_failures != 0U || dmcresource::gpu_shader_stats().failed != 0) return 1;
 #endif
     std::cout << "desktop shell: ok\n";
     return 0;

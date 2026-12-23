@@ -500,10 +500,19 @@ if(NOT ANDROID AND NOT APPLE)
     dmc_native_reader_require_cpp23(dmc_native_reader_desktop_app PUBLIC)
     find_package(Threads REQUIRED)
     if(WIN32)
+        # The graphics chip: Direct3D 11, loaded when the window starts.
+        add_library(dmc_native_reader_gpu STATIC desktop/gpu.cpp windows/d3d11_view_backend.cpp)
+        target_include_directories(dmc_native_reader_gpu PUBLIC desktop PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions(dmc_native_reader_gpu
+            PUBLIC DMC_NATIVE_READER_GPU=1
+            PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+        target_link_libraries(dmc_native_reader_gpu PUBLIC DMCNativeReader::Core)
+        dmc_native_reader_require_cpp23(dmc_native_reader_gpu PRIVATE)
+
         add_executable(dmc_native_reader_desktop WIN32 desktop/host_win32.cpp)
         target_compile_definitions(dmc_native_reader_desktop PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
         target_link_libraries(dmc_native_reader_desktop PRIVATE
-            dmc_native_reader_desktop_app Threads::Threads
+            dmc_native_reader_desktop_app dmc_native_reader_gpu Threads::Threads
             ole32 shell32 user32 gdi32 winmm uuid)
         if(MINGW)
             target_compile_options(dmc_native_reader_desktop PRIVATE -municode)
@@ -519,14 +528,14 @@ if(NOT ANDROID AND NOT APPLE)
         find_library(DMC_GLES_LIBRARY GLESv2)
         find_library(DMC_EGL_LIBRARY EGL)
         if(DMC_NATIVE_READER_GLES AND DMC_GLES_INCLUDE AND DMC_EGL_INCLUDE AND DMC_GLES_LIBRARY AND DMC_EGL_LIBRARY)
-            add_library(dmc_native_reader_gles STATIC desktop/gpu_gles.cpp android/gles_view_backend.cpp)
-            target_include_directories(dmc_native_reader_gles
+            add_library(dmc_native_reader_gpu STATIC desktop/gpu.cpp android/gles_view_backend.cpp)
+            target_include_directories(dmc_native_reader_gpu
                 PUBLIC desktop
                 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${DMC_GLES_INCLUDE} ${DMC_EGL_INCLUDE})
-            target_compile_definitions(dmc_native_reader_gles PUBLIC DMC_NATIVE_READER_GLES=1)
-            target_link_libraries(dmc_native_reader_gles PUBLIC DMCNativeReader::Core
+            target_compile_definitions(dmc_native_reader_gpu PUBLIC DMC_NATIVE_READER_GPU=1)
+            target_link_libraries(dmc_native_reader_gpu PUBLIC DMCNativeReader::Core
                 PRIVATE ${DMC_GLES_LIBRARY} ${DMC_EGL_LIBRARY})
-            dmc_native_reader_require_cpp23(dmc_native_reader_gles PRIVATE)
+            dmc_native_reader_require_cpp23(dmc_native_reader_gpu PRIVATE)
         else()
             message(STATUS "OpenGL ES 3 not used: the Linux window draws in software")
         endif()
@@ -537,8 +546,8 @@ if(NOT ANDROID AND NOT APPLE)
                 dmc_native_reader_desktop_app Threads::Threads ${X11_LIBRARIES})
             target_include_directories(dmc_native_reader_linux PRIVATE ${X11_INCLUDE_DIR})
             dmc_native_reader_require_cpp23(dmc_native_reader_linux PRIVATE)
-            if(TARGET dmc_native_reader_gles)
-                target_link_libraries(dmc_native_reader_linux PRIVATE dmc_native_reader_gles)
+            if(TARGET dmc_native_reader_gpu)
+                target_link_libraries(dmc_native_reader_linux PRIVATE dmc_native_reader_gpu)
             endif()
         else()
             message(STATUS "libX11 not found: the Linux desktop window is not built")
@@ -621,13 +630,29 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
         dmc_native_reader_require_cpp23(desktop_shell_test PRIVATE)
         add_test(NAME desktop_shell COMMAND desktop_shell_test)
         # The same run drawn by the graphics chip (an emulated one will do).
-        if(TARGET dmc_native_reader_gles)
+        if(TARGET dmc_native_reader_gpu)
             add_executable(desktop_shell_gpu_test ../../test/native/desktop_shell_test.cpp)
-            target_link_libraries(desktop_shell_gpu_test PRIVATE dmc_native_reader_desktop_app dmc_native_reader_gles)
+            target_link_libraries(desktop_shell_gpu_test PRIVATE dmc_native_reader_desktop_app dmc_native_reader_gpu)
             dmc_native_reader_require_cpp23(desktop_shell_gpu_test PRIVATE)
             add_test(NAME desktop_shell_gpu COMMAND desktop_shell_gpu_test)
-            set_tests_properties(desktop_shell_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "DMC_READER_GPU=1;EGL_PLATFORM=surfaceless")
+            add_executable(gpu_view_test ../../test/native/gpu_view_test.cpp)
+            target_link_libraries(gpu_view_test PRIVATE dmc_native_reader_gpu)
+            dmc_native_reader_require_cpp23(gpu_view_test PRIVATE)
+            add_test(NAME gpu_view COMMAND gpu_view_test)
+            set_tests_properties(desktop_shell_gpu gpu_view PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "DMC_READER_GPU=1;EGL_PLATFORM=surfaceless")
         endif()
+    endif()
+
+    # The same scene through Metal.
+    if(APPLE AND NOT IOS)
+        enable_language(OBJCXX)
+        add_executable(gpu_view_test ../../test/native/gpu_view_test.cpp apple/metal_view_backend.mm)
+        set_source_files_properties(apple/metal_view_backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-std=c++2b")
+        target_link_libraries(gpu_view_test PRIVATE DMCNativeReader::Core
+            "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        dmc_native_reader_require_cpp23(gpu_view_test PRIVATE)
+        add_test(NAME gpu_view COMMAND gpu_view_test)
+        set_tests_properties(gpu_view PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 
     # Decoded payloads for an engine (API v4): textures and effect banks from bytes.

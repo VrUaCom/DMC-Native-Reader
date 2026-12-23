@@ -26,6 +26,7 @@
 #include <thread>
 
 #include "app.h"
+#include "gpu.h"
 
 namespace dmc_desktop {
 namespace {
@@ -384,6 +385,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         dmc_desktop::Win32Host host;
         constexpr int width = 1280, height = 800;
         if (host.create(instance, show, width, height)) {
+            dmc_desktop::install_gpu();
             dmc_desktop::App app{host, width, height};
             host.attach(&app);
             int count = 0;
