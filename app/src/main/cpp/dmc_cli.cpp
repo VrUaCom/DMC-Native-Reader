@@ -13,6 +13,8 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <map>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -715,8 +717,89 @@ Survey SurveyFile(const dmcresource::spider::GameLibrary& library, const dmcreso
     return out;
 }
 
-// Every character, enemy, weapon, stage and cutscene of a game folder: opened,
-// drawn and each of its motions posed. The table holds names and counts only,
+// What a session shows by itself: "picture" (a texture, or the plate the core
+// draws of a file's data), "view" (a model or a scene), else "text" (its
+// description only).
+std::string_view Shows(dmc_session* session) {
+    constexpr int side = 96;
+    if (int width = 0, height = 0; dmc_image_preview_size(session, &width, &height) && width > 0 && height > 0) {
+        std::vector<std::uint8_t> picture(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
+        if (dmc_image_preview(session, picture.data(), picture.size())) return "picture";
+    }
+    dmc_view view{};
+    dmc_view_reset(&view);
+    view.motion_frame = std::numeric_limits<float>::quiet_NaN();
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side) * side * 4U);
+    if (dmc_render(session, side, side, &view, pixels.data(), pixels.size()) != 0)
+        for (std::size_t i = 4; i < pixels.size(); i += 4)
+            if (!std::equal(pixels.begin() + static_cast<std::ptrdiff_t>(i), pixels.begin() + static_cast<std::ptrdiff_t>(i + 4U), pixels.begin())) return "view";
+    return "text";
+}
+
+// Every look of an archive (dmc_variant_names) by itself: built, drawn, moved.
+void SurveyLooks(const dmcresource::spider::LibraryFile& file, std::ostream& out, std::size_t& total, std::size_t& good) {
+    dmc_strings* looks = dmc_variant_names(file.name.c_str());
+    const std::size_t count = looks != nullptr ? dmc_strings_count(looks) : 0U;
+    const auto bytes = count != 0U ? ReadFileBytes(fs::path(file.handle)) : std::vector<std::uint8_t>{};
+    dmc_session* source = count != 0U ? dmc_open_source(file.name.c_str(), bytes.data(), bytes.size()) : nullptr;
+    const char* name = file.name.c_str();
+    for (std::size_t i = 0; i < count; ++i) {
+        const dmc_session* sources[] = {source};
+        dmc_session* scene = source != nullptr ? dmc_assemble(sources, &name, 1U, i) : nullptr;
+        const bool drawn = scene != nullptr && Shows(scene) == "view";
+        std::size_t motions = 0;
+        if (dmc_motion_strip* strip = scene != nullptr ? dmc_motion_strip_build(scene, true, nullptr, 0U) : nullptr) {
+            for (std::size_t card = 0; card < dmc_motion_strip_count(strip); ++card)
+                motions += dmc_motion_strip_card(strip, card)->library_index >= 0 ? 1U : 0U;
+            dmc_motion_strip_free(strip);
+        }
+        out << file.name << '\t' << dmc_strings_at(looks, i) << '\t' << (scene != nullptr ? "yes" : "no") << '\t' << (drawn ? "yes" : "no")
+            << '\t' << motions << std::endl;
+        ++total;
+        good += drawn ? 1U : 0U;
+        dmc_close(scene);
+    }
+    dmc_close(source);
+    dmc_strings_free(looks);
+}
+
+// How the files of one kind are shown, however deep in archives they lie.
+struct KindShown final {
+    std::size_t view{}, picture{}, text{}, closed{};
+    std::string text_example;
+};
+using KindTable = std::map<std::string, KindShown>;
+
+void SurveyInside(const dmc_session* parent, const std::string& where, int depth, KindTable& kinds) {
+    for (std::size_t i = 0; i < dmc_child_count(parent); ++i) {
+        dmc_slot_meta meta{};
+        std::string family = dmc_child_meta(parent, i, &meta) && meta.family != nullptr ? meta.family : "";
+        dmc_string_free(meta.family);
+        if (meta.status == DMC_SLOT_EMPTY) continue;
+        if (family.empty()) {  // a bank lists its effects by letter and number ("G 13", "#2 \xC2\xB7 V 463")
+            static const std::regex record{"(#[0-9]+ \xC2\xB7 )?[A-Z] [0-9]+ .*"};
+            char* title = dmc_child_title(parent, i);
+            if (title != nullptr && std::regex_match(title, record)) family = "effect record";
+            dmc_string_free(title);
+        }
+        KindShown& kind = kinds[family.empty() ? "(unknown)" : family];
+        const std::string here = where + "#" + std::to_string(i);
+        dmc_session* child = dmc_open_child(parent, i);
+        const std::string_view shows = child != nullptr ? Shows(child) : "";
+        const bool archive = child != nullptr && dmc_child_count(child) != 0U;
+        if (child == nullptr) ++kind.closed;
+        else if (shows == "picture") ++kind.picture;
+        else if (shows == "view" || archive) ++kind.view;  // an archive shows its files
+        else ++kind.text;
+        if ((child == nullptr || shows == "text") && !archive && kind.text_example.empty()) kind.text_example = here;
+        if (archive && depth < 6) SurveyInside(child, here, depth + 1, kinds);
+        dmc_close(child);
+    }
+}
+
+// Every archive of a game folder: opened, drawn and each of its motions posed;
+// beside the table, <out>.looks.tsv (each look of an archive) and
+// <out>.kinds.tsv (each kind of file inside: in 3D, as a picture or only described). The table holds names and counts only,
 // nothing of the files, so tables of different platforms can be compared.
 int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
     using namespace dmcresource::spider;
@@ -733,8 +816,15 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
         std::cerr << "error: " << (out ? "no files in " + folder.string() : "could not write " + out_path.string()) << "\n";
         return 1;
     }
+    fs::path looks_path = out_path, kinds_path = out_path;
+    looks_path.replace_extension(".looks.tsv");
+    kinds_path.replace_extension(".kinds.tsv");
+    std::ofstream looks_out(looks_path, std::ios::binary), kinds_out(kinds_path, std::ios::binary);
+    looks_out << "file\tlook\tbuilt\tdrawn\tmotions\n";
+    KindTable kinds;
+    std::size_t looks = 0, looks_drawn = 0;
     out << "group\tfile\topened\tdrawn\tfiles\ttextures\tlooks\tmotions\tposed\thitboxes\teffects\tevents\tsounds\twith\tmissing\n";
-    for (int index = 0; index < static_cast<int>(LibraryGroup::other); ++index) {
+    for (int index = 0; index < static_cast<int>(LibraryGroup::count); ++index) {
         const auto group = static_cast<LibraryGroup>(index);
         std::size_t total = 0, opened = 0, drawn = 0, motions = 0, posed = 0;
         for (const LibraryFile* file : library.group(group)) {
@@ -744,6 +834,12 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
                 << line.files << '\t' << line.textures << '\t' << line.looks << '\t' << line.motions << '\t' << line.posed << '\t'
                 << line.attacks << '\t' << line.effects << '\t' << line.events << '\t' << line.sounds << '\t' << line.with << '\t'
                 << line.missing << std::endl;
+            SurveyLooks(*file, looks_out, looks, looks_drawn);
+            const auto bytes = ReadFileBytes(fs::path(file->handle));
+            if (dmc_session* source = dmc_open_source(file->name.c_str(), bytes.data(), bytes.size())) {
+                SurveyInside(source, file->name, 0, kinds);
+                dmc_close(source);
+            }
             ++total;
             opened += line.opened != "rejected" ? 1U : 0U;
             drawn += line.drawn ? 1U : 0U;
@@ -752,6 +848,12 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
         }
         std::cout << library_group_title(group) << ": " << total << " files, " << opened << " opened, " << drawn << " drawn, "
                   << posed << " of " << motions << " motions posed\n";
+    }
+    std::cout << "Looks: " << looks << ", " << looks_drawn << " drawn\n";
+    kinds_out << "kind\tview\tpicture\ttext only\tnot opened\tan example shown as text\n";
+    for (const auto& [name, kind] : kinds) {
+        kinds_out << name << '\t' << kind.view << '\t' << kind.picture << '\t' << kind.text << '\t' << kind.closed << '\t' << kind.text_example << '\n';
+        std::cout << "  " << name << ": " << kind.view << " in 3D or as an archive, " << kind.picture << " as a picture, " << kind.text << " as text, " << kind.closed << " not opened\n";
     }
     return 0;
 }
