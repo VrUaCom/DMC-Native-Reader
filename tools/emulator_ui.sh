@@ -73,6 +73,11 @@ tap "Wireframe"; look wireframe; has "Wireframe"
 tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
 $ADB shell input keyevent BACK
 
+sleep 2; look before-camera
+tap "Camera mode"; look camera
+has "Take a picture"; has "Record a video"; has "Camera settings"; has "Lock the focus"; has "Level the camera"; has "Back to the scene"
+tap "Lock the focus"; tap "Level the camera"; look camera-level; has "Take a picture"
+
 if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
 echo "== result: $failures failure(s)"
 [ "$failures" -eq 0 ]

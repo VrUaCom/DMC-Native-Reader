@@ -255,6 +255,29 @@ void made_files(const fs::path& root) {
         const auto raw = slurp(host.saved);
         assert(raw.size() > 1000 && (std::memcmp(raw.data(), "II*\0", 4) == 0 || std::memcmp(raw.data(), "MM\0*", 4) == 0));
 
+        // The photo camera from its buttons alone.
+        app.key_down(kKeyEscape, false);
+        app.key_down(kKeyEscape, false);
+        app.tick(0.016F);
+        const auto tool = [&](std::string_view name) {
+            app.tick(0.016F);
+            for (const auto& [label, rect] : app.tool_buttons())
+                if (label == name) {
+                    app.mouse_down(MouseButton::Left, rect.x + 3, rect.y + 3, false, false);
+                    app.mouse_up(MouseButton::Left, rect.x + 3, rect.y + 3);
+                    return true;
+                }
+            return false;
+        };
+        assert(!tool("Picture") && tool("Photo") && dmc_camera_mode());
+        for (const char* button : {"Near", "Far", "AF lock", "Level"}) assert(tool(button) && !app.message().empty());
+        assert(tool("Setup") && app.panel_title() == "Photo camera" && tool("Setup") && app.panel_title().empty());
+        host.saved.clear();
+        assert(tool("Picture") && host.saved.extension() == ".png" && fs::file_size(host.saved) > 0U);
+        assert(tool("RAW") && host.saved.extension() == ".dng" && fs::file_size(host.saved) > 1000U);
+        assert(tool("Video") && host.saved.extension() == ".y4m" && tool("Stop") && !tool("Stop"));
+        assert(tool("Exit") && !dmc_camera_mode() && !tool("Picture"));
+
         // Without dialogs the shell lists the folder itself.
         host.dialogs = false;
         app.key_down('o', false);

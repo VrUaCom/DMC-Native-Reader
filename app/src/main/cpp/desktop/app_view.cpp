@@ -344,6 +344,8 @@ void App::build_tools() {
     facts.sound_playing = sound_on();
     facts.flying = flying_;
     facts.info_shown = !panels_.empty() && panels_.front().title == "Info";
+    facts.camera_tools = true;
+    facts.recording = recording_;
     facts.hitboxes = hitbox_view();
     int x = tools_rect_.x + 8, y = tools_rect_.y + 6;
     for (const std::string& line : take_strings(dmc_tool_bar(session_.get(), &facts))) {
@@ -383,6 +385,15 @@ void App::run_tool(int id) {
         case DMC_TOOL_UV_MAPS: return open_uv_maps();
         case DMC_TOOL_GAME_CAMERA: return run_companion(kGameCamera);
         case DMC_TOOL_INFO: return toggle_panel("Info", [this] { return info_rows(); });
+        case DMC_TOOL_CAMERA_MODE: toggle_viewfinder(); break;
+        case DMC_TOOL_PICTURE: return save_picture(true);
+        case DMC_TOOL_RAW_PICTURE: return save_raw();
+        case DMC_TOOL_VIDEO: return toggle_recording();
+        case DMC_TOOL_FOCUS_NEAR: say(take(dmc_camera_focus_ring(-1.0F))); break;
+        case DMC_TOOL_FOCUS_FAR: say(take(dmc_camera_focus_ring(1.0F))); break;
+        case DMC_TOOL_FOCUS_LOCK: say(take(dmc_camera_focus_lock())); break;
+        case DMC_TOOL_LEVEL: dmc_camera_level(); say("Level"); break;
+        case DMC_TOOL_CAMERA_SETTINGS: return toggle_panel("Photo camera", [this] { return camera_setting_rows(); });
         default: break;
     }
     frame_dirty_ = dirty_ = true;

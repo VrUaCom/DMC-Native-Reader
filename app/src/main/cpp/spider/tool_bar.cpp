@@ -4,6 +4,7 @@
 
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/spider/black_widow.h"
+#include "dmcresource/spider/camera.h"
 
 namespace dmcresource::spider {
 namespace {
@@ -28,6 +29,23 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
     const auto has = [state](Flag flag) { return widow::has_state(state, flag); };
     const bool view = !facts.uv_view;
 
+    const bool photo = facts.camera_tools && view && has(Flag::CanRender) && !has(Flag::CanExportPng);
+    if (photo && camera::finder_on()) {
+        // The viewfinder is up: the camera's own buttons, as on the phone.
+        add(Tool::camera_mode, "\xE2\x86\xA9", "Exit", "Back to the scene", "", true);
+        add(Tool::picture, "\xF0\x9F\x93\xB7", "Picture", "Take a picture");
+        add(Tool::raw_picture, "RAW", "RAW", "Take a RAW picture (DNG)");
+        add(Tool::video, facts.recording ? "\xE2\x96\xA0" : "\xF0\x9F\x8E\xA5", facts.recording ? "Stop" : "Video",
+            facts.recording ? "Stop recording" : "Record a video", "", facts.recording);
+        add(Tool::focus_near, "\xE2\x88\x92", "Near", "Focus ring: nearer");
+        add(Tool::focus_far, "+", "Far", "Focus ring: farther");
+        add(Tool::focus_lock, "AF", "AF lock", "Lock the focus where it is, or let it go");
+        add(Tool::level, "\xE2\x8A\x96", "Level", "Level the camera");
+        add(Tool::camera_settings, "\xF0\x9F\x8E\x9B", "Setup", "Camera settings");
+        add(Tool::reset, "\xF0\x9F\x94\x84", "Reset", "Reset the view");
+        if (has(Flag::CanFly)) add(Tool::fly, "\xE2\x9C\x88", "Fly", "Fly: the camera moves through the scene", "", facts.flying);
+        return bar;
+    }
     if (has(Flag::CanExportPng)) {
         const bool many = session_child_count(session) > 0U;
         add(Tool::export_png, "\xE2\x86\x93", "PNG", many ? "Export all images as PNG" : "Export the image as PNG");
@@ -57,6 +75,7 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::uv_maps, "UV", "UV", "UV maps, one per texture", has(Flag::CanInspectUv) ? "UV" : "", facts.uv_view);
     if (has(Flag::CanGameCamera)) add(Tool::game_camera, "\xF0\x9F\x8E\xA5", "Camera", "Game camera: the next spawn point");
     if (has(Flag::CanInspect)) add(Tool::info, "\xE2\x84\xB9", "Info", "Resource information", "", facts.info_shown);
+    if (photo) add(Tool::camera_mode, "\xF0\x9F\x93\xB7", "Photo", "Photo camera: viewfinder, focus, pictures and video");
     return bar;
 }
 

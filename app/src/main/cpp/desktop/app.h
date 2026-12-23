@@ -111,6 +111,11 @@ public:
     [[nodiscard]] std::string panel_title() const { return panels_.empty() ? std::string{} : panels_.back().title; }
     [[nodiscard]] const Canvas& canvas() const noexcept { return canvas_; }
     bool press(std::string_view toolbar_label);
+    [[nodiscard]] std::vector<std::pair<std::string, Rect>> tool_buttons() const {
+        std::vector<std::pair<std::string, Rect>> out;
+        for (const ToolButton& tool : tools_) out.emplace_back(tool.button.label, tool.button.rect);
+        return out;
+    }
     bool choose(std::string_view row_label);
     [[nodiscard]] const dmc_view& view() const noexcept { return view_; }
     [[nodiscard]] bool playing() const noexcept { return playing_; }
