@@ -458,14 +458,31 @@ extension ReaderSession {
     func collisionReport(attack: Bool) -> CollisionReport? {
         guard let report = dmc_collision_report(handle, attack) else { return nil }
         defer { dmc_report_free(report) }
-        let groups = (0..<dmc_report_group_count(report)).compactMap { index -> CollisionReport.Group? in
+        var groups = (0..<dmc_report_group_count(report)).compactMap { index -> CollisionReport.Group? in
             guard let g = dmc_report_group_at(report, index)?.pointee else { return nil }
             return CollisionReport.Group(id: index, rgb: g.rgb, heading: g.heading.map { String(cString: $0) } ?? "",
                                          lines: g.lines.map { String(cString: $0) } ?? "")
         }
+        if !attack {
+            for kind in collisionKinds() {
+                groups.append(CollisionReport.Group(
+                    id: groups.count, rgb: Int64(kind.rgb),
+                    heading: String(format: "Kind 0x%08X: ", kind.flags) + "\(kind.count) records",
+                    lines: "floor \(kind.floors) / wall \(kind.walls) / ceiling \(kind.ceilings)"))
+            }
+        }
         return CollisionReport(title: dmc_report_title(report).map { String(cString: $0) } ?? "",
                                summary: dmc_report_summary(report).map { String(cString: $0) } ?? "",
                                groups: groups)
+    }
+
+    /// The kinds of HITS record shown now, each in the colour it is drawn with.
+    private func collisionKinds() -> [dmc_collision_kind] {
+        let count = dmc_collision_kinds(handle, nil, 0)
+        guard count > 0 else { return [] }
+        var kinds = [dmc_collision_kind](repeating: dmc_collision_kind(), count: count)
+        let written = kinds.withUnsafeMutableBufferPointer { dmc_collision_kinds(handle, $0.baseAddress, count) }
+        return Array(kinds.prefix(min(written, count)))
     }
 
     /// The file's sounds; `message` is the core's line when there are none.
