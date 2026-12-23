@@ -20,6 +20,7 @@
 
 #include "../capi/include/dmc_reader.h"
 #include "canvas.h"
+#include "dmcresource/spider/camera_files.h"
 #include "host.h"
 
 namespace dmc_desktop {
@@ -211,8 +212,13 @@ private:
     void leave_fly();
     void set_camera_option(std::size_t index, int option);
     void toggle_viewfinder();
-    void save_picture(bool photo);
-    void save_raw();
+    void save_picture();
+    void take_photo(bool raw);
+    void shoot();
+    bool save_raw(const fs::path& path, const fs::path& developed);
+    void save_text(const std::string& title, const std::string& text);
+    void reset_saved();
+    void load_camera_choices();
     void toggle_recording();
     void record_frame();
     void show_card(int marker);
@@ -274,6 +280,7 @@ private:
     std::vector<Button> toolbar_;
     Rect view_rect_{}, panel_rect_{}, files_rect_{}, strip_rect_{}, tools_rect_{};
     std::vector<ToolButton> tools_;
+    int tool_rows_{1}, tool_rows_laid_{1};
     std::shared_ptr<std::atomic<bool>> sound_;  // true while a sound of a file plays
     bool sound_drawn_{};
     std::optional<bool> shadows_;  // this file's own choice over Settings
@@ -332,7 +339,10 @@ private:
     std::set<int> held_;
     std::vector<int> camera_choices_;
     bool recording_{};
-    std::unique_ptr<std::ofstream> video_;
+    std::unique_ptr<dmcresource::spider::JpegFilm> video_;
+    // A picture under way: the self-timer, then the shots of a burst.
+    struct Photo { fs::path path; int format{}, quality{}, shots{1}, taken{}; float wait{}; };
+    std::optional<Photo> photo_;
     int video_width_{}, video_height_{}, video_fps_{60}, video_frames_{}, video_limit_{};
 
     struct Drag {

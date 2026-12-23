@@ -2,6 +2,7 @@
 // room 1-5). What each keeps, what is loaded with a room and what stays or
 // goes with it is the core's (dmc_base_rooms_*, spider/base_rooms.h); the
 // shell reads the files it is asked for and stores one text.
+import AppKit
 import CDMCReader
 import Foundation
 
@@ -31,6 +32,20 @@ final class BaseRooms {
 }
 
 extension ViewerModel {
+    /// Everything the app keeps (settings, base rooms, the game folder), as on
+    /// the first run; it closes, and the user's files stay as they are.
+    func resetSavedData() {
+        let ask = NSAlert()
+        ask.messageText = "Reset saved data?"
+        ask.informativeText = "Base rooms 1-5, every setting and the game folder go back to a first run. The app closes; your game files are not touched."
+        ask.addButton(withTitle: "Reset")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn, let name = Bundle.main.bundleIdentifier else { return }
+        UserDefaults.standard.removePersistentDomain(forName: name)
+        UserDefaults.standard.synchronize()
+        NSApp.terminate(nil)
+    }
+
     static let roomPresetCount = Int(DMC_BASE_ROOMS)
 
     /// The base room in use, 1-5.

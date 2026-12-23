@@ -37,6 +37,11 @@ enum class Tool : int {
     focus_lock = 22,
     level = 23,
     camera_settings = 24,
+    bounds = 25,
+    normals = 26,
+    tilt_left = 27,       // tilt_camera(-1)
+    tilt_right = 28,      // tilt_camera(+1)
+    polarizer = 29,       // turn_filter
 };
 
 // What only the shell knows: what its view shows now.
@@ -45,6 +50,8 @@ struct ToolFacts final {
     bool wireframe{};
     bool bones{};
     bool shadows{};
+    bool bounds{};
+    bool normals{};
     bool stage_collision{};
     bool sound_playing{};
     bool flying{};
@@ -81,6 +88,10 @@ struct HitboxStep final {
 
 // Hidden, every attack, each attack in turn, hidden. Selects it in the session.
 [[nodiscard]] HitboxStep next_hitboxes(Session* session, int view);
+// The camera tools' steps, with the line to show: a degree of roll (`way` -1
+// or 1) and an eighth of a turn of the polarizer's ring.
+[[nodiscard]] std::string tilt_camera(int way);
+[[nodiscard]] std::string turn_filter();
 [[nodiscard]] HitboxStep toggle_body_collision(Session* session, int view);
 
 }  // namespace dmcresource::spider

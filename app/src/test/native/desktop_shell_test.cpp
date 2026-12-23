@@ -236,20 +236,20 @@ void made_files(const fs::path& root) {
 
         // The picture goes where the dialog said, and is a PNG the core reads back.
         app.press("Camera");
-        assert(app.choose("Take a picture (PNG)..."));
+        assert(app.choose("Take a picture..."));
         const auto png_bytes = slurp(host.saved);
         int width = 0, height = 0;
         std::vector<std::uint8_t> rgba;
         assert(png::DecodePngToRgba(reinterpret_cast<const std::uint8_t*>(png_bytes.data()), png_bytes.size(), width, height, rgba) && width > 0);
         // Video: header, whole frames.
-        assert(app.choose("Record a video (Y4M)..."));
+        assert(app.choose("Record a video (AVI)..."));
         for (int i = 0; i < 3; ++i) app.tick(0.016F);
         assert(app.choose("Stop recording"));
         const auto film = slurp(host.saved);
-        int w = 0, h = 0;
-        assert(std::sscanf(film.data(), "YUV4MPEG2 W%d H%d", &w, &h) == 2);
-        const auto start = static_cast<std::size_t>(std::find(film.begin(), film.end(), '\n') - film.begin()) + 1U;
-        assert(film.size() == start + 3U * (6U + static_cast<std::size_t>(w * h * 3 / 2)));
+        std::uint32_t riff = 0, count = 0;
+        std::memcpy(&riff, film.data() + 4, 4);
+        std::memcpy(&count, film.data() + 48, 4);
+        assert(std::memcmp(film.data(), "RIFF", 4) == 0 && riff + 8U == film.size() && count == 3U);
         // RAW.
         assert(app.choose("Take a RAW picture (DNG)..."));
         const auto raw = slurp(host.saved);
@@ -275,8 +275,33 @@ void made_files(const fs::path& root) {
         host.saved.clear();
         assert(tool("Picture") && host.saved.extension() == ".png" && fs::file_size(host.saved) > 0U);
         assert(tool("RAW") && host.saved.extension() == ".dng" && fs::file_size(host.saved) > 1000U);
-        assert(tool("Video") && host.saved.extension() == ".y4m" && tool("Stop") && !tool("Stop"));
+        assert(tool("Video") && host.saved.extension() == ".avi" && tool("Stop") && !tool("Stop"));
+        for (const char* button : {"Tilt -", "Tilt +"}) assert(tool(button) && app.message().starts_with("Roll"));
+        // The settings count: a JPEG, in a burst of three, after two seconds.
+        const auto set = [&](const char* setting, const char* option) {
+            assert(tool("Setup") && app.choose(setting) && app.choose(option));
+            app.key_down(kKeyEscape, false);
+            app.key_down(kKeyEscape, false);
+        };
+        set("File", "JPEG");
+        set("Shots per press", "3");
+        set("Self-timer", "2 s");
+        assert(tool("Picture") && host.saved.extension() == ".jpg" && !fs::exists(host.saved));
+        for (int i = 0; i < 19; ++i) app.tick(0.1F);
+        assert(!fs::exists(host.saved));
+        for (int i = 0; i < 12; ++i) app.tick(0.1F);
+        const auto jpeg = slurp(host.saved);
+        assert(jpeg.size() > 100U && static_cast<unsigned char>(jpeg[0]) == 0xFFU && static_cast<unsigned char>(jpeg[1]) == 0xD8U);
+        for (const char* shot : {"-2", "-3"}) assert(fs::exists(host.saved.parent_path() / from_utf8(utf8(host.saved.stem()) + shot + ".jpg")));
+        assert(!fs::exists(host.saved.parent_path() / from_utf8(utf8(host.saved.stem()) + "-4.jpg")));
+        set("File", "PNG");
+        set("Shots per press", "1");
+        set("Self-timer", "Off");
         assert(tool("Exit") && !dmc_camera_mode() && !tool("Picture"));
+
+        // Bounds and normals change the picture; Info goes to a text file.
+        for (const char* button : {"Bounds", "Normals"}) assert(tool(button) && app.message().ends_with("shown") && tool(button) && app.message().ends_with("hidden"));
+        assert(tool("Info") && app.choose("Save as text...") && host.saved.extension() == ".txt" && fs::file_size(host.saved) > 20U && tool("Info"));
 
         // Without dialogs the shell lists the folder itself.
         host.dialogs = false;
@@ -299,6 +324,7 @@ void made_files(const fs::path& root) {
             app.resized(x, y);
             app.press("Info");
             app.tick(0.016F);
+            if (x >= 640) for (const auto& [label, rect] : app.tool_buttons()) assert(rect.x >= 0 && rect.x + rect.w <= x && rect.y + rect.h <= y);
         }
         app.key_down('q', true);
         assert(host.quitted);
@@ -319,6 +345,10 @@ void made_files(const fs::path& root) {
         assert(app.message().find("description") != std::string::npos);
         app.open(root / "outer.pac");
         assert(app.message().find("description") == std::string::npos);
+        app.press("Settings");
+        assert(app.choose("Reset saved data...") && app.choose("Reset"));
+        app.press("Settings");
+        assert(detail(app, first) != last);
     }
     assert(slurp(file).size() == mod.size() && std::memcmp(slurp(file).data(), mod.data(), mod.size()) == 0);
 }

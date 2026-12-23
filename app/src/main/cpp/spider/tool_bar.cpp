@@ -1,6 +1,8 @@
 #include "dmcresource/spider/tool_bar.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <numbers>
 
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/spider/black_widow.h"
@@ -40,7 +42,10 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::focus_near, "\xE2\x88\x92", "Near", "Focus ring: nearer");
         add(Tool::focus_far, "+", "Far", "Focus ring: farther");
         add(Tool::focus_lock, "AF", "AF lock", "Lock the focus where it is, or let it go");
+        add(Tool::tilt_left, "\xE2\x86\xBA", "Tilt -", "Tilt the camera a degree to the left");
+        add(Tool::tilt_right, "\xE2\x86\xBB", "Tilt +", "Tilt the camera a degree to the right");
         add(Tool::level, "\xE2\x8A\x96", "Level", "Level the camera");
+        if (camera::polarizer_turnable()) add(Tool::polarizer, "CPL", "CPL", "Turn the polarizer's ring");
         add(Tool::camera_settings, "\xF0\x9F\x8E\x9B", "Setup", "Camera settings");
         add(Tool::reset, "\xF0\x9F\x94\x84", "Reset", "Reset the view");
         if (has(Flag::CanFly)) add(Tool::fly, "\xE2\x9C\x88", "Fly", "Fly: the camera moves through the scene", "", facts.flying);
@@ -56,6 +61,10 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::wireframe, "W", "Wire", "Wireframe", has(Flag::CanInspectMeshes) ? "Meshes" : "", facts.wireframe);
     if ((view && has(Flag::CanShowHierarchy)) || has(Flag::CanInspectHierarchy))
         add(Tool::bones, "\xF0\x9F\xA6\xB4", "Bones", "Bones / hierarchy", has(Flag::CanInspectHierarchy) ? "Hierarchy" : "", facts.bones);
+    if (view && has(Flag::CanWireframe)) {
+        add(Tool::bounds, "\xE2\x96\xAD", "Bounds", "The model's bounds", "", facts.bounds);
+        add(Tool::normals, "\xE2\x86\x97", "Normals", "The surfaces' normals", "", facts.normals);
+    }
     if (view && has(Flag::CanShowShadows)) add(Tool::shadows, "\xE2\x97\x90", "Shadow", "Shadows (SHW)", "", facts.shadows);
     if (view && has(Flag::CanShowHitboxes)) {
         add(Tool::hitboxes, "\xE2\x97\x8E", "Hits", "Attack collision: every attack, each in turn, off", "Collision report",
@@ -92,6 +101,20 @@ HitboxStep next_hitboxes(Session* session, int view) {
     if (!collision::select_collision_roles(session, kHit) || !collision::select_collision_attack(session, next))
         return {HitboxView::hidden, "This file has no attack collision"};
     return {next, "Hitboxes: " + collision::describe_collision_selection(*session)};
+}
+
+std::string tilt_camera(int way) {
+    char text[32];
+    const float roll = camera::turn_roll(static_cast<float>(way < 0 ? -1 : 1) * std::numbers::pi_v<float> / 180.0F);
+    std::snprintf(text, sizeof text, "Roll %+.0f\xC2\xB0", static_cast<double>(roll) * 180.0 / std::numbers::pi);
+    return text;
+}
+
+std::string turn_filter() {
+    char text[32];
+    const float angle = camera::turn_polarizer(std::numbers::pi_v<float> / 8.0F);
+    std::snprintf(text, sizeof text, "Polarizer %.0f\xC2\xB0", static_cast<double>(angle) * 180.0 / std::numbers::pi);
+    return text;
 }
 
 HitboxStep toggle_body_collision(Session* session, int view) {

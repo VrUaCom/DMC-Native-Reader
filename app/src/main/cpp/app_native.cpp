@@ -1757,19 +1757,30 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_clearCommonEffects(JNIEnv*, jclass
 // The bar of view tools (spider/tool_bar.h): six strings a button.
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_toolBar(
-        JNIEnv* env, jclass, jlong handle, jboolean uv_view, jboolean wireframe, jboolean bones, jboolean shadows,
+        JNIEnv* env, jclass, jlong handle, jboolean uv_view, jboolean wireframe, jboolean bones, jboolean shadows, jboolean bounds, jboolean normals,
         jboolean stage_collision, jboolean sound_playing, jboolean flying, jint hitboxes) {
     const SessionLock jni_lock{session_mutex()};
     try {
         std::vector<std::string> out;
         for (const auto& b : dmcresource::spider::tool_bar(
                  from_handle(handle), {.uv_view = uv_view == JNI_TRUE, .wireframe = wireframe == JNI_TRUE, .bones = bones == JNI_TRUE,
-                                       .shadows = shadows == JNI_TRUE, .stage_collision = stage_collision == JNI_TRUE,
+                                       .shadows = shadows == JNI_TRUE, .bounds = bounds == JNI_TRUE, .normals = normals == JNI_TRUE,
+                                       .stage_collision = stage_collision == JNI_TRUE,
                                        .sound_playing = sound_playing == JNI_TRUE, .flying = flying == JNI_TRUE,
                                        .info_shown = false, .hitboxes = hitboxes}))
             out.insert(out.end(), {std::to_string(static_cast<int>(b.id)), b.glyph, b.name, b.help, b.detail, b.on ? "1" : "0"});
         return utf_array(env, out);
     } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_tiltCamera(JNIEnv* env, jclass, jint way) {
+    try { return utf(env, dmcresource::spider::tilt_camera(way)); } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_turnFilter(JNIEnv* env, jclass) {
+    try { return utf(env, dmcresource::spider::turn_filter()); } catch (...) { return nullptr; }
 }
 
 // {the view after the step, the message}.

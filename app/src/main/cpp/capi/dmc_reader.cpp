@@ -350,13 +350,17 @@ const bool kMetalInstalled = (dmc_install_metal_view_backend(), true);
 }  // namespace
 #endif
 
+char* dmc_tilt_camera(int way) { try { return copy_string(dmcresource::spider::tilt_camera(way)); } catch (...) { return nullptr; } }
+char* dmc_turn_filter(void) { try { return copy_string(dmcresource::spider::turn_filter()); } catch (...) { return nullptr; } }
+
 dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* facts) {
     try {
         const std::lock_guard lock{api_mutex()};
         const dmc_tool_facts f = facts != nullptr ? *facts : dmc_tool_facts{};
         auto out = std::make_unique<dmc_strings>();
         for (const auto& b : dmcresource::spider::tool_bar(core(session), {.uv_view = f.uv_view, .wireframe = f.wireframe, .bones = f.bones,
-                                                                           .shadows = f.shadows, .stage_collision = f.stage_collision,
+                                                                           .shadows = f.shadows, .bounds = f.bounds, .normals = f.normals,
+                                                                           .stage_collision = f.stage_collision,
                                                                            .sound_playing = f.sound_playing, .flying = f.flying,
                                                                            .info_shown = f.info_shown, .camera_tools = f.camera_tools,
                                                                            .recording = f.recording, .hitboxes = f.hitboxes}))

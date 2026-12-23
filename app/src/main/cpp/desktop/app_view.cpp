@@ -175,65 +175,119 @@ void App::toggle_viewfinder() {
     say(dmc_camera_mode() ? "Viewfinder on: click to focus, K locks the focus, P takes the picture." : "Viewfinder off");
 }
 
-void App::save_picture(bool photo) {
+namespace {
+// dmc_camera_plan.format of a picture.
+constexpr int kPhotoJpeg = 1, kPhotoWebp = 2, kPhotoRaw = 3, kPhotoRawJpeg = 4;
+
+bool save_jpeg(const fs::path& path, const RgbaPicture& image, int quality) {
+    const auto bytes = dmcresource::spider::encode_jpeg(image.rgba, image.width, image.height, quality);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return !bytes.empty() && out.flush().good();
+}
+}  // namespace
+
+void App::save_picture() {
     if (!session_) return;
     std::shared_ptr<RgbaPicture> image;
-    if (photo && !picture_) {
-        int width = 0, height = 0;
-        frame_size(&width, &height);
-        const dmc_view view = frame_view();
-        image = take_image(dmc_render_capture(session_.get(), false, width, height, &view, 60.0F));
-    } else {
-        image = take_image(dmc_render_export(session_.get()));
-        if (!image && picture_) image = std::make_shared<RgbaPicture>(*picture_);
-        if (!image && !frame_.rgba.empty()) image = std::make_shared<RgbaPicture>(frame_);
-    }
+    image = take_image(dmc_render_export(session_.get()));
+    if (!image && picture_) image = std::make_shared<RgbaPicture>(*picture_);
+    if (!image && !frame_.rgba.empty()) image = std::make_shared<RgbaPicture>(frame_);
     if (!image) return say("There is no picture of this view to save.");
-    choose_save(file_safe(title_) + (photo ? " photo " : " ") + stamp() + ".png", [this, image](const fs::path& path) {
+    choose_save(file_safe(title_) + " " + stamp() + ".png", [this, image](const fs::path& path) {
         say(png::SaveRgbaToPng(path, image->width, image->height, image->rgba.data())
                 ? "Saved " + utf8(path) + " (" + std::to_string(image->width) + " x " + std::to_string(image->height) + ")."
                 : "Could not write " + utf8(path) + ".");
     });
 }
 
-void App::save_raw() {
+// The photo camera's picture as its settings say: PNG, JPEG, RAW or both,
+// after the self-timer, one or a burst. `raw`: a RAW whatever the format is.
+void App::take_photo(bool raw) {
     if (!session_ || picture_) return;
-    choose_save(file_safe(title_) + " " + stamp() + ".dng", [this](const fs::path& path) {
-        if (!session_) return;
-#if defined(_WIN32)
-        const int fd = _wopen(path.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-#endif
-        if (fd < 0) return say("Could not write " + utf8(path) + ".");
-        int width = 0, height = 0;
-        frame_size(&width, &height);
-        const dmc_view view = frame_view();
-        const bool ok = dmc_capture_dng(session_.get(), width, height, &view, 60.0F, fd, nullptr);
-#if defined(_WIN32)
-        _close(fd);
-#else
-        ::close(fd);
-#endif
-        std::error_code error;
-        if (!ok) fs::remove(path, error);
-        say(ok ? "Saved " + utf8(path) + "." : "The camera took no RAW picture of this view.");
+    int width = 0, height = 0;
+    frame_size(&width, &height);
+    const dmc_camera_plan plan = dmc_camera_plan_of(false, width, height);
+    Photo photo;
+    photo.format = raw ? kPhotoRaw : plan.format;
+    photo.quality = plan.quality;
+    photo.shots = std::max(1, plan.burst);
+    photo.wait = static_cast<float>(std::max(0, plan.timer_seconds));
+    const char* end = photo.format >= kPhotoRaw ? ".dng" : photo.format == kPhotoJpeg ? ".jpg" : ".png";
+    choose_save(file_safe(title_) + " photo " + stamp() + end, [this, photo](const fs::path& path) {
+        photo_ = photo;
+        photo_->path = path;
+        if (photo_->wait <= 0.0F) shoot();
     });
 }
 
-// Video goes to a YUV4MPEG2 file (.y4m): uncompressed, no codec needed, read
-// by mpv, VLC and ffmpeg. Each drawn frame is one video frame, so a slow
-// computer records slowly but the film plays at its right speed.
+void App::shoot() {
+    if (!photo_) return;
+    if (!session_ || picture_) return photo_.reset();
+    Photo& photo = *photo_;
+    fs::path path = photo.path;
+    if (++photo.taken > 1) path.replace_filename(from_utf8(utf8(path.stem()) + "-" + std::to_string(photo.taken) + utf8(path.extension())));
+    std::string line;
+    if (photo.format >= kPhotoRaw) {
+        fs::path developed;
+        if (photo.format == kPhotoRawJpeg) (developed = path).replace_extension(".jpg");
+        line = save_raw(path, developed) ? "Saved " + utf8(path) + (developed.empty() ? "." : " and its JPEG.") : "The camera took no RAW picture of this view.";
+    } else {
+        int width = 0, height = 0;
+        frame_size(&width, &height);
+        const dmc_view view = frame_view();
+        const auto image = take_image(dmc_render_capture(session_.get(), false, width, height, &view, 60.0F));
+        const bool ok = image && (photo.format == kPhotoJpeg ? save_jpeg(path, *image, photo.quality)
+                                                             : png::SaveRgbaToPng(path, image->width, image->height, image->rgba.data()));
+        line = !image ? "The camera took no picture of this view."
+               : ok   ? "Saved " + utf8(path) + " (" + std::to_string(image->width) + " x " + std::to_string(image->height) + ")."
+                      : "Could not write " + utf8(path) + ".";
+        if (photo.format == kPhotoWebp) line += " This system writes no WebP: it is a PNG.";
+    }
+    if (photo.shots > 1) line = std::to_string(photo.taken) + " of " + std::to_string(photo.shots) + ": " + line;
+    photo.wait = 0.25F;
+    if (photo.taken >= photo.shots) photo_.reset();
+    say(line);
+}
+
+bool App::save_raw(const fs::path& path, const fs::path& developed) {
+#if defined(_WIN32)
+    const int fd = _wopen(path.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+#endif
+    if (fd < 0) return false;
+    int width = 0, height = 0;
+    frame_size(&width, &height);
+    const dmc_view view = frame_view();
+    dmc_image* picture = nullptr;
+    bool ok = dmc_capture_dng(session_.get(), width, height, &view, 60.0F, fd, developed.empty() ? nullptr : &picture);
+#if defined(_WIN32)
+    _close(fd);
+#else
+    ::close(fd);
+#endif
+    const auto image = take_image(picture);
+    std::error_code error;
+    if (!ok) fs::remove(path, error);
+    else if (!developed.empty()) ok = image && save_jpeg(developed, *image, dmc_camera_plan_of(false, width, height).quality);
+    return ok;
+}
+
+// Video goes to Motion JPEG in AVI, written by the core (spider/camera_files.h):
+// no codec needed, and every player and editor reads it. Each drawn frame is
+// one video frame, so a slow computer records slowly but the film plays at
+// its right speed.
 void App::toggle_recording() {
     if (recording_) {
         recording_ = false;
-        const bool ok = video_ && video_->flush().good();
+        const bool ok = video_ && video_->finish();
         video_.reset();
         say(ok ? "Recorded " + std::to_string(video_frames_) + " frames." : "The video could not be written to its end (disk full?).");
         return;
     }
     if (!session_ || picture_) return;
-    choose_save(file_safe(title_) + " " + stamp() + ".y4m", [this](const fs::path& path) {
+    choose_save(file_safe(title_) + " " + stamp() + ".avi", [this](const fs::path& path) {
         int width = 0, height = 0;
         frame_size(&width, &height);
         if (!session_ || !dmc_video_frame_size(width, height, &video_width_, &video_height_)) return say("This view cannot be recorded.");
@@ -241,20 +295,18 @@ void App::toggle_recording() {
         video_fps_ = std::clamp(plan.fps, 1, 240);
         video_limit_ = plan.limit_seconds > 0 ? plan.limit_seconds * video_fps_ : 0;
         video_frames_ = 0;
-        // 4:2:0 needs even sides.
-        const int even_width = video_width_ & ~1, even_height = video_height_ & ~1;
-        auto out = std::make_unique<std::ofstream>(path, std::ios::binary | std::ios::trunc);
-        *out << "YUV4MPEG2 W" << even_width << " H" << even_height << " F" << video_fps_ << ":1 Ip A1:1 C420jpeg\n";
-        if (!out->flush()) return say("Could not write " + utf8(path) + ".");
+        auto film = std::make_unique<dmcresource::spider::JpegFilm>();
+        if (!film->begin(path, video_width_, video_height_, video_fps_)) return say("Could not write " + utf8(path) + ".");
         host_.stop_audio();
-        video_ = std::move(out);
+        video_ = std::move(film);
         dmc_video_begin();
         recording_ = true;
-        say("Recording " + utf8(path.filename()) + " without sound (Camera: Stop recording).");
+        say("Recording " + utf8(path.filename()) + ": Motion JPEG, without sound.");
     });
 }
 
 void App::record_frame() {
+    constexpr int quality = 88;
     int width = 0, height = 0;
     frame_size(&width, &height);
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(video_width_) * static_cast<std::size_t>(video_height_) * 4U);
@@ -263,34 +315,12 @@ void App::record_frame() {
         toggle_recording();
         return say("The view stopped drawing: the video ends here.");
     }
-    const int w = video_width_ & ~1, h = video_height_ & ~1;
-    std::vector<std::uint8_t> yuv(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U / 2U);
-    std::uint8_t* luma = yuv.data();
-    std::uint8_t* cb = luma + static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    std::uint8_t* cr = cb + static_cast<std::size_t>(w / 2) * static_cast<std::size_t>(h / 2);
-    const auto pixel = [&](int x, int y) { return rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(video_width_) + static_cast<std::size_t>(x)) * 4U; };
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const std::uint8_t* p = pixel(x, y);
-            *luma++ = static_cast<std::uint8_t>((77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8);
-        }
-    for (int y = 0; y < h; y += 2)
-        for (int x = 0; x < w; x += 2) {
-            int r = 0, g = 0, b = 0;
-            for (const auto& [dx, dy] : {std::pair{0, 0}, {1, 0}, {0, 1}, {1, 1}}) {
-                const std::uint8_t* p = pixel(x + dx, y + dy);
-                r += p[0]; g += p[1]; b += p[2];
-            }
-            *cb++ = static_cast<std::uint8_t>(std::clamp(((-43 * r - 85 * g + 128 * b) / 4 + 128) / 256 + 128, 0, 255));
-            *cr++ = static_cast<std::uint8_t>(std::clamp(((128 * r - 107 * g - 21 * b) / 4 + 128) / 256 + 128, 0, 255));
-        }
-    *video_ << "FRAME\n";
-    video_->write(reinterpret_cast<const char*>(yuv.data()), static_cast<std::streamsize>(yuv.size()));
-    ++video_frames_;
+    const bool written = video_->add(rgba, quality);
+    if (written) ++video_frames_;
     // The recorded frame is also what the window shows.
     frame_ = {video_width_, video_height_, std::move(rgba)};
     frame_result_ = 1;
-    if (!*video_ || (video_limit_ > 0 && video_frames_ >= video_limit_)) toggle_recording();
+    if (!written || (video_limit_ > 0 && video_frames_ >= video_limit_)) toggle_recording();
 }
 
 // ---- Collision ----------------------------------------------------------------
@@ -340,6 +370,8 @@ void App::build_tools() {
     facts.wireframe = wireframe_;
     facts.bones = bones_;
     facts.shadows = shadows_shown();
+    facts.bounds = bounds_;
+    facts.normals = normals_;
     facts.stage_collision = stage_collision_;
     facts.sound_playing = sound_on();
     facts.flying = flying_;
@@ -347,12 +379,20 @@ void App::build_tools() {
     facts.camera_tools = true;
     facts.recording = recording_;
     facts.hitboxes = hitbox_view();
+    // As many rows as the buttons need: none is ever out of sight.
+    constexpr int side = kTools - 12;
     int x = tools_rect_.x + 8, y = tools_rect_.y + 6;
+    tool_rows_ = 1;
     for (const std::string& line : take_strings(dmc_tool_bar(session_.get(), &facts))) {
         const auto field = split_tabs(line, 6);
         if (field.size() != 6) continue;
         const int w = text_width(field[2]) + 18;
-        tools_.push_back({{field[2], {x, y, w, kTools - 12}, true, field[5] == "1", {}}, std::atoi(field[0].c_str()), field[3], field[4]});
+        if (x + w > tools_rect_.x + tools_rect_.w - 4 && x > tools_rect_.x + 8) {
+            x = tools_rect_.x + 8;
+            y += side + 6;
+            ++tool_rows_;
+        }
+        tools_.push_back({{field[2], {x, y, w, side}, true, field[5] == "1", {}}, std::atoi(field[0].c_str()), field[3], field[4]});
         x += w + 6;
     }
 }
@@ -361,7 +401,7 @@ void App::run_tool(int id) {
     switch (id) {
         case DMC_TOOL_OPEN: return run_companion(kOpenFile);
         case DMC_TOOL_RESET: reset_view(); break;
-        case DMC_TOOL_EXPORT_PNG: return save_picture(false);
+        case DMC_TOOL_EXPORT_PNG: return save_picture();
         case DMC_TOOL_WIREFRAME: wireframe_ = !wireframe_; say(wireframe_ ? "Wireframe" : "Wireframe off"); break;
         case DMC_TOOL_BONES: bones_ = !bones_; say(bones_ ? "Bones shown" : "Bones hidden"); break;
         case DMC_TOOL_SHADOWS: shadows_ = !shadows_shown(); say(shadows_shown() ? "Shadows shown" : "Shadows hidden"); break;
@@ -386,12 +426,17 @@ void App::run_tool(int id) {
         case DMC_TOOL_GAME_CAMERA: return run_companion(kGameCamera);
         case DMC_TOOL_INFO: return toggle_panel("Info", [this] { return info_rows(); });
         case DMC_TOOL_CAMERA_MODE: toggle_viewfinder(); break;
-        case DMC_TOOL_PICTURE: return save_picture(true);
-        case DMC_TOOL_RAW_PICTURE: return save_raw();
+        case DMC_TOOL_PICTURE: return take_photo(false);
+        case DMC_TOOL_RAW_PICTURE: return take_photo(true);
         case DMC_TOOL_VIDEO: return toggle_recording();
         case DMC_TOOL_FOCUS_NEAR: say(take(dmc_camera_focus_ring(-1.0F))); break;
         case DMC_TOOL_FOCUS_FAR: say(take(dmc_camera_focus_ring(1.0F))); break;
         case DMC_TOOL_FOCUS_LOCK: say(take(dmc_camera_focus_lock())); break;
+        case DMC_TOOL_BOUNDS: bounds_ = !bounds_; say(bounds_ ? "Bounds shown" : "Bounds hidden"); break;
+        case DMC_TOOL_NORMALS: normals_ = !normals_; say(normals_ ? "Normals shown" : "Normals hidden"); break;
+        case DMC_TOOL_TILT_LEFT: say(take(dmc_tilt_camera(-1))); break;
+        case DMC_TOOL_TILT_RIGHT: say(take(dmc_tilt_camera(1))); break;
+        case DMC_TOOL_POLARIZER: say(take(dmc_turn_filter())); break;
         case DMC_TOOL_LEVEL: dmc_camera_level(); say("Level"); break;
         case DMC_TOOL_CAMERA_SETTINGS: return toggle_panel("Photo camera", [this] { return camera_setting_rows(); });
         default: break;
@@ -472,9 +517,36 @@ void App::toggle_panel(const std::string& title, std::function<std::vector<Row>(
 
 void App::show_text(std::string title, std::string text, std::vector<Row> actions) {
     std::vector<Row> rows = std::move(actions);
+    if (!text.empty()) rows.push_back(action("Save as text...", [this, title, text] { save_text(title, text); }));
     for (std::string& line : wrap(text.empty() ? "Nothing to show." : text, (kPanelWidth - 28) / kGlyphWidth))
         rows.push_back(note(std::move(line)));
     show_panel(std::move(title), [rows] { return rows; });
+}
+
+void App::save_text(const std::string& title, const std::string& text) {
+    choose_save(file_safe((title_.empty() ? "" : title_ + " ") + title) + ".txt", [this, text](const fs::path& path) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << text << '\n';
+        say(out.flush() ? "Saved " + utf8(path) + "." : "Could not write " + utf8(path) + ".");
+    });
+}
+
+// Everything the shell keeps, as a first run; the user's files stay as they are.
+void App::reset_saved() {
+    store_.clear();
+    save_store();
+    rooms_.reset(dmc_base_rooms_new(nullptr));
+    restore_preset(false);
+    set_game_folder({});
+    dmc_common_effects_clear();
+    common_effects_.clear();
+    common_folder_.clear();
+    load_camera_choices();
+    apply_settings();
+    panels_.clear();
+    layout();
+    refresh_after_change();
+    say("Settings, base rooms and the game folder are as on the first run.");
 }
 
 void App::show_card(int marker) {
@@ -797,7 +869,7 @@ std::vector<Row> App::inspect_rows() {
 }
 
 std::vector<Row> App::camera_rows() {
-    if (!session_ || picture_) return {note("Open a model or a stage first."), action("Save the picture as PNG...", [this] { save_picture(false); }, {}, session_ != nullptr)};
+    if (!session_ || picture_) return {note("Open a model or a stage first."), action("Save the picture as PNG...", [this] { save_picture(); }, {}, session_ != nullptr)};
     return {
         action("Reset the view", [this] { reset_view(); }, "0"),
         toggle_row("Fly", flying_, [this] { toggle_fly(); }),
@@ -805,10 +877,10 @@ std::vector<Row> App::camera_rows() {
         toggle_row("Viewfinder (camera mode)", dmc_camera_mode(), [this] { toggle_viewfinder(); }),
         action("Photo camera settings", [this] { show_panel("Photo camera", [this] { return camera_setting_rows(); }); }),
         heading("Pictures and video"),
-        action("Take a picture (PNG)...", [this] { save_picture(true); }, "P"),
-        action("Take a RAW picture (DNG)...", [this] { save_raw(); }),
-        action(recording_ ? "Stop recording" : "Record a video (Y4M)...", [this] { toggle_recording(); }),
-        action("Export the view as PNG...", [this] { save_picture(false); }),
+        action("Take a picture...", [this] { take_photo(false); }, "P"),
+        action("Take a RAW picture (DNG)...", [this] { take_photo(true); }),
+        action(recording_ ? "Stop recording" : "Record a video (AVI)...", [this] { toggle_recording(); }),
+        action("Export the view as PNG...", [this] { save_picture(); }),
     };
 }
 
@@ -938,6 +1010,12 @@ std::vector<Row> App::settings_rows() {
     rows.push_back(heading("More"));
     rows.push_back(action("Photo camera", [this] { show_panel("Photo camera", [this] { return camera_setting_rows(); }); }));
     rows.push_back(action("Mouse and keys", [this] { run_companion(kGestures); }));
+    rows.push_back(action("Reset saved data...", [this] {
+        show_panel("Reset saved data?", [this] {
+            return std::vector<Row>{note("Settings, base rooms and the game"), note("folder go back to a first run."), note("Your game files are not touched."),
+                                    action("Reset", [this] { reset_saved(); })};
+        });
+    }));
     rows.push_back(action("About", [this] {
         show_text("About", take(dmc_welcome_text("2.0-dev", take(dmc_build_identity()).c_str())) + "\n\nShell: " + host_.platform_name() +
                                "\nC API " + std::to_string(dmc_api_version()) + " (built for " + std::to_string(DMC_API_VERSION) + ")");
@@ -986,7 +1064,9 @@ std::vector<Row> App::info_rows() {
     for (const auto& [role, name] : staged_) staged.push_back({role.c_str(), name.c_str()});
     const std::string back = stack_.empty() ? "" : stack_.back().title;
     rows.push_back(heading("Info"));
-    for (std::string& line : wrap(take(dmc_info_text(session_.get(), title_.c_str(), stack_.size(), back.c_str(), staged.data(), staged.size())), 45))
+    std::string info = take(dmc_info_text(session_.get(), title_.c_str(), stack_.size(), back.c_str(), staged.data(), staged.size()));
+    rows.push_back(action("Save as text...", [this, all = info + (health_report_.empty() ? "" : "\n\nFILE HEALTH\n" + health_report_)] { save_text("Info", all); }));
+    for (std::string& line : wrap(info, 45))
         rows.push_back(note(std::move(line)));
     return rows;
 }
@@ -1091,12 +1171,16 @@ void App::layout() {
     const int width = canvas_.width(), height = canvas_.height();
     const Rect before = view_rect_;
     const int strip = cards_.empty() ? 0 : kStrip;
-    const int tools = height > 320 ? kTools : 0;
     const int bottom = height - kStatus;
     files_rect_ = {0, kHeader, list_owner_ && files_shown_ ? std::min(kFiles, width / 3) : 0, bottom - kHeader};
     const int panel = panels_.empty() ? 0 : std::min(kPanelWidth, width - files_rect_.w - 64);
     panel_rect_ = {width - panel, kHeader, panel, bottom - kHeader};
-    view_rect_ = {files_rect_.w, kHeader, std::max(1, width - files_rect_.w - panel), std::max(1, bottom - kHeader - strip - tools)};
+    const int across = std::max(1, width - files_rect_.w - panel);
+    tools_rect_ = {files_rect_.w, 0, across, 0};
+    build_tools();
+    const int tools = height > 320 ? kTools + (std::min(tool_rows_, 3) - 1) * (kTools - 6) : 0;
+    tool_rows_laid_ = tool_rows_;
+    view_rect_ = {files_rect_.w, kHeader, across, std::max(1, bottom - kHeader - strip - tools)};
     strip_rect_ = {files_rect_.w, bottom - tools - strip, view_rect_.w, strip};
     tools_rect_ = {files_rect_.w, bottom - tools, view_rect_.w, tools};
 
@@ -1401,6 +1485,8 @@ void App::draw_tools() {
 }
 
 void App::draw() {
+    build_tools();  // another file or the viewfinder: other buttons
+    if (tool_rows_ != tool_rows_laid_) layout();
     // The view first: a slow frame must not leave half a window.
     draw_view();
     draw_strip();
@@ -1647,7 +1733,7 @@ void App::key_down(int key, bool control) {
         case 'f': if (scene) toggle_fly(); break;
         case 'n': next_spot(); break;
         case 'v': if (scene) toggle_viewfinder(); break;
-        case 'p': if (scene) save_picture(true); break;
+        case 'p': if (scene) take_photo(false); break;
         case 'k': if (scene && dmc_camera_mode()) { say(take(dmc_camera_focus_lock())); frame_dirty_ = true; } break;
         case ',': case '.':
             if (scene && dmc_camera_mode()) { say(take(dmc_camera_focus_ring(key == ',' ? -1.0F : 1.0F))); frame_dirty_ = true; }
@@ -1738,6 +1824,12 @@ bool App::tick(float seconds) {
         frame_dirty_ = true;
     } else if (session_ && !picture_ && !room_name_.empty() && room_shown_ && (applied_.render_flags & render_flag(RenderFlag::RoomAnimate)) != 0U && dmc_room_animated(session_.get())) {
         frame_dirty_ = true;
+    }
+    if (photo_) {
+        const int before = static_cast<int>(std::ceil(photo_->wait));
+        photo_->wait -= seconds;
+        if (photo_->wait <= 0.0F) shoot();
+        else if (const int left = static_cast<int>(std::ceil(photo_->wait)); photo_->taken == 0 && (left != before || message_.empty())) say("Picture in " + std::to_string(left));
     }
     if (recording_ && session_) {
         record_frame();

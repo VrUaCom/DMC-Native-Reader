@@ -191,6 +191,7 @@ struct SettingsPanel: View {
                 Button(model.gameFolder == nil ? "Choose game folder…" : "Change…") { model.chooseGameFolder() }
                 if model.gameFolder != nil { Button("Forget") { model.setGameFolder(nil) } }
             }
+            Button("Reset saved data…") { model.resetSavedData() }
         }
         .padding(.top, 4)
     }

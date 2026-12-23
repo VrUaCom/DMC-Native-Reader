@@ -624,6 +624,7 @@ struct InfoSheet: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                 }
+                Button("Save…") { TextFile.save(text, name: (model.session?.title ?? "file") + " Info") }
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             ScrollView {
@@ -762,6 +763,7 @@ struct TextSheet: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                 }
+                Button("Save…") { TextFile.save(text, name: title) }
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }

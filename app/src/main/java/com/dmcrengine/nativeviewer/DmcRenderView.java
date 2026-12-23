@@ -19,6 +19,8 @@ import android.view.View;
 public final class DmcRenderView extends View {
     private static final int RENDER_WIREFRAME = 1 << 0;
     private static final int RENDER_HIERARCHY = 1 << 1;
+    private static final int RENDER_BOUNDS = 1 << 2;
+    private static final int RENDER_NORMALS = 1 << 4;
     private static final int RENDER_UV_LAYOUT = 1 << 5;
     private static final int RENDER_SHADOWS = 1 << 6;
     private static final int RENDER_COLLISION = 1 << 7;
@@ -968,6 +970,20 @@ public final class DmcRenderView extends View {
         return !staticImagePreview && !isUvLayoutVisible() &&
                 (renderFlags & RENDER_WIREFRAME) != 0;
     }
+
+    public void toggleBounds() { toggleModelLines(RENDER_BOUNDS); }
+
+    public void toggleNormals() { toggleModelLines(RENDER_NORMALS); }
+
+    private void toggleModelLines(int flag) {
+        if (staticImagePreview || isUvLayoutVisible()) return;
+        renderFlags ^= flag;
+        renderNow();
+    }
+
+    public boolean areBoundsVisible() { return (renderFlags & RENDER_BOUNDS) != 0; }
+
+    public boolean areNormalsVisible() { return (renderFlags & RENDER_NORMALS) != 0; }
 
     public void toggleHierarchy() {
         if (staticImagePreview || isUvLayoutVisible() || !hierarchyAvailable) return;

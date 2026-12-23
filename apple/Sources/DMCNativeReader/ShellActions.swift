@@ -6,6 +6,15 @@ import CDMCReader
 import Foundation
 import UniformTypeIdentifiers
 
+/// Text (Info, a report) written to a file the user names.
+enum TextFile {
+    static func save(_ text: String, name: String) {
+        SavePanel.choose(name: name + ".txt", type: .plainText) { url in
+            do { try (text + "\n").write(to: url, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
+        }
+    }
+}
+
 /// Companion ids (spider/companion_menu.h) the shell answers itself.
 enum CompanionID {
     static let openFile = 1, textureFormat = 2, saveFile = 3, addPac = 4, browseAssembledPac = 5
@@ -144,7 +153,7 @@ extension ViewerModel {
             diagnosticsTitle = "Diagnostics"
             diagnosticsText = session?.diagnostics() ?? ""
         case CompanionID.nextRoomSpot: nextSpot()
-        case CompanionID.photo: SavePanel.choose(name: "photo.png", type: .png) { [weak self] in self?.savePhoto(to: $0) }
+        case CompanionID.photo: takePhoto()
         case CompanionID.video:
             if recording { toggleRecording() } else {
                 SavePanel.choose(name: "view.mov", type: .quickTimeMovie) { [weak self] in self?.toggleRecording(to: $0) }
