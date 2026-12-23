@@ -585,6 +585,16 @@ extension ReaderSession {
         return dmc_capture_dng(handle, Int32(viewWidth), Int32(viewHeight), &v, 60, fd, nil)
     }
 
+    /// The RAW picture and the one the camera developed from it (RAW + JPEG).
+    func captureDNGDeveloped(viewWidth: Int, viewHeight: Int, camera: ViewCamera, flags: UInt32, motionFrame: Float,
+                             fd: Int32) -> RGBAImage? {
+        var v = view(of: camera, flags: flags, motionFrame: motionFrame)
+        var developed: UnsafeMutablePointer<dmc_image>?
+        guard dmc_capture_dng(handle, Int32(viewWidth), Int32(viewHeight), &v, 60, fd, &developed), let developed else { return nil }
+        defer { dmc_image_free(developed) }
+        return RGBAImage(copying: developed.pointee)
+    }
+
     /// Fly mode: enter from the view, one tick of the sticks, leave.
     func flyEnter(width: Int, height: Int, camera: ViewCamera, flags: UInt32) -> Bool {
         var v = view(of: camera, flags: flags)
@@ -759,6 +769,8 @@ enum ReaderCore {
 enum RenderFlag {
     static let wireframe: UInt32 = 1 << 0          // the meshes as lines
     static let hierarchy: UInt32 = 1 << 1          // the bones over the model
+    static let bounds: UInt32 = 1 << 2
+    static let normals: UInt32 = 1 << 4
     static let shadows: UInt32 = 1 << 6
     static let uvLayout: UInt32 = 1 << 5
     static let collision: UInt32 = 1 << 7          // attack hitboxes on the bones

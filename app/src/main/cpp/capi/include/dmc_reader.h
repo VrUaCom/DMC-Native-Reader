@@ -1083,7 +1083,12 @@ enum {
     DMC_TOOL_FOCUS_FAR = 21,
     DMC_TOOL_FOCUS_LOCK = 22,
     DMC_TOOL_LEVEL = 23,
-    DMC_TOOL_CAMERA_SETTINGS = 24
+    DMC_TOOL_CAMERA_SETTINGS = 24,
+    DMC_TOOL_BOUNDS = 25,
+    DMC_TOOL_NORMALS = 26,
+    DMC_TOOL_TILT_LEFT = 27,
+    DMC_TOOL_TILT_RIGHT = 28,
+    DMC_TOOL_POLARIZER = 29
 };
 /* The character's collision on the view: an attack's id, or one of these. */
 #define DMC_HITBOXES_ALL (-1)
@@ -1094,6 +1099,8 @@ typedef struct dmc_tool_facts {
     bool wireframe;
     bool bones;
     bool shadows;
+    bool bounds;
+    bool normals;
     bool stage_collision;
     bool sound_playing;
     bool flying;
@@ -1106,6 +1113,10 @@ typedef struct dmc_tool_facts {
  * "id\tglyph\tname\thelp\tdetail\ton" line each. `detail` names what a long
  * press opens, empty for nothing; on 1: lit. */
 dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* facts);
+/* The camera tools' steps: a degree of roll (way -1 or 1), an eighth of a
+ * turn of the polarizer; the line to show. */
+char* dmc_tilt_camera(int way);
+char* dmc_turn_filter(void);
 /* The next step of the hitbox button and of the body one from *view, selected
  * in the session; the message to show. Draw the collision unless *view
  * becomes DMC_HITBOXES_HIDDEN. */

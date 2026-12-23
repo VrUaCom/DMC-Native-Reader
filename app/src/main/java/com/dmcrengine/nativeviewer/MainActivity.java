@@ -184,6 +184,8 @@ public final class MainActivity extends Activity {
     private LinearLayout toolBar;
     private String toolOrder = "";
     private Button infoButton;
+    private Button boundsButton;
+    private Button normalsButton;
     private Button gameCameraButton;
     private HorizontalScrollView effectModeScroll;
     private LinearLayout effectModeBar;
@@ -479,6 +481,27 @@ public final class MainActivity extends Activity {
     }
 
     /** The next hitboxes / the body collision: the core's step, drawn here. */
+    private void chooseAttack() {
+        if (session == 0) return;
+        final int[] ids = NativeBridge.collisionAttackIds(session);
+        final int count = ids == null ? 0 : ids.length;
+        final String[] rows = new String[count + 2];
+        rows[0] = "Every attack";
+        for (int i = 0; i < count; ++i) rows[i + 1] = "Attack " + ids[i];
+        rows[count + 1] = "Collision report";
+        new PanelBuilder().setTitle("Hitboxes").setItems(rows, (d, which) -> {
+            if (which == count + 1) {
+                showCollisionReport(true);
+                return;
+            }
+            hitboxView = which == 0 ? -1 : ids[which - 1];
+            NativeBridge.selectCollisionRoles(session, 1);
+            notice("Hitboxes: " + NativeBridge.selectCollisionAttack(session, hitboxView), Toast.LENGTH_SHORT);
+            renderView.setCollisionVisible(true);
+            applyResourceUiState();
+        }).show();
+    }
+
     private void stepHitboxes(boolean body) {
         final String[] step = NativeBridge.nextHitboxes(session, hitboxView, body);
         if (step == null || step.length < 2) return;
@@ -492,7 +515,8 @@ public final class MainActivity extends Activity {
     private void applyToolBar() {
         if (!renderView.isCollisionVisible()) hitboxView = NativeBridge.HITBOXES_HIDDEN;
         final String[] tools = NativeBridge.toolBar(session, renderView.isUvLayoutVisible(), renderView.isWireframe(),
-                renderView.isHierarchyVisible(), renderView.isShadowVisible(), renderView.isRoomCollisionVisible(),
+                renderView.isHierarchyVisible(), renderView.isShadowVisible(), renderView.areBoundsVisible(),
+                renderView.areNormalsVisible(), renderView.isRoomCollisionVisible(),
                 soundTrack != null, renderView.isDroneFlying(), hitboxView);
         if (tools == null) return;
         final StringBuilder order = new StringBuilder();
@@ -534,6 +558,8 @@ public final class MainActivity extends Activity {
             case 13: return uvButton;
             case 14: return gameCameraButton;
             case 15: return infoButton;
+            case 25: return boundsButton;
+            case 26: return normalsButton;
             default: return null;
         }
     }
@@ -883,6 +909,17 @@ public final class MainActivity extends Activity {
             applyResourceUiState();
         });
 
+        boundsButton = makeSquareButton("\u25AD", "The model's bounds", 20f);
+        boundsButton.setOnClickListener(v -> {
+            renderView.toggleBounds();
+            applyResourceUiState();
+        });
+        normalsButton = makeSquareButton("\u2197", "The surfaces' normals", 20f);
+        normalsButton.setOnClickListener(v -> {
+            renderView.toggleNormals();
+            applyResourceUiState();
+        });
+
         shadowButton = makeSquareButton("\u25D0", "Shadows (SHW)", 20f);
         shadowButton.setOnClickListener(v -> {
             if (session == 0 || !blackWidowState.canShowShadows) return;
@@ -896,9 +933,9 @@ public final class MainActivity extends Activity {
             if (session == 0 || !blackWidowState.canShowHitboxes) return;
             stepHitboxes(false);
         });
-        // Long press: what the hitboxes are, grouped (the core's account).
+        // Long press: one attack picked from the list, or the core's account of them.
         collisionButton.setOnLongClickListener(v -> {
-            showCollisionReport(true);
+            chooseAttack();
             return true;
         });
 
@@ -2993,6 +3030,21 @@ public final class MainActivity extends Activity {
         final Button level = makeSquareButton("⊖", "Level the camera", 20f);
         level.setOnClickListener(v -> levelCamera());
         addToolButton(actions, level);
+        for (final int way : new int[]{-1, 1}) {
+            final Button tilt = makeSquareButton(way < 0 ? "↺" : "↻", "Tilt the camera a degree to the " + (way < 0 ? "left" : "right"), 20f);
+            tilt.setOnClickListener(v -> {
+                notice(NativeBridge.tiltCamera(way), Toast.LENGTH_SHORT);
+                renderView.renderNow();
+            });
+            addToolButton(actions, tilt);
+        }
+        final Button polarizer = makeSquareButton("CPL", "Turn the polarizer's ring", 14f);
+        polarizer.setOnClickListener(v -> {
+            notice(NativeBridge.cameraPolarizerTurnable() ? NativeBridge.turnFilter()
+                    : "Camera settings: turn the polarizer on first", Toast.LENGTH_SHORT);
+            renderView.renderNow();
+        });
+        addToolButton(actions, polarizer);
         cameraGyroButton = makeSquareButton("🧭", "Gyroscope: turn the phone to turn the camera", 20f);
         cameraGyroButton.setOnClickListener(v -> toggleGyro());
         addToolButton(actions, cameraGyroButton);

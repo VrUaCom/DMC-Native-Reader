@@ -224,6 +224,8 @@ final class ViewerModel: ObservableObject {
         stageCollisionShown = false
         wireframeShown = false
         bonesShown = false
+        boundsShown = false
+        normalsShown = false
         attackIDs = next.state.contains(.canShowHitboxes) ? next.attackIDs() : []
         camera = startCamera(of: next)  // draws the first frame of a 3D session
     }
@@ -545,6 +547,9 @@ final class ViewerModel: ObservableObject {
 
     @Published private(set) var wireframeShown = false
     @Published private(set) var bonesShown = false
+    @Published private(set) var boundsShown = false
+    @Published private(set) var normalsShown = false
+    private var photoTask: Task<Void, Never>?
     var canWireframe: Bool { !isPicture && (session?.state.contains(.canWireframe) ?? false) }
     var canShowBones: Bool { !isPicture && (session?.state.contains(.canShowHierarchy) ?? false) }
 
@@ -559,6 +564,20 @@ final class ViewerModel: ObservableObject {
         guard canShowBones else { return }
         bonesShown.toggle()
         message = bonesShown ? "Bones shown" : "Bones hidden"
+        requestFrame()
+    }
+
+    func toggleBounds() {
+        guard has3D else { return }
+        boundsShown.toggle()
+        message = boundsShown ? "Bounds shown" : "Bounds hidden"
+        requestFrame()
+    }
+
+    func toggleNormals() {
+        guard has3D else { return }
+        normalsShown.toggle()
+        message = normalsShown ? "Normals shown" : "Normals hidden"
         requestFrame()
     }
 
@@ -658,7 +677,7 @@ final class ViewerModel: ObservableObject {
         let (width, height) = frameSize()
         let x = Float(point.x / max(1, viewSize.width)) * Float(width)
         let y = Float(point.y / max(1, viewSize.height)) * Float(height)
-        let outcome = session.hold(width: width, height: height, camera: camera, flags: settings.renderFlags,
+        let outcome = session.hold(width: width, height: height, camera: camera, flags: viewFlags,
                                    x: x, y: y)
         handle(outcome)
     }
@@ -723,35 +742,89 @@ final class ViewerModel: ObservableObject {
 
     // MARK: Photo camera and fly mode
 
-    /// The photo camera's picture saved as PNG.
-    func savePhoto(to url: URL) {
-        guard let session else { return }
-        let (width, height) = frameSize()
-        guard let photo = session.capturePhoto(viewWidth: width, viewHeight: height, camera: camera,
-                                               flags: settings.renderFlags, motionFrame: motionFrame),
-              let picture = Self.cgImage(photo),
-              let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
-            message = "The camera took no picture of this view."
-            return
-        }
-        CGImageDestinationAddImage(destination, picture, nil)
-        message = CGImageDestinationFinalize(destination)
-            ? "Saved \(url.lastPathComponent) (\(picture.width) × \(picture.height))." : "Could not write \(url.lastPathComponent)."
+    /// What the view shows now, for the screen, the pictures and the film alike.
+    var viewFlags: UInt32 {
+        var flags = settings.renderFlags
+        guard let session else { return flags }
+        let flat = session.state.contains(.uvMapView)
+        if flat { flags = RenderFlag.uvLayout } else if shadowsShown { flags |= RenderFlag.shadows }
+        if hitboxAttack != nil { flags |= RenderFlag.collision }
+        if wireframeShown { flags |= RenderFlag.wireframe }
+        if bonesShown { flags |= RenderFlag.hierarchy }
+        if boundsShown { flags |= RenderFlag.bounds }
+        if normalsShown { flags |= RenderFlag.normals }
+        if stageCollisionShown { flags |= RenderFlag.roomCollision }
+        // The base room is drawn around the model only when the shell asks
+        // (Android's setRoomVisible); without it a loaded room stayed unseen.
+        if roomName != nil, roomShown, !flat { flags |= RenderFlag.room }
+        return flags
     }
 
-    /// The photo camera's RAW picture saved as DNG.
-    func saveDNG(to url: URL) {
-        guard let session else { return }
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        guard let handle = try? FileHandle(forWritingTo: url) else {
-            message = "Could not write \(url.lastPathComponent)."
-            return
-        }
-        defer { try? handle.close() }
+    /// dmc_camera_plan.format of a picture.
+    private enum PhotoFormat { static let png: Int32 = 0, jpeg: Int32 = 1, webp: Int32 = 2, raw: Int32 = 3, rawAndJpeg: Int32 = 4 }
+
+    /// The photo camera's picture as its settings say: PNG, JPEG, RAW or both,
+    /// after the self-timer, one or a burst. `raw`: a RAW whatever the format is.
+    func takePhoto(raw: Bool = false) {
+        guard session != nil, !isPicture, photoTask == nil else { return }
         let (width, height) = frameSize()
-        message = session.captureDNG(viewWidth: width, viewHeight: height, camera: camera, flags: settings.renderFlags,
-                                     motionFrame: motionFrame, fd: handle.fileDescriptor)
-            ? "Saved \(url.lastPathComponent)." : "The camera took no RAW picture of this view."
+        let plan = dmc_camera_plan_of(false, Int32(width), Int32(height))
+        let format = raw ? PhotoFormat.raw : plan.format
+        let suffix = format >= PhotoFormat.raw ? ".dng" : format == PhotoFormat.jpeg ? " photo.jpg" : " photo.png"
+        askSave(suffix: suffix, types: []) { url in
+            photoTask = Task { @MainActor [weak self] in
+                for left in stride(from: plan.timer_seconds, to: 0, by: -1) {
+                    self?.message = "Picture in \(left)"
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                let shots = max(1, Int(plan.burst))
+                for shot in 1...shots {
+                    guard let self, self.session != nil else { break }
+                    let name = url.deletingPathExtension().lastPathComponent + (shot > 1 ? "-\(shot)" : "")
+                    let file = url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
+                    let line = self.shoot(to: file, format: format, quality: Int(plan.quality))
+                    self.message = shots > 1 ? "\(shot) of \(shots): \(line)" : line
+                    if shot < shots { try? await Task.sleep(nanoseconds: 250_000_000) }
+                }
+                self?.photoTask = nil
+            }
+        }
+    }
+
+    private func shoot(to url: URL, format: Int32, quality: Int) -> String {
+        guard let session else { return "Nothing to take a picture of." }
+        let name = url.lastPathComponent
+        let (width, height) = frameSize()
+        if format >= PhotoFormat.raw {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            guard let file = try? FileHandle(forWritingTo: url) else { return "Could not write \(name)." }
+            defer { try? file.close() }
+            if format == PhotoFormat.raw {
+                return session.captureDNG(viewWidth: width, viewHeight: height, camera: camera, flags: viewFlags,
+                                          motionFrame: motionFrame, fd: file.fileDescriptor)
+                    ? "Saved \(name)." : "The camera took no RAW picture of this view."
+            }
+            guard let developed = session.captureDNGDeveloped(viewWidth: width, viewHeight: height, camera: camera, flags: viewFlags,
+                                                              motionFrame: motionFrame, fd: file.fileDescriptor)
+            else { return "The camera took no RAW picture of this view." }
+            return "Saved \(name). " + write(developed, to: url.deletingPathExtension().appendingPathExtension("jpg"), jpeg: quality)
+        }
+        guard let photo = session.capturePhoto(viewWidth: width, viewHeight: height, camera: camera, flags: viewFlags,
+                                               motionFrame: motionFrame) else { return "The camera took no picture of this view." }
+        return write(photo, to: url, jpeg: format == PhotoFormat.jpeg ? quality : nil)
+            + (format == PhotoFormat.webp ? " This system writes no WebP: it is a PNG." : "")
+    }
+
+    private func write(_ image: RGBAImage, to url: URL, jpeg quality: Int?) -> String {
+        let type = quality == nil ? "public.png" : "public.jpeg"
+        guard let picture = Self.cgImage(image),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil) else {
+            return "Could not write \(url.lastPathComponent)."
+        }
+        let options = quality.map { [kCGImageDestinationLossyCompressionQuality as String: Double($0) / 100] as CFDictionary }
+        CGImageDestinationAddImage(destination, picture, options)
+        return CGImageDestinationFinalize(destination)
+            ? "Saved \(url.lastPathComponent) (\(picture.width) × \(picture.height))." : "Could not write \(url.lastPathComponent)."
     }
 
     // MARK: Camera settings and viewfinder
@@ -814,6 +887,7 @@ final class ViewerModel: ObservableObject {
     }
 
     private let recorder = ViewRecorder()
+    private var recordingID = 0
     @Published private(set) var recording = false
 
     /// Starts or stops a video of the view (the core's frames, AVAssetWriter's file).
@@ -828,10 +902,19 @@ final class ViewerModel: ObservableObject {
         let error = recorder.start(url: url, viewWidth: width, viewHeight: height) { [weak self] rgba, capacity in
             guard let self else { return false }
             return session.videoFrame(viewWidth: width, viewHeight: height, camera: self.camera,
-                                      flags: self.settings.renderFlags, motionFrame: self.motionFrame,
+                                      flags: self.viewFlags, motionFrame: self.motionFrame,
                                       rgba: rgba, capacity: capacity)
         }
         if let error { message = error } else { recording = true; message = "Recording… (Camera menu → Stop recording)" }
+        // The camera's own limit (Camera settings → video).
+        let limit = dmc_camera_plan_of(true, Int32(width), Int32(height)).limit_seconds
+        recordingID += 1
+        guard error == nil, limit > 0 else { return }
+        let id = recordingID
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(limit) * 1_000_000_000)
+            if let self, self.recording, self.recordingID == id { self.toggleRecording() }
+        }
     }
 
     @Published private(set) var flying = false
@@ -854,7 +937,7 @@ final class ViewerModel: ObservableObject {
             return
         }
         let (width, height) = frameSize()
-        guard session.flyEnter(width: width, height: height, camera: camera, flags: settings.renderFlags) else {
+        guard session.flyEnter(width: width, height: height, camera: camera, flags: viewFlags) else {
             message = "This view has no eye to fly from."
             return
         }
@@ -927,19 +1010,7 @@ final class ViewerModel: ObservableObject {
         generation += 1
         let request = generation
         let (width, height) = frameSize()
-        var flags = settings.renderFlags
-        if session.state.contains(.uvMapView) {
-            flags = RenderFlag.uvLayout
-        } else if shadowsShown {
-            flags |= RenderFlag.shadows
-        }
-        if hitboxAttack != nil { flags |= RenderFlag.collision }
-        if wireframeShown { flags |= RenderFlag.wireframe }
-        if bonesShown { flags |= RenderFlag.hierarchy }
-        if stageCollisionShown { flags |= RenderFlag.roomCollision }
-        // The base room is drawn around the model only when the shell asks
-        // (Android's setRoomVisible); without it a loaded room stayed unseen.
-        if roomName != nil, roomShown, !session.state.contains(.uvMapView) { flags |= RenderFlag.room }
+        let flags = viewFlags
         let camera = self.camera
         let motionFrame = self.motionFrame
         let window = presentLayer

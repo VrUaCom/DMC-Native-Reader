@@ -22,6 +22,8 @@ extension ViewerModel {
         facts.wireframe = wireframeShown
         facts.bones = bonesShown
         facts.shadows = shadowsShown
+        facts.bounds = boundsShown
+        facts.normals = normalsShown
         facts.stage_collision = stageCollisionShown
         facts.sound_playing = soundOn
         facts.flying = flying
@@ -54,14 +56,19 @@ extension ViewerModel {
         case Int(DMC_TOOL_GAME_CAMERA): runCompanion(MenuRow(id: CompanionID.gameCamera, label: "", icon: ""))
         case Int(DMC_TOOL_INFO): toggle(.info)
         case Int(DMC_TOOL_CAMERA_MODE): setCameraMode(!cameraModeChoice)
-        case Int(DMC_TOOL_PICTURE): askSave(suffix: " photo.png", types: [.png]) { self.savePhoto(to: $0) }
-        case Int(DMC_TOOL_RAW_PICTURE): askSave(suffix: ".dng", types: []) { self.saveDNG(to: $0) }
+        case Int(DMC_TOOL_PICTURE): takePhoto()
+        case Int(DMC_TOOL_RAW_PICTURE): takePhoto(raw: true)
         case Int(DMC_TOOL_VIDEO):
             if recording { toggleRecording() } else { askSave(suffix: ".mov", types: [.quickTimeMovie]) { self.toggleRecording(to: $0) } }
         case Int(DMC_TOOL_FOCUS_NEAR): focusRing(-1)
         case Int(DMC_TOOL_FOCUS_FAR): focusRing(1)
         case Int(DMC_TOOL_FOCUS_LOCK): focusLock()
         case Int(DMC_TOOL_LEVEL): levelCamera()
+        case Int(DMC_TOOL_BOUNDS): toggleBounds()
+        case Int(DMC_TOOL_NORMALS): toggleNormals()
+        case Int(DMC_TOOL_TILT_LEFT): cameraStep(dmc_tilt_camera(-1))
+        case Int(DMC_TOOL_TILT_RIGHT): cameraStep(dmc_tilt_camera(1))
+        case Int(DMC_TOOL_POLARIZER): cameraStep(dmc_turn_filter())
         case Int(DMC_TOOL_CAMERA_SETTINGS): settingsShown.toggle()
         default: break
         }

@@ -43,7 +43,7 @@ extension ViewerModel {
         let (width, height) = frameSize()
         let x = Float(point.x / max(1, viewSize.width)) * Float(width)
         let y = Float(point.y / max(1, viewSize.height)) * Float(height)
-        let pick = session.pick(width: width, height: height, camera: camera, flags: settings.renderFlags,
+        let pick = session.pick(width: width, height: height, camera: camera, flags: viewFlags,
                                 x: x, y: y, place: roomName != nil)
         switch Int32(pick.kind) {
         case Int32(DMC_PICK_PLACED.rawValue):

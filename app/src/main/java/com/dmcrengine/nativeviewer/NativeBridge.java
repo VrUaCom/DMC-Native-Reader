@@ -240,8 +240,12 @@ public final class NativeBridge {
      * The bar of view tools (spider/tool_bar.h), the same on every platform: the buttons this file has,
      * in order, six strings each: id, glyph, name, what it does, what a long press opens or "", "1" = lit.
      */
-    public static native String[] toolBar(long handle, boolean uvView, boolean wireframe, boolean bones, boolean shadows,
+    public static native String[] toolBar(long handle, boolean uvView, boolean wireframe, boolean bones, boolean shadows, boolean bounds, boolean normals,
                                           boolean stageCollision, boolean soundPlaying, boolean flying, int hitboxes);
+    /** A degree of roll (way -1 or 1); the line to show. */
+    public static native String tiltCamera(int way);
+    /** An eighth of a turn of the polarizer's ring; the line to show. */
+    public static native String turnFilter();
     public static final int HITBOXES_HIDDEN = -2;
     /** The next step of the hitbox button (or the body one) from `view`: {the view after it, the message}. */
     public static native String[] nextHitboxes(long handle, int view, boolean body);

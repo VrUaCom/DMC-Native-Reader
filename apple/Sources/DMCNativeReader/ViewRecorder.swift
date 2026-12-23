@@ -27,7 +27,11 @@ final class ViewRecorder {
             AVVideoCodecKey: codec,
             AVVideoWidthKey: Int(plan.width),
             AVVideoHeightKey: Int(plan.height),
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(1_000_000, Int(plan.quality))],
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: max(1_000_000, Int(plan.quality)),
+                AVVideoMaxKeyFrameIntervalDurationKey: Double(max(1, plan.keyframe_ms)) / 1000,
+                AVVideoExpectedSourceFrameRateKey: Int(max(1, plan.fps)),
+            ] as [String: Any],
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true

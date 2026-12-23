@@ -70,6 +70,7 @@ open_file "$MODEL" application/vnd.dmc.mod
 look model
 has "Reset the view"; has "Wireframe"; has "Resource information"; has "$FILES"
 tap "Wireframe"; look wireframe; has "Wireframe"
+has "The model's bounds"; has "The surfaces' normals"; tap "The model's bounds"; tap "The surfaces' normals"; look model-lines
 tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
 $ADB shell input keyevent BACK
 

@@ -13,7 +13,7 @@ extension ViewerModel {
         let (width, height) = frameSize()
         let x = Float(point.x / max(1, viewSize.width)) * Float(width)
         let y = Float(point.y / max(1, viewSize.height)) * Float(height)
-        var view = session.view(of: camera, flags: settings.renderFlags)
+        var view = session.view(of: camera, flags: viewFlags)
         let line = takeString(dmc_camera_focus_at(session.handle, Int32(width), Int32(height), &view, x, y)) ?? ""
         message = line.isEmpty ? "Nothing in focus there." : line
         refreshFinder()
@@ -40,6 +40,13 @@ extension ViewerModel {
             let roll = dmc_camera_roll(radians)
             message = String(format: "Roll %.1f°", Double(roll) * 180 / .pi)
         }
+        refreshFinder()
+        requestFrame()
+    }
+
+    /// A step of a camera tool the core made; its line is shown.
+    func cameraStep(_ line: UnsafeMutablePointer<CChar>?) {
+        message = takeString(line) ?? ""
         refreshFinder()
         requestFrame()
     }

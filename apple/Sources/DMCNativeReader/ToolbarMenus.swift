@@ -237,12 +237,8 @@ struct CameraMenuItems: View {
                                                              set: { model.setCameraMode($0) }))
                 .keyboardShortcut("v", modifiers: [])
             Divider()
-            Button("Take picture (PNG)…") {
-                model.askSave(suffix: " photo.png", types: [.png]) { model.savePhoto(to: $0) }
-            }
-            Button("Take RAW picture (DNG)…") {
-                model.askSave(suffix: ".dng", types: []) { model.saveDNG(to: $0) }
-            }
+            Button("Take picture…") { model.takePhoto() }
+            Button("Take RAW picture (DNG)…") { model.takePhoto(raw: true) }
             Button(model.recording ? "Stop recording" : "Record video…") {
                 if model.recording { model.toggleRecording(); return }
                 model.askSave(suffix: ".mov", types: [.quickTimeMovie]) { model.toggleRecording(to: $0) }

@@ -28,15 +28,7 @@ App::App(Host& host, int width, int height) : host_{host} {
     dmc_crash_install(utf8(note_path).c_str());
 
     apply_settings();
-    if (dmc_camera_settings* list = dmc_camera_settings_list()) {
-        for (std::size_t i = 0; i < dmc_camera_settings_count(list); ++i) {
-            const dmc_camera_setting* s = dmc_camera_settings_at(list, i);
-            const int kept = std::atoi(stored(std::string{"camera."} + s->id, std::to_string(s->start)).c_str());
-            camera_choices_.push_back(kept >= 0 && static_cast<std::size_t>(kept) < s->option_count ? kept : s->start);
-        }
-        dmc_camera_settings_free(list);
-        dmc_camera_set_choices(camera_choices_.data(), camera_choices_.size());
-    }
+    load_camera_choices();
     canvas_.resize(width, height);
     layout();
     if (const std::string folder = stored("game.folder"); !folder.empty()) {
@@ -48,6 +40,19 @@ App::App(Host& host, int width, int height) : host_{host} {
     restore_preset(false);
     if (!report.empty()) show_text("The last run closed", report);
     host_.set_title("DMC Native Reader");
+}
+
+void App::load_camera_choices() {
+    camera_choices_.clear();
+    if (dmc_camera_settings* list = dmc_camera_settings_list()) {
+        for (std::size_t i = 0; i < dmc_camera_settings_count(list); ++i) {
+            const dmc_camera_setting* s = dmc_camera_settings_at(list, i);
+            const int kept = std::atoi(stored(std::string{"camera."} + s->id, std::to_string(s->start)).c_str());
+            camera_choices_.push_back(kept >= 0 && static_cast<std::size_t>(kept) < s->option_count ? kept : s->start);
+        }
+        dmc_camera_settings_free(list);
+        dmc_camera_set_choices(camera_choices_.data(), camera_choices_.size());
+    }
 }
 
 App::~App() {
@@ -612,7 +617,7 @@ void App::run_companion(int id) {
         case kStageCloth: return stage_files("Cloth");
         case kStageOther: return stage_files("Other");
         case kDiagnostics: return show_text("Diagnostics", take(dmc_diagnostics(session_.get())));
-        case kPhoto: return save_picture(true);
+        case kPhoto: return take_photo(false);
         case kVideo: return toggle_recording();
         case kSettings: return show_panel("Settings", [this] { return settings_rows(); });
         case kCameraSettings: return show_panel("Photo camera", [this] { return camera_setting_rows(); });
