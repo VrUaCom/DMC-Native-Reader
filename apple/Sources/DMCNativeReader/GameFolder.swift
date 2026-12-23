@@ -2,6 +2,7 @@
 // of the opened file; what the files are, and which belong together, is the
 // core's (dmc_library_*, spider/game_library.h), the same on every platform.
 import AppKit
+import CDMCReader
 import Foundation
 
 extension ViewerModel {

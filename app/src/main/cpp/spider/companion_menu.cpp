@@ -168,7 +168,9 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     add(menu.rows, Companion::OpenFile, "Open / replace resource");
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
     // One browser for the archive the scene came from.
-    if (root && (facts.assembled_pac_source || facts.stage_source)) {
+    if (facts.files_button) {
+        // ☰ lists them.
+    } else if (root && (facts.assembled_pac_source || facts.stage_source)) {
         add(menu.rows, facts.assembled_pac_source ? Companion::BrowseAssembledPac : Companion::BrowseStagePac,
             "Browse .PAC files\xE2\x80\xA6");
     } else if (root && demo::is_demo(session) && session != nullptr && !session->children.empty()) {

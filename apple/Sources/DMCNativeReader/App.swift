@@ -111,6 +111,8 @@ struct ContentView: View {
     }
     @State private var track = GestureTrack()
     @State private var spinTimer: Timer?
+    /// The column with the archive's files: shown until the user hides it.
+    @AppStorage("files.shown") var filesShown = true
 
     /// The side panel's width: its share of the window, so the view keeps its own.
     private func panelWidth(_ total: CGFloat) -> CGFloat { min(400, max(300, total * 0.36)) }
@@ -195,7 +197,7 @@ struct ContentView: View {
             Color(nsColor: NSColor(calibratedWhite: 0.09, alpha: 1)).ignoresSafeArea()
             if model.session == nil {
                 start
-            } else if model.children.isEmpty && model.collisionRoles == nil {
+            } else if (model.children.isEmpty || !filesShown) && model.collisionRoles == nil {
                 viewer
             } else {
                 HSplitView {

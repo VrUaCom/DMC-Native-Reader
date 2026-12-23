@@ -294,7 +294,7 @@ private:
     std::vector<int> attacks_;
 
     std::string room_name_, base_effects_, base_config_, base_sounds_, common_effects_;
-    bool room_shown_{true};
+    bool room_shown_{true}, files_shown_{true};
     fs::path common_folder_, game_folder_, near_folder_;
     std::vector<fs::path> game_files_;
     struct LibraryFree { void operator()(dmc_library* library) const { dmc_library_free(library); } };

@@ -555,6 +555,12 @@ int main() {
                 browsers += row.label.find("Browse") != std::string::npos ? 1U : 0U;
             }
             assert(browsers == 1U);
+            // A shell with its own button for the files has no such row.
+            auto with_button = facts;
+            with_button.files_button = true;
+            for (const auto& row : act::companion_menu(&stage, with_button).rows) {
+                assert(row.id != static_cast<int>(act::Companion::BrowseStagePac));
+            }
             assert(act::run_companion_action(static_cast<int>(act::Companion::StageConfigToggle)).message ==
                    "Stage config hidden");
             assert(act::run_companion_action(static_cast<int>(act::Companion::StageConfigLoad)).step ==

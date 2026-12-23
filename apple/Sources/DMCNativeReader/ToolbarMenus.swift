@@ -263,6 +263,9 @@ extension ContentView {
                 .disabled(!model.canGoBack)
             Button { OpenPanel.choose { model.open(url: $0) } } label: { Label("Open", systemImage: "folder") }
                 .help("Open a file (⌘O)")
+            Button { filesShown.toggle() } label: { Label("Files", systemImage: "sidebar.left") }
+                .help(filesShown ? "Hide the archive's files" : "Show the archive's files")
+                .disabled(model.children.isEmpty)
         }
         ToolbarItemGroup {
             if model.dualPreview {

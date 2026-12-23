@@ -1933,7 +1933,8 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_companionMenu(
                                   .room_loaded = room_loaded == JNI_TRUE,
                                   .room_shown = room_shown == JNI_TRUE,
                                   .recording = recording == JNI_TRUE,
-                                  .stage_sounds = true});
+                                  .stage_sounds = true,
+                                  .files_button = true});
         jclass type = env->FindClass("com/dmcrengine/nativeviewer/CompanionMenu");
         if (type == nullptr) return nullptr;
         jmethodID make = env->GetMethodID(
