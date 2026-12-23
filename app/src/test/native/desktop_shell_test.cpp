@@ -1,0 +1,459 @@
+// The shared desktop shell (desktop/app*.cpp) without a window: a host that
+// answers dialogs from a queue and records what is shown and played.
+// With a folder of the user's own game files as argument it also walks a
+// character and a stage; without one only files made here are used.
+#undef NDEBUG
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <iostream>
+
+#include "../../main/cpp/desktop/app.h"
+#include "../../main/cpp/desktop/png_io.h"
+
+using namespace dmc_desktop;
+
+namespace {
+
+struct TestHost final : Host {
+    explicit TestHost(fs::path folder) : root{std::move(folder)} {}
+    void set_title(const std::string& text) override { title = text; }
+    void present(const std::uint32_t*, int, int) override { ++frames; }
+    void toggle_fullscreen() override {}
+    void quit() override { quitted = true; }
+    DialogResult open_files(const std::string&, bool, std::vector<fs::path>* out) override {
+        if (!dialogs) return DialogResult::Unavailable;
+        if (answers.empty()) return DialogResult::Cancelled;
+        *out = {answers.front()};
+        answers.pop_front();
+        return DialogResult::Chosen;
+    }
+    DialogResult save_file(const std::string&, const std::string& name, fs::path* out) override {
+        saved = root / from_utf8(name);
+        if (forced_save) saved = *forced_save;
+        *out = saved;
+        return DialogResult::Chosen;
+    }
+    DialogResult pick_folder(const std::string&, fs::path* out) override { *out = folder_answer; return DialogResult::Chosen; }
+    bool play(std::uint32_t r, std::uint32_t c, AudioSource source) override {
+        rate = r;
+        channels = c;
+        std::vector<std::int16_t> block(1024U * c);
+        played = source(block.data(), 1024);
+        kept = std::move(source);
+        return true;
+    }
+    void stop_audio() override { kept = nullptr; }
+    fs::path config_dir() override { return root / "config"; }
+    fs::path data_dir() override { fs::create_directories(root / "data"); return root / "data"; }
+    fs::path pictures_dir() override { return root / "pictures"; }
+    const char* platform_name() const override { return "test"; }
+
+    fs::path root, saved, folder_answer;
+    std::optional<fs::path> forced_save;
+    std::string title;
+    int frames{};
+    bool quitted{}, dialogs{true};
+    std::deque<fs::path> answers;
+    std::uint32_t rate{}, channels{};
+    std::size_t played{};
+    AudioSource kept;
+};
+
+void put(std::vector<std::uint8_t>& b, std::size_t at, std::uint64_t value, int size) {
+    for (int i = 0; i < size; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (8 * i));
+}
+void put_f(std::vector<std::uint8_t>& b, std::size_t at, float value) {
+    std::uint32_t raw = 0;
+    std::memcpy(&raw, &value, 4);
+    put(b, at, raw, 4);
+}
+
+// c_api_test's fixtures: one textureless triangle, and an archive in an archive.
+std::vector<std::uint8_t> make_mod() {
+    std::vector<std::uint8_t> b(0x240);
+    std::memcpy(b.data(), "MOD ", 4);
+    put_f(b, 0x04, 1.01F);
+    b[0x10] = b[0x11] = 1;
+    put(b, 0x20, 0x200, 8);
+    b[0x40] = 1;
+    put(b, 0x42, 3, 2);
+    put(b, 0x48, 0x80, 8);
+    const int heads[] = {3, 5, 1, 2, 3, 4};
+    for (std::size_t i = 0; i < 6; ++i) put(b, 0x80 + i * 2, static_cast<std::uint64_t>(heads[i]), 2);
+    put(b, 0x90, 0xD0, 8);
+    put(b, 0x98, 0x100, 8);
+    put(b, 0xA0, 0x130, 8);
+    put(b, 0xA8, 0x140, 8);
+    put(b, 0xB0, 0x150, 8);
+    put(b, 0xC0, 0xE0, 8);
+    put_f(b, 0xDC, 1.0F);
+    put_f(b, 0xEC, 1.0F);
+    for (std::size_t i = 0; i < 3; ++i) put_f(b, 0x100 + i * 12 + 8, 1.0F);
+    put(b, 0x134, 4096, 2);
+    put(b, 0x13A, 4096, 2);
+    for (std::size_t i = 0; i < 3; ++i) put(b, 0x150 + i * 2, 0x1F, 2);
+    put(b, 0x200, 0x10, 4);
+    put(b, 0x204, 0x20, 4);
+    put(b, 0x208, 0x30, 4);
+    b[0x210] = 0xFF;
+    return b;
+}
+std::vector<std::uint8_t> make_archive() {
+    std::vector<std::uint8_t> dds(136), inner(152), outer(176);
+    std::memcpy(dds.data(), "DDS ", 4);
+    put(dds, 4, 124, 4); put(dds, 8, 0x000A1007U, 4); put(dds, 12, 4, 4); put(dds, 16, 4, 4); put(dds, 20, 8, 4);
+    put(dds, 28, 1, 4); put(dds, 76, 32, 4); put(dds, 80, 4, 4); put(dds, 108, 0x1000, 4);
+    std::memcpy(dds.data() + 84, "DXT1", 4);
+    put(dds, 128, 0xF800, 2); put(dds, 130, 0x07E0, 2);
+    std::memcpy(inner.data(), "PAC\0", 4);
+    put(inner, 4, 1, 4); put(inner, 8, 16, 4);
+    std::memcpy(inner.data() + 16, dds.data(), dds.size());
+    std::memcpy(outer.data(), "PAC\0", 4);
+    put(outer, 4, 2, 4); put(outer, 8, 16, 4); put(outer, 12, 168, 4);
+    std::memcpy(outer.data() + 16, inner.data(), inner.size());
+    for (std::size_t i = 0; i < 8; ++i) outer[168 + i] = static_cast<std::uint8_t>(9 - i);
+    return outer;
+}
+void write(const fs::path& path, const std::vector<std::uint8_t>& bytes) {
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+std::vector<char> slurp(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+void shot(const App& app, const fs::path& path) {
+    const Canvas& c = app.canvas();
+    std::vector<std::uint8_t> rgba;
+    for (int i = 0; i < c.width() * c.height(); ++i) {
+        const std::uint32_t p = c.data()[i];
+        rgba.insert(rgba.end(), {static_cast<std::uint8_t>(p >> 16U), static_cast<std::uint8_t>(p >> 8U), static_cast<std::uint8_t>(p), 255});
+    }
+    assert(png::SaveRgbaToPng(path, c.width(), c.height(), rgba.data()));
+}
+bool has_row(const App& app, std::string_view label) {
+    for (const Row& row : app.panel_rows()) if (row.label == label) return true;
+    return false;
+}
+std::string detail(const App& app, std::string_view label) {
+    for (const Row& row : app.panel_rows()) if (row.label == label) return row.detail;
+    return "<no row>";
+}
+
+// The opened stage lists its archives under the same names above the base room's.
+std::string last_detail(const App& app, std::string_view label) {
+    std::string out = "<no row>";
+    for (const Row& row : app.panel_rows()) if (row.label == label) out = row.detail;
+    return out;
+}
+
+void made_files(const fs::path& root) {
+    const auto mod = make_mod();
+    // A Cyrillic name with a space, as a user's folder may hold.
+    const fs::path file = root / from_utf8("\xD0\x9C\xD0\xBE\xD0\xB4\xD0\xB5\xD0\xBB\xD1\x8C 1.mod");
+    write(file, mod);
+    write(root / "outer.pac", make_archive());
+    write(root / "bad.bin", {});
+    TestHost host{root};
+    {
+        App app{host, 1100, 700};
+        assert(app.tick(0.016F) && host.frames == 1);
+        assert(!app.tick(0.016F));  // nothing changed: nothing drawn
+        app.open(root / "missing.pac");
+        assert(!app.has_session() && app.message().starts_with("Could not read"));
+        app.open(root / "bad.bin");
+        assert(!app.has_session() && !app.message().empty());
+
+        app.open(file);
+        assert(app.has_session());
+        app.tick(0.016F);
+        const float yaw = app.view().yaw, zoom = app.view().zoom;
+        // A drag turns, a click does not, the wheel zooms; reset brings it back.
+        app.mouse_down(MouseButton::Left, 500, 400, false, false);
+        app.mouse_moved(540, 410);
+        app.tick(0.02F);
+        app.mouse_moved(600, 420);
+        app.mouse_up(MouseButton::Left, 600, 420);
+        assert(app.view().yaw != yaw);
+        app.wheel(500, 400, 2.0F);
+        assert(app.view().zoom > zoom);
+        app.key_down('0', false);
+        assert(app.view().yaw == yaw && app.view().zoom == zoom);
+        app.mouse_down(MouseButton::Left, 500, 400, false, false);
+        app.mouse_up(MouseButton::Left, 500, 400);
+        assert(app.view().yaw == yaw);
+        // The middle button pans, and only while it is held.
+        app.mouse_down(MouseButton::Middle, 500, 400, false, false);
+        app.mouse_moved(560, 400);
+        app.mouse_up(MouseButton::Middle, 560, 400);
+        assert(app.view().pan_x != 0.0F);
+        const float pan = app.view().pan_x;
+        app.mouse_moved(700, 500);
+        assert(app.view().pan_x == pan);
+
+        // A flight leaves nothing behind: reset, or the next file, is seen as before.
+        const auto pixels = [&] { const Canvas& c = app.canvas(); return std::vector<std::uint32_t>(c.data(), c.data() + c.width() * (c.height() - 120)); };
+        const auto settle = [&] { for (int i = 0; i < 200; ++i) app.tick(0.1F); };
+        app.key_down('0', false);
+        settle();
+        const auto still = pixels();
+        for (const bool reopen : {false, true}) {
+            app.key_down('f', false);
+            app.key_down('w', false);
+            for (int i = 0; i < 5; ++i) app.tick(0.05F);
+            app.key_up('w');
+            if (reopen) app.open(file); else app.key_down('0', false);
+            settle();
+            assert(pixels() == still);
+        }
+        app.wheel(500, 400, 2.0F, true);
+        assert(app.view().dolly > 0.0F);
+        app.key_down('0', false);
+        assert(app.view().dolly == 0.0F);
+
+        // Every panel opens on every kind of session, and closes again.
+        for (const char* label : {"Model", "Scene", "Inspect", "Camera", "Textures", "Settings", "Info"}) {
+            assert(app.press(label) && app.panel_title() == label && !app.panel_rows().empty());
+            app.tick(0.016F);
+            assert(app.press(label) && app.panel_title().empty());
+        }
+        // A setting is stored and still there in the next run (below).
+        assert(app.press("Settings"));
+        std::string first;
+        for (const Row& row : app.panel_rows()) if (row.kind == Row::Kind::Action) { first = row.label; break; }
+        assert(app.choose(first) && app.panel_title() == first);
+        std::string last;
+        for (const Row& row : app.panel_rows()) if (row.kind == Row::Kind::Action) last = row.label;
+        assert(app.choose(last) && detail(app, first) == last);
+        std::ofstream(root / "chosen.txt") << first << '\n' << last;
+
+        // The picture goes where the dialog said, and is a PNG the core reads back.
+        app.press("Camera");
+        assert(app.choose("Take a picture (PNG)..."));
+        const auto png_bytes = slurp(host.saved);
+        int width = 0, height = 0;
+        std::vector<std::uint8_t> rgba;
+        assert(png::DecodePngToRgba(reinterpret_cast<const std::uint8_t*>(png_bytes.data()), png_bytes.size(), width, height, rgba) && width > 0);
+        // Video: header, whole frames.
+        assert(app.choose("Record a video (Y4M)..."));
+        for (int i = 0; i < 3; ++i) app.tick(0.016F);
+        assert(app.choose("Stop recording"));
+        const auto film = slurp(host.saved);
+        int w = 0, h = 0;
+        assert(std::sscanf(film.data(), "YUV4MPEG2 W%d H%d", &w, &h) == 2);
+        const auto start = static_cast<std::size_t>(std::find(film.begin(), film.end(), '\n') - film.begin()) + 1U;
+        assert(film.size() == start + 3U * (6U + static_cast<std::size_t>(w * h * 3 / 2)));
+        // RAW.
+        assert(app.choose("Take a RAW picture (DNG)..."));
+        const auto raw = slurp(host.saved);
+        assert(raw.size() > 1000 && (std::memcmp(raw.data(), "II*\0", 4) == 0 || std::memcmp(raw.data(), "MM\0*", 4) == 0));
+
+        // Without dialogs the shell lists the folder itself.
+        host.dialogs = false;
+        app.key_down('o', false);
+        assert(has_row(app, "outer.pac") && has_row(app, ".."));
+        assert(app.choose("outer.pac"));
+        assert(app.title() == "outer.pac" || !app.title().empty());
+        host.dialogs = true;
+        app.tick(0.016F);
+        // The file column opens the archive's files; Back returns to it.
+        const std::string outer = app.title();
+        app.mouse_down(MouseButton::Left, 100, 60, false, false);
+        app.mouse_up(MouseButton::Left, 100, 60);
+        assert(app.title() != outer);
+        app.tick(0.016F);
+        app.key_down(kKeyBackspace, false);
+        assert(app.title() == outer);
+        // Small and odd window sizes.
+        for (const auto& [x, y] : {std::pair{640, 400}, {200, 120}, {1, 1}, {1919, 1079}}) {
+            app.resized(x, y);
+            app.press("Info");
+            app.tick(0.016F);
+        }
+        app.key_down('q', true);
+        assert(host.quitted);
+    }
+    {
+        // The next run: the setting is kept; a file it "closed on" opens as text.
+        std::ifstream chosen(root / "chosen.txt");
+        std::string first, last;
+        std::getline(chosen, first);
+        std::getline(chosen, last);
+        std::ofstream(root / "config/settings.txt", std::ios::app) << "crash.opening=outer.pac\n";
+        App app{host, 900, 600};
+        assert(app.panel_title() == "The last run closed");
+        app.key_down(kKeyEscape, false);
+        app.press("Settings");
+        assert(detail(app, first) == last);
+        app.open(root / "outer.pac");
+        assert(app.message().find("description") != std::string::npos);
+        app.open(root / "outer.pac");
+        assert(app.message().find("description") == std::string::npos);
+    }
+    assert(slurp(file).size() == mod.size() && std::memcmp(slurp(file).data(), mod.data(), mod.size()) == 0);
+}
+
+void game_files(const fs::path& game, const fs::path& root) {
+    TestHost host{root};
+    App app{host, 1280, 800};
+    std::map<std::string, std::vector<char>> before;
+    for (const auto& entry : fs::directory_iterator(game)) before[utf8(entry.path())] = slurp(entry.path());
+    const auto draw = [&](const char* name) { app.tick(0.016F); shot(app, root / (std::string{name} + ".png")); };
+    const auto dump = [&](const char* panel) {
+        app.press(panel);
+        std::cout << "== " << app.title() << " / " << panel << " / " << app.message() << '\n';
+        for (const Row& row : app.panel_rows())
+            if (row.kind != Row::Kind::Note) std::cout << (row.checked ? "* " : "  ") << row.label << "  [" << row.detail << "]\n";
+        app.press(panel);
+    };
+    app.open(game / "pl000.pac");
+    assert(app.has_session());
+    draw("pl000");
+    dump("Model");
+    dump("Scene");
+    dump("Inspect");
+    app.press("Model");
+    draw("pl000-model");
+    assert(app.choose("Motions"));
+    app.tick(0.016F);
+    app.key_down(kKeyEscape, false);
+    app.key_down(kKeyEscape, false);
+    app.key_down('m', false);
+    assert(app.playing());
+    const float at = app.view().motion_frame;
+    for (int i = 0; i < 6; ++i) app.tick(0.05F);
+    assert(app.view().motion_frame != at);
+    draw("pl000-motion");
+    app.key_down(kKeySpace, false);
+    assert(!app.playing());
+    app.key_down('h', false);
+    app.key_down('b', false);
+    draw("pl000-body");
+    app.key_down('b', false);
+    app.press("Textures");
+    draw("pl000-textures");
+    {   // A picture of one's own over texture 0, and the original back.
+        const auto pixels = [&] { const Canvas& c = app.canvas(); return std::vector<std::uint32_t>(c.data(), c.data() + c.width() * (c.height() - 140)); };
+        const auto settle = [&] { for (int i = 0; i < 200; ++i) app.tick(0.1F); };
+        settle();
+        const auto original = pixels();
+        const std::vector<std::uint8_t> green = [] { std::vector<std::uint8_t> v; for (int i = 0; i < 64 * 64; ++i) v.insert(v.end(), {0, 255, 0, 255}); return v; }();
+        assert(png::SaveRgbaToPng(root / "green.png", 64, 64, green.data()));
+        host.answers = {root / "green.png"};
+        std::string first;
+        for (const Row& row : app.panel_rows()) if (row.kind == Row::Kind::Picture) { first = row.label; break; }
+        assert(app.choose(first));
+        draw("pl000-green");
+        settle();
+        assert(pixels() != original);
+        for (const Row& row : app.panel_rows()) if (row.remove) { row.remove(); break; }
+        settle();
+        assert(pixels() == original);
+    }
+    app.press("Textures");
+    // The room behind the character, with its three companions beside it.
+    host.answers = {game / "st001.pac"};
+    app.press("Scene");
+    assert(app.choose("Room"));
+    std::cout << "room: " << app.message() << '\n';
+    assert(app.message().find("st001_effect.pac") != std::string::npos && app.message().find("snd_r001.pac") != std::string::npos);
+    draw("pl000-room");
+    assert(app.choose("Next spot"));
+    app.press("Scene");
+    draw("pl000-room-spot");
+    dump("Scene");
+    app.press("Scene");
+    assert(app.choose("Room sounds"));
+    for (const Row& row : app.panel_rows())
+        if (row.label != "Stop the sound" && row.run) { row.run(); break; }
+    std::cout << "sound: " << host.played << " frames at " << host.rate << " Hz\n";
+    assert(host.played > 0);
+    app.press("Settings");
+    draw("settings");
+    app.press("Settings");
+    app.key_down('v', false);
+    draw("viewfinder");
+    app.key_down('v', false);
+    app.key_down('f', false);
+    for (int i = 0; i < 5; ++i) { app.key_down('w', false); app.tick(0.05F); }
+    draw("fly");
+    app.key_down('f', false);
+
+    app.open(game / "em000.pac");
+    assert(app.has_session());
+    draw("em000");
+    dump("Model");
+    app.key_down('c', false);
+    draw("em000-look");
+    app.key_down('h', false);
+    draw("em000-hitboxes");
+    // Effects and the class's own event change the picture.
+    app.press("Model");
+    assert(app.choose("Effects"));
+    int played = 0, shown = 0;
+    for (const Row& row : app.panel_rows()) {
+        if (!row.run || played == 12) continue;
+        row.run();
+        ++played;
+        if (app.message().empty() || app.message().find("not") == std::string::npos) ++shown;
+        for (int i = 0; i < 3; ++i) app.tick(0.05F);
+    }
+    std::cout << "effects asked for: " << played << ", accepted: " << shown << ", last: " << app.message() << '\n';
+    assert(played > 0 && shown > 0);
+    app.press("Model");
+    app.press("Model");
+    assert(app.choose("Death") && app.message().starts_with("This event fires only"));
+    assert(app.choose("Motions"));
+    for (const Row& row : app.panel_rows()) if (row.label.starts_with("    ")) { row.run(); break; }
+    assert(app.playing());
+    for (int i = 0; i < 3; ++i) app.tick(0.05F);
+    app.key_down(kKeyEscape, false);
+    assert(app.choose("Death") && app.message() == "Event: Death");
+
+    app.open(game / "st001.pac");
+    assert(app.has_session());
+    std::cout << "stage: " << app.message() << '\n';
+    draw("st001");
+    dump("Model");
+    dump("Scene");
+    app.press("Scene");
+    const auto pixel_sum = [&] { std::uint64_t sum = 0; const Canvas& c = app.canvas(); for (int i = 0; i < c.width() * c.height(); ++i) sum += c.data()[i]; return sum; };
+    app.tick(0.016F);
+    const auto plain = pixel_sum();
+    assert(app.choose("Show the stage collision"));
+    draw("st001-collision");
+    assert(pixel_sum() != plain && detail(app, "Show the stage collision") == "on");
+    assert(app.choose("Stage collision report") && !app.panel_rows().empty());
+    app.press("Scene");
+    app.press("Scene");
+    // Another base room is empty; back to the first, its room is found again.
+    assert(app.choose("Base room 2") && detail(app, "Base room 2") == "empty");
+    assert(last_detail(app, "Room").find("missing") != std::string::npos);
+    assert(app.choose("Base room 1") && last_detail(app, "Room").find("loaded") != std::string::npos);
+    host.folder_answer = game;
+    assert(app.choose("Choose the game folder..."));
+    assert(detail(app, "Room from the game folder") == "1");
+    app.press("Info");
+    draw("st001-info");
+    // Nothing of the user's was written to.
+    for (const auto& [name, bytes] : before) assert(slurp(from_utf8(name)) == bytes);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const fs::path root = argc > 2 ? fs::path{argv[2]} : fs::temp_directory_path() / "dmc_desktop_shell_test";
+    fs::remove_all(root / "made");
+    fs::create_directories(root / "made");
+    made_files(root / "made");
+    if (argc > 1) {
+        fs::remove_all(root / "game");
+        fs::create_directories(root / "game");
+        game_files(fs::path{argv[1]}, root / "game");
+    }
+    std::cout << "desktop shell: ok\n";
+    return 0;
+}

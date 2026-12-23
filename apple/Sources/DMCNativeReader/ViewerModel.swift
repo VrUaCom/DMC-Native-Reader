@@ -246,11 +246,15 @@ final class ViewerModel: ObservableObject {
 
     func resetCamera() {
         guard let session else { camera = ViewCamera(); return }
+        if flying { toggleFly() }
         camera = startCamera(of: session)
     }
 
     /// A model's start view, or a stage's (the game's camera at its first spawn point).
     private func startCamera(of session: ReaderSession) -> ViewCamera {
+        // The core keeps the point a flight ended at until it is told (Android's
+        // resetView): without this the next file was seen from there.
+        dmc_camera_reset()
         var start = ViewCamera()
         if let stage = session.stageStartView() {
             start.yaw = stage.yaw
@@ -790,6 +794,9 @@ final class ViewerModel: ObservableObject {
             flyTimer = nil
             session.flyLeave(yaw: camera.yaw, pitch: camera.pitch)
             flying = false
+            // The orbit turns about where the flight looked: the pan is spent.
+            camera.panX = 0
+            camera.panY = 0
             requestFrame()
             return
         }
