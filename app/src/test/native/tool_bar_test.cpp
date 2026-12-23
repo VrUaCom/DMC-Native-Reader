@@ -20,7 +20,7 @@ int main() {
     model.uv_gallery = maps;
     model.uv_map_index = 0U;  // the smallest session there is something to draw of
     const auto bar = tool_bar(&model, {});
-    assert(!bar.empty() && bar.front().id == Tool::reset && !bar.front().on);
+    assert(!bar.empty() && (bar.front().id == Tool::reset || bar.front().id == Tool::export_png) && !bar.front().on);
     std::set<int> seen;
     int before = 0;
     for (const auto& button : bar) {

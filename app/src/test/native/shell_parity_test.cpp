@@ -89,7 +89,9 @@ constexpr Feature kFeatures[] = {
      "cutscene_audio_format cutscene_audio_position cutscene_audio_read cutscene_sound_load cutscene_subtitle cutscene_take_camera camera_follows_cuts",
      "demoAudioFormat demoAudioPosition demoAudioRead loadCutsceneSound demoSubtitle demoTakeCamera cameraFollowsCuts"},
     {"Base room",
-     "room_load room_clear base_room_menu_facts after_new_room preset_label",
+     "base_rooms_new base_rooms_text base_rooms_chosen base_rooms_choose base_rooms_room base_rooms_start "
+     "base_rooms_load base_rooms_remove base_rooms_set_spawn base_rooms_stand base_room_loaded "
+     "base_room_menu_facts preset_label",
      "loadRoom clearRoom baseRoomMenu roomChange presetLabel"},
     {"Stage archives: effects, configuration",
      "room_effects_load room_effects_clear stage_config_load stage_config_clear stage_slot",
@@ -113,8 +115,8 @@ constexpr Feature kFeatures[] = {
      "fly_enter fly_leave fly_tick",
      "enterFly leaveFly flyTick"},
     {"Moving the camera itself",
-     "camera_metrics",
-     "cameraMetrics"},
+     "camera_metrics dolly_step",
+     "cameraMetrics dollyStep"},
     {"Camera state per file",
      "camera_reset",
      "resetCamera"},
@@ -137,8 +139,8 @@ constexpr Feature kFeatures[] = {
      "tool_bar next_hitboxes toggle_body_collision",
      "toolBar nextHitboxes"},
     {"Game folder: what is in it, what belongs together",
-     "library_new library_add library_find library_group library_group_title library_companions",
-     "libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
+     "kit library_new library_add library_find library_group library_group_title library_companions",
+     "kit libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
 };
 
 // Functions a shell need not call, and why.
@@ -146,6 +148,8 @@ const std::map<std::string, std::string_view> kNotForShells{
     {"angle_delta", "view arithmetic; Android has the same steps in its gesture code"},
     {"api_version", "asked by adapters built against another header"},
     {"base_room_menu", "the older form of base_room_menu_facts"},
+    {"after_new_room", "base_rooms_load does it; Android keeps copies of the files and calls it itself"},
+    {"base_rooms_free", "freeing"},
     {"benchmark_settings", "helper: a line of the report"},
     {"camera_holds_orientation", "screen rotation, phones"},
     {"camera_set_polarizer", "helper: restoring a stored angle"},
@@ -173,6 +177,8 @@ const std::map<std::string, std::string_view> kNotForShells{
     {"motion_script_slot", "helper of the strip"},
     {"pinch_zoom", "view arithmetic; Android has the same steps in its gesture code"},
     {"room_animated", "helper"},
+    {"room_clear", "base_rooms_remove does it"},
+    {"room_load", "base_rooms_load does it"},
     {"room_sounds_name", "the menu row names the bank"},
     {"spin_step", "view arithmetic; Android has the same steps in its gesture code"},
     {"stage_archives", "library_companions names them"},

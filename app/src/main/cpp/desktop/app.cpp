@@ -44,6 +44,7 @@ App::App(Host& host, int width, int height) : host_{host} {
         index_game_folder();
         find_common_effects();
     }
+    rooms_.reset(dmc_base_rooms_new(stored("base.rooms").c_str()));
     restore_preset(false);
     if (!report.empty()) show_text("The last run closed", report);
     host_.set_title("DMC Native Reader");
@@ -93,16 +94,23 @@ void App::save_store() {
     fs::rename(next, path, error);
 }
 
+// A value of several lines is one line of the file.
+constexpr char kLineEnd = '\x1e';
+
 std::string App::stored(const std::string& key, const std::string& fallback) const {
     const auto at = store_.find(key);
-    return at == store_.end() ? fallback : at->second;
+    if (at == store_.end()) return fallback;
+    std::string value = at->second;
+    std::ranges::replace(value, kLineEnd, '\n');
+    return value;
 }
 
 void App::store(const std::string& key, const std::string& value) {
     std::string clean = value;
-    std::erase_if(clean, [](char c) { return c == '\n' || c == '\r'; });
+    std::erase(clean, '\r');
+    std::ranges::replace(clean, '\n', kLineEnd);
     if (const auto at = store_.find(key); at != store_.end() && at->second == clean) return;
-    if (clean.empty() && store_.find(key) == store_.end() && !key.starts_with("room.")) return;
+    if (clean.empty() && store_.find(key) == store_.end()) return;
     store_[key] = clean;
     save_store();
 }
@@ -150,7 +158,6 @@ void App::open(const fs::path& path) {
     opened_as_ = result.opened_as;
     added_.clear();
     dt_body_.reset();
-    kit_.clear();
     variant_ = 0;
     variants_ = result.opened_as == DMC_OPENED_ASSEMBLED_PAC ? take_strings(dmc_variant_names(name.c_str()))
                                                              : std::vector<std::string>{};
@@ -161,7 +168,7 @@ void App::open(const fs::path& path) {
     dmc_room_sounds_clear(1);
     show(adopt(result.session), title.empty() ? name : title);
     look_beside(path.parent_path());
-    load_kit(name);
+    load_kit();
     find_common_effects();
     if (result.opened_as == DMC_OPENED_STAGE) {
         find_stage_archives(name, 1, true, true, true);
@@ -268,8 +275,8 @@ void App::handle(dmc_outcome& outcome, dmc_session* opened) {
                 const auto file = read_source(paths.front());
                 if (!file) return say("Could not read the file.");
                 const int slot = session_ ? dmc_stage_slot(session_.get()) : 0;
+                if (slot == 0) return load_room_part(DMC_ROOM_PART_CONFIG, paths.front());
                 dmc_outcome loaded = dmc_stage_config_load(file->name.c_str(), file->bytes.data(), file->bytes.size(), slot);
-                if (loaded.ok && slot == 0) base_config_ = file->name;
                 handle(loaded, nullptr);
                 refresh_after_change();
             });
@@ -397,7 +404,6 @@ void App::find_stage_archives(const std::string& stage, int slot, bool effects, 
         }
         std::string& list = ok ? found : missing;
         list += (list.empty() ? "" : ", ") + item.file;
-        if (ok && slot == 0) (effect ? base_effects_ : settings ? base_config_ : base_sounds_) = item.file;
     }
     if (!any) return;
     std::string text = message_;
@@ -411,15 +417,23 @@ void App::find_stage_archives(const std::string& stage, int slot, bool effects, 
 
 // ---- Character: kit, looks, parts -----------------------------------------------
 
-void App::load_kit(const std::string& name) {
-    kit_.clear();
-    for (Companion& item : companions(name))
-        if (item.role == "weapon" || item.role == "motions" || item.role == "dt")
-            kit_.push_back({item.role, item.file, item.label, item.start, item.path});
+// The kit's rows and what is on are the core's (dmc_kit).
+std::vector<KitItem> App::kit() const {
+    std::string loaded = dt_body_ ? dt_body_->name : "";
+    for (const SourceFile& file : added_) loaded += "\n" + file.name;
+    std::vector<KitItem> out;
+    if (!source_ || library_ == nullptr) return out;
+    for (const std::string& line : take_strings(dmc_kit(library_.get(), source_->name.c_str(), utf8(near_folder_).c_str(), loaded.c_str())))
+        if (const auto f = split_tabs(line, 7); f.size() == 7)
+            out.push_back({f[0], f[1], f[2], f[3] == "1", f[4] == "1", f[5] == "1", from_utf8(f[6])});
+    return out;
+}
+
+void App::load_kit() {
     std::vector<fs::path> start;
     std::string missing;
-    for (const KitItem& item : kit_) {
-        if (!item.start || item.kind == "dt") continue;
+    for (const KitItem& item : kit()) {
+        if (!item.start) continue;
         if (item.path.empty()) missing += (missing.empty() ? "" : ", ") + item.file;
         else start.push_back(item.path);
     }
@@ -438,23 +452,13 @@ void App::add_archives(const std::vector<fs::path>& paths) {
     reassemble();
 }
 
-bool App::kit_added(const KitItem& item) const {
-    if (item.kind == "dt") return dt_body_ && lower(dt_body_->name) == lower(item.file);
-    return std::any_of(added_.begin(), added_.end(), [&](const SourceFile& f) { return lower(f.name) == lower(item.file); });
-}
-
 void App::toggle_kit(const KitItem& item) {
     if (item.path.empty()) return say(item.file + " is not beside the opened file.");
-    if (item.kind == "dt") {
-        if (kit_added(item)) dt_body_.reset();
-        else dt_body_ = read_source(item.path);
-        reassemble();
-    } else if (kit_added(item)) {
-        std::erase_if(added_, [&](const SourceFile& f) { return lower(f.name) == lower(item.file); });
-        reassemble();
-    } else {
-        add_archives({item.path});
-    }
+    if (!item.dt && !item.on) return add_archives({item.path});
+    if (!item.dt) std::erase_if(added_, [&](const SourceFile& f) { return lower(f.name) == lower(item.file); });
+    else if (item.on) dt_body_.reset();
+    else dt_body_ = read_source(item.path);
+    reassemble();
 }
 
 void App::reassemble() {
@@ -536,11 +540,11 @@ void App::run_companion(int id) {
     };
     switch (id) {
         case kOpenFile: return choose_files("Open a game file", false, [this](const auto& p) { open(p.front()); });
-        case kRoom: return choose_files("Base room (stNNN.pac)", false, [this](const auto& p) { load_room(p.front(), true); });
+        case kRoom: return choose_files("Base room (stNNN.pac)", false, [this](const auto& p) { load_room_part(DMC_ROOM_PART_ROOM, p.front()); });
         case kSounds: {
             const int slot = dmc_stage_slot(session_.get());
             return choose_files("Stage sounds (snd_rNNN.pac)", false, [this, slot](const auto& p) {
-                if (slot == 0) return load_room_part(kSounds, p.front(), true);
+                if (slot == 0) return load_room_part(DMC_ROOM_PART_SOUNDS, p.front());
                 const auto file = read_source(p.front());
                 const std::string detail = file ? take(dmc_room_sounds_load(file->name.c_str(), file->bytes.data(), file->bytes.size(), slot)) : "";
                 say(detail.empty() ? "No sounds the Reader can play." : detail);
@@ -586,8 +590,8 @@ void App::run_companion(int id) {
             return choose_files("Stage effect bank (stNNN_effect.pac)", false, [this](const auto& p) {
                 const auto file = read_source(p.front());
                 const int slot = session_ ? dmc_stage_slot(session_.get()) : 0;
+                if (slot == 0) return load_room_part(DMC_ROOM_PART_EFFECTS, p.front());
                 const std::string detail = file ? take(dmc_room_effects_load(file->name.c_str(), file->bytes.data(), file->bytes.size(), slot)) : "";
-                if (!detail.empty() && slot == 0) base_effects_ = file->name;
                 say(detail.empty() ? "No effects read." : detail);
                 refresh_after_change();
             });
@@ -750,129 +754,74 @@ void App::play_pcm(dmc_pcm& pcm) {
 
 // ---- Base room -----------------------------------------------------------------
 
-int App::preset() const { return std::clamp(std::atoi(stored("room.preset", "1").c_str()), 1, kPresets); }
-std::string App::preset_key(const std::string& part) const { return "room." + std::to_string(preset()) + "." + part; }
+// What is kept and loaded together is the core's (spider/base_rooms.h); the
+// shell reads the files and stores the text.
+int App::preset() const { return dmc_base_rooms_chosen(rooms_.get()); }
 
-void App::load_room(const fs::path& path, bool remember) {
+void App::rooms_changed() {
+    store("base.rooms", take(dmc_base_rooms_text(rooms_.get())));
+    room_name_ = take(dmc_base_room_loaded(DMC_ROOM_PART_ROOM));
+    refresh_after_change();
+}
+
+bool App::load_part(int part, const fs::path& path, bool keep, std::string* missing) {
     const auto file = read_source(path);
-    if (!file) return say("Could not read " + utf8(path.filename()) + ".");
-    char* detail = dmc_room_load(file->name.c_str(), file->bytes.data(), file->bytes.size());
-    if (detail == nullptr) return say(file->name + " is not a room the core can draw.");
-    room_name_ = file->name;
-    say("Base room " + std::to_string(preset()) + ": " + file->name + " - " + take(detail));
-    if (remember) {
-        store(preset_key("path"), utf8(path));
-        store(preset_key("spawn"), "-1");
-        for (const char* part : {"effects", "config", "sounds"}) store_.erase(preset_key(part));
-        save_store();
+    if (!file) {
+        say("Could not read " + utf8(path.filename()) + ".");
+        return false;
     }
-    // Which of the previous stage's archives stay is the core's call.
-    dmc_room_change change = dmc_after_new_room(file->name.c_str(), base_effects_.c_str(), base_config_.c_str());
-    if (!change.keep_effects) { dmc_room_effects_clear(0); base_effects_.clear(); }
-    if (!change.keep_config) { dmc_stage_config_clear(0); base_config_.clear(); }
-    const std::string own_sounds = take(dmc_stage_sound_archive(file->name.c_str()));
-    const bool keep_sounds = !own_sounds.empty() && lower(own_sounds) == lower(base_sounds_);
-    if (!keep_sounds) { dmc_room_sounds_clear(0); base_sounds_.clear(); }
-    const bool effects = !change.keep_effects, config = !change.keep_config;
-    dmc_room_change_free(&change);
-    look_beside(path.parent_path());
-    find_stage_archives(file->name, 0, effects, config, !keep_sounds);
-    refresh_after_change();
+    if (part == DMC_ROOM_PART_ROOM) look_beside(path.parent_path());
+    char* message = nullptr;
+    dmc_strings* next = dmc_base_rooms_load(rooms_.get(), library_.get(), part, file->name.c_str(), utf8(path).c_str(),
+                                            utf8(path.parent_path()).c_str(), file->bytes.data(), file->bytes.size(), keep, &message);
+    const bool ok = next != nullptr;
+    std::string text = take(message), found;
+    for (const std::string& line : take_strings(next)) {
+        const auto step = split_tabs(line, 3);
+        if (step.size() != 3) continue;
+        if (!step[2].empty() && load_part(std::atoi(step[0].c_str()), from_utf8(step[2]), false, nullptr)) found += (found.empty() ? "" : ", ") + step[1];
+        else if (missing != nullptr) *missing += (missing->empty() ? "" : ", ") + step[1];
+    }
+    if (!found.empty()) text += "\nLoaded with it: " + found;
+    if (missing != nullptr && !missing->empty())
+        text += std::string{"\nNot beside it"} +
+                (game_folder_.empty() ? " (Settings: Game folder finds them anywhere): " : " nor in the game folder: ") + *missing;
+    say(text);
+    return ok;
 }
 
-void App::load_room_part(int id, const fs::path& path, bool remember) {
-    if (id == kRoom) return load_room(path, remember);
-    const auto file = read_source(path);
-    if (!file) return say("Could not read " + utf8(path.filename()) + ".");
-    const auto* bytes = file->bytes.data();
-    const std::size_t size = file->bytes.size();
-    std::string text;
-    const char* part = "";
-    bool ok = false;
-    if (id == kStageEffects) {
-        text = take(dmc_room_effects_load(file->name.c_str(), bytes, size, 0));
-        part = "effects";
-        if ((ok = !text.empty())) base_effects_ = file->name;
-    } else if (id == kStageConfig) {
-        dmc_outcome outcome = dmc_stage_config_load(file->name.c_str(), bytes, size, 0);
-        text = copy(outcome.message);
-        part = "config";
-        if ((ok = outcome.ok)) base_config_ = file->name;
-        dmc_outcome_free(&outcome);
-    } else if (id == kSounds) {
-        text = take(dmc_room_sounds_load(file->name.c_str(), bytes, size, 0));
-        part = "sounds";
-        if ((ok = !text.empty())) base_sounds_ = file->name;
-    }
-    say(ok ? file->name + ": " + text : text.empty() ? file->name + " is not that kind of archive." : text);
-    if (ok && remember) store(preset_key(part), utf8(path));
-    refresh_after_change();
+void App::load_room_part(int part, const fs::path& path) {
+    std::string missing;
+    (void)load_part(part, path, true, &missing);
+    rooms_changed();
 }
 
-void App::remove_room_part(int id) {
-    // An empty value means removed by hand: it stays away across launches.
-    if (id == kRoom) {
-        dmc_room_clear();
-        room_name_.clear();
-        store_.erase(preset_key("path"));
-        store_.erase(preset_key("spawn"));
-        save_store();
-    } else if (id == kStageEffects) {
-        dmc_room_effects_clear(0);
-        base_effects_.clear();
-        store(preset_key("effects"), "");
-    } else if (id == kStageConfig) {
-        dmc_stage_config_clear(0);
-        base_config_.clear();
-        store(preset_key("config"), "");
-    } else if (id == kSounds) {
-        stop_sound();
-        dmc_room_sounds_clear(0);
-        base_sounds_.clear();
-        store(preset_key("sounds"), "");
-    }
-    refresh_after_change();
-}
-
-void App::clear_room() {
-    dmc_room_clear();
-    dmc_room_effects_clear(0);
-    dmc_stage_config_clear(0);
-    dmc_room_sounds_clear(0);
-    room_name_.clear();
-    base_effects_.clear();
-    base_config_.clear();
-    base_sounds_.clear();
-    for (const char* part : {"path", "spawn", "effects", "config", "sounds"}) store_.erase(preset_key(part));
-    save_store();
-    refresh_after_change();
+// Part -1: the room and all of its archives.
+void App::remove_room_part(int part) {
+    if (part == DMC_ROOM_PART_SOUNDS || part < 0) stop_sound();
+    dmc_base_rooms_remove(rooms_.get(), part);
+    rooms_changed();
 }
 
 void App::restore_preset(bool announce) {
-    dmc_room_clear();
-    dmc_room_effects_clear(0);
-    dmc_stage_config_clear(0);
-    dmc_room_sounds_clear(0);
-    room_name_.clear();
-    base_effects_.clear();
-    base_config_.clear();
-    base_sounds_.clear();
+    const auto steps = take_strings(dmc_base_rooms_start(rooms_.get()));
     std::error_code error;
-    if (const std::string file = stored(preset_key("path")); !file.empty()) {
-        if (fs::is_regular_file(from_utf8(file), error)) load_room(from_utf8(file), false);
-        else say("Base room " + std::to_string(preset()) + ": " + file + " is not there any more.");
-    } else if (announce) {
-        say("Base room " + std::to_string(preset()) + " is empty: choose a room for it.");
+    if (steps.empty() && announce) say("Base room " + std::to_string(preset()) + " is empty: choose a room for it.");
+    for (const std::string& line : steps) {
+        const auto step = split_tabs(line, 3);
+        if (step.size() != 3) continue;
+        const fs::path path = from_utf8(step[2]);
+        std::string missing;
+        if (fs::is_regular_file(path, error)) (void)load_part(std::atoi(step[0].c_str()), path, false, &missing);
+        else say("Base room " + std::to_string(preset()) + ": " + step[2] + " is not there any more.");
     }
-    for (const auto& [part, id] : {std::pair{"effects", kStageEffects}, {"config", kStageConfig}, {"sounds", kSounds}}) {
-        const auto kept = store_.find(preset_key(part));
-        if (kept == store_.end()) continue;
-        if (kept->second.empty()) remove_room_part(id);
-        else if (fs::is_regular_file(from_utf8(kept->second), error)) load_room_part(id, from_utf8(kept->second), false);
-    }
-    if (const int spawn = std::atoi(stored(preset_key("spawn"), "-1").c_str()); !room_name_.empty() && spawn >= 0)
-        dmc_place_at_spawn(spawn);
-    refresh_after_change();
+    dmc_base_rooms_stand(rooms_.get());
+    rooms_changed();
+}
+
+void App::keep_spawn(int index) {
+    dmc_base_rooms_set_spawn(rooms_.get(), index);
+    store("base.rooms", take(dmc_base_rooms_text(rooms_.get())));
 }
 
 void App::next_spot() {
@@ -884,7 +833,7 @@ void App::next_spot() {
         const std::string title = copy(spot.title);
         say((spot.spawn ? "Spawn point " : "Spot ") + std::to_string(spot.index + 1) + " of " + std::to_string(spot.count) +
             (title.empty() ? "" : ": " + title));
-        if (spot.spawn) store(preset_key("spawn"), std::to_string(spot.index));
+        keep_spawn(spot.spawn ? spot.index : -1);
     }
     dmc_base_spot_free(&spot);
     frame_dirty_ = true;

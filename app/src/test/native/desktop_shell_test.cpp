@@ -443,6 +443,40 @@ void game_files(const fs::path& game, const fs::path& root) {
     assert(detail(app, "Room from the game's files") == "1");
     app.press("Info");
     draw("st001-info");
+    {   // The next run: the room is back, and what its x removed stays away.
+        TestHost later{root};
+        const auto part_row = [](const App& shell, std::string_view label) {
+            const Row* out = nullptr;
+            for (const Row& row : shell.panel_rows()) if (row.label == label) out = &row;
+            assert(out != nullptr);
+            return *out;
+        };
+        {
+            App next{later, 1280, 800};
+            next.open(game / "pl000.pac");
+            next.press("Scene");
+            for (const char* part : {"Room", "Effects", "Config", "Sounds"}) assert(last_detail(next, part).find("loaded") != std::string::npos);
+            part_row(next, "Effects").remove();
+            assert(last_detail(next, "Effects").find("loaded") == std::string::npos && last_detail(next, "Sounds").find("loaded") != std::string::npos);
+        }
+        App next{later, 1280, 800};
+        next.open(game / "pl000.pac");
+        next.press("Scene");
+        assert(last_detail(next, "Room").find("loaded") != std::string::npos && last_detail(next, "Config").find("loaded") != std::string::npos);
+        assert(last_detail(next, "Effects").find("loaded") == std::string::npos);
+        // The room picked again starts over; removed whole, nothing is left of it.
+        later.answers = {game / "st001.pac"};
+        assert(next.choose("Room") && last_detail(next, "Effects").find("loaded") != std::string::npos);
+        assert(next.choose("Remove the room and its archives") && detail(next, "Base room 1") == "empty");
+        for (const char* part : {"Room", "Effects", "Config", "Sounds"}) assert(last_detail(next, part).find("loaded") == std::string::npos);
+        // The kit: a PAC on and off again, the devil-trigger body and back.
+        next.press("Scene");
+        next.press("Model");
+        const std::string plain_title = next.title();
+        for (const Row& row : next.panel_rows()) if (row.checked && row.detail == "plwp_sword.pac") { row.run(); break; }
+        assert(next.title() != plain_title && next.title().find("plwp_sword") == std::string::npos);
+        assert(next.choose("Add the whole kit (no DT)") && next.title().find("plwp_sword") != std::string::npos);
+    }
     // Nothing of the user's was written to.
     for (const auto& [name, bytes] : before) assert(slurp(from_utf8(name)) == bytes);
 }

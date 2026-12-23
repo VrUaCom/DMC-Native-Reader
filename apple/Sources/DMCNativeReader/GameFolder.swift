@@ -117,7 +117,7 @@ final class GameLibrary {
         let url: URL?
     }
 
-    private let handle = dmc_library_new()
+    let handle = dmc_library_new()
 
     deinit { dmc_library_free(handle) }
 

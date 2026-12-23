@@ -92,7 +92,7 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug -PdmcAbi=x86_64
       - name: Test files
         run: |
-          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF
+          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
           cmake --build build -j 4 --target desktop_shell_test
           build/desktop_shell_test
           mkdir -p files shots
@@ -108,9 +108,10 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global hide_error_dialogs 1
       - name: Opens files, survives a crash
+        id: smoke
         run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
       - name: Buttons and panels
-        if: always()
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
         run: tools/emulator_ui.sh outer.pac model.mod shots
       - uses: actions/upload-artifact@v4
         if: always()

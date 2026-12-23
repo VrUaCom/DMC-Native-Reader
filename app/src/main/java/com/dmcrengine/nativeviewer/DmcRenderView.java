@@ -2234,11 +2234,8 @@ public final class DmcRenderView extends View {
         if (dragged < 0 || held < 0) return;
         final float y = event.getY(dragged);
         final float shortSide = Math.max(1, Math.min(getWidth(), getHeight()));
-        // Up = forward. Slower the closer the camera is to its target, so the
-        // approach stays controllable; past a stage anchor it keeps a steady rate.
-        final float rate = Math.max(0.12f, 1.0f - dolly);
-        dolly += (dragLastY - y) / (0.5f * shortSide) * rate;
-        dolly = Math.max(-2.0f, Math.min(dollyLimit, dolly));
+        // Up = forward.
+        dolly = NativeBridge.dollyStep(dolly, (dragLastY - y) / (0.5f * shortSide), dollyLimit);
         dragLastY = y;
         showDolly(event);
         renderThrottled(false);

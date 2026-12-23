@@ -32,6 +32,7 @@
 #include "dmcresource/frame_profile.h"
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
+#include "dmcresource/spider/base_rooms.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
@@ -417,6 +418,74 @@ dmc_strings* dmc_library_group(const dmc_library* library, int group) {
     } catch (...) { return nullptr; }
 }
 
+struct dmc_base_rooms {
+    dmcresource::spider::BaseRooms rooms;
+};
+
+dmc_base_rooms* dmc_base_rooms_new(const char* text) {
+    try {
+        auto out = std::make_unique<dmc_base_rooms>();
+        out->rooms.restore(text_or_empty(text));
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+void dmc_base_rooms_free(dmc_base_rooms* rooms) { delete rooms; }
+char* dmc_base_rooms_text(const dmc_base_rooms* rooms) {
+    try { return copy_string(rooms != nullptr ? rooms->rooms.text() : std::string{}); } catch (...) { return nullptr; }
+}
+int dmc_base_rooms_chosen(const dmc_base_rooms* rooms) { return rooms != nullptr ? rooms->rooms.chosen() : 1; }
+bool dmc_base_rooms_choose(dmc_base_rooms* rooms, int number) { return rooms != nullptr && rooms->rooms.choose(number); }
+char* dmc_base_rooms_room(const dmc_base_rooms* rooms, int number) {
+    try { return copy_string(rooms != nullptr ? rooms->rooms.room(number) : std::string{}); } catch (...) { return nullptr; }
+}
+
+namespace {
+dmc_strings* room_steps(const std::vector<dmcresource::spider::BaseRooms::Step>& steps) {
+    auto out = std::make_unique<dmc_strings>();
+    for (const auto& step : steps)
+        out->items.push_back(std::to_string(static_cast<int>(step.part)) + "\t" + step.file + "\t" + step.handle);
+    return out.release();
+}
+bool room_part(int part) { return part >= 0 && part < static_cast<int>(dmcresource::spider::RoomPart::count); }
+}  // namespace
+
+dmc_strings* dmc_base_rooms_start(dmc_base_rooms* rooms) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return rooms != nullptr ? room_steps(rooms->rooms.start()) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+dmc_strings* dmc_base_rooms_load(dmc_base_rooms* rooms, const dmc_library* library, int part, const char* name, const char* handle,
+                                 const char* folder, const uint8_t* bytes, size_t size, bool keep, char** message) {
+    try {
+        if (rooms == nullptr || !room_part(part)) return nullptr;
+        const std::lock_guard lock{api_mutex()};
+        const auto done = rooms->rooms.load(static_cast<dmcresource::spider::RoomPart>(part), text_or_empty(name), text_or_empty(handle),
+                                            text_or_empty(folder), bytes, size, keep, library != nullptr ? &library->files : nullptr);
+        if (message != nullptr) *message = copy_string(done.message);
+        return done.ok ? room_steps(done.next) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+void dmc_base_rooms_remove(dmc_base_rooms* rooms, int part) {
+    if (rooms == nullptr) return;
+    try {
+        const std::lock_guard lock{api_mutex()};
+        if (part < 0) rooms->rooms.clear();
+        else if (room_part(part)) rooms->rooms.remove(static_cast<dmcresource::spider::RoomPart>(part));
+    } catch (...) {}
+}
+void dmc_base_rooms_set_spawn(dmc_base_rooms* rooms, int index) { if (rooms != nullptr) rooms->rooms.set_spawn(index); }
+void dmc_base_rooms_stand(const dmc_base_rooms* rooms) {
+    try { if (rooms != nullptr) rooms->rooms.stand(); } catch (...) {}
+}
+char* dmc_base_room_loaded(int part) {
+    try {
+        return copy_string(room_part(part) ? dmcresource::spider::loaded_room_part(static_cast<dmcresource::spider::RoomPart>(part)) : std::string{});
+    } catch (...) { return nullptr; }
+}
+
 dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder) {
     try {
         auto out = std::make_unique<dmc_strings>();
@@ -427,6 +496,19 @@ dmc_strings* dmc_library_companions(const dmc_library* library, const char* open
         return out.release();
     } catch (...) { return nullptr; }
 }
+
+dmc_strings* dmc_kit(const dmc_library* library, const char* opened, const char* near_folder, const char* loaded) {
+    try {
+        auto out = std::make_unique<dmc_strings>();
+        if (library != nullptr)
+            for (const auto& row : library->files.kit(text_or_empty(opened), text_or_empty(near_folder), text_or_empty(loaded)))
+                out->items.push_back(row.title + "\t" + row.pac.label + "\t" + row.pac.file + "\t" + (row.pac.start ? "1" : "0") + "\t" +
+                                     (row.dt ? "1" : "0") + "\t" + (row.on ? "1" : "0") + "\t" + row.pac.handle);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+float dmc_dolly_step(float dolly, float amount, float limit) { return dmcresource::camera::dolly_step(dolly, amount, limit); }
 
 dmc_strings* dmc_character_kit(const char* archive_name) {
     try {

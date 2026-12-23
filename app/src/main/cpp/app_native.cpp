@@ -1853,6 +1853,25 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_libraryCompanions(JNIEnv* env, jcl
     } catch (...) { return nullptr; }
 }
 
+// A character's kit with what is put on, seven strings each: title, label,
+// file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "".
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_kit(JNIEnv* env, jclass, jlong library, jstring opened, jstring near, jstring loaded) {
+    try {
+        std::vector<std::string> out;
+        if (library != 0)
+            for (const auto& row : library_of(library)->kit(to_utf8(env, opened), to_utf8(env, near), to_utf8(env, loaded)))
+                out.insert(out.end(), {row.title, row.pac.label, row.pac.file, row.pac.start ? "1" : "0", row.dt ? "1" : "0",
+                                       row.on ? "1" : "0", row.pac.handle});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_dollyStep(JNIEnv*, jclass, jfloat dolly, jfloat amount, jfloat limit) {
+    return dmcresource::camera::dolly_step(dolly, amount, limit);
+}
+
 // A character's PACs, four strings each: kind ("weapon", "motions", "dt"),
 // file name, label, "1" when the character starts with it.
 extern "C" JNIEXPORT jobjectArray JNICALL

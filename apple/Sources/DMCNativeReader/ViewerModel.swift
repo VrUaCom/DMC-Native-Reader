@@ -271,7 +271,7 @@ final class ViewerModel: ObservableObject {
     /// slower the closer it is, as Android's hold-and-slide.
     func moveCamera(steps: Float) {
         guard let session, !isPicture, let limit = session.dollyLimit() else { return }
-        camera.dolly = min(limit, max(-2, camera.dolly + steps * 0.05 * max(0.12, 1 - camera.dolly)))
+        camera.dolly = dmc_dolly_step(camera.dolly, steps * 0.05, limit)
     }
 
     /// What this shell holds and shows, for the core's companion menu.
@@ -404,47 +404,16 @@ final class ViewerModel: ObservableObject {
     /// The textures panel beside the view, and its rows.
     @Published var texturesShown = false
     @Published var textureSlots: [TextureSlot] = []
-    /// The base room's effect bank and configuration files (slot 0).
-    var baseEffectsName: String?
-    var baseConfigName: String?
     /// The common effect bank (static_effect.pac) and the folder it came from.
     @Published var commonEffectsName: String?
     var commonEffectsFolder: URL?
     @Published private(set) var effects: [MenuRow] = []
 
-    func loadRoom(url: URL, remember: Bool = true) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-            message = "Could not read \(url.lastPathComponent)."
-            return
-        }
-        if let detail = ReaderCore.loadRoom(name: url.lastPathComponent, bytes: data) {
-            roomName = url.lastPathComponent
-            message = "Base room \(currentRoomPreset): \(url.lastPathComponent) — \(detail)"
-            if remember { rememberRoom(url) }
-            afterNewRoom(url: url)
-            refreshRoomParts()
-        } else {
-            message = "\(url.lastPathComponent) is not a room the core can draw."
-        }
-        refreshAfterChange()
-    }
+    /// The five base rooms and what each keeps (RoomPresets.swift).
+    let baseRooms = BaseRooms()
 
-    func clearRoom() {
-        ReaderCore.clearRoom()
-        dmc_room_effects_clear(0)
-        dmc_stage_config_clear(0)
-        baseEffectsName = nil
-        baseConfigName = nil
-        roomName = nil
-        forgetRoom()
-        clearRoomSounds(remember: false)
-        for part in ["effects", "config", "sounds"] { rememberPart(part, nil) }
-        refreshAfterChange()
-        refreshRoomParts()
-        requestFrame()
-    }
+    func loadRoom(url: URL) { pickPart(0, url: url) }
+    func clearRoom() { removePart(-1) }
 
     // MARK: Shell steps of the companion menu (ShellActions.swift)
 
@@ -458,7 +427,7 @@ final class ViewerModel: ObservableObject {
     var sourceURL: URL?
     /// The opened character's kit (dmc_character_kit) and the devil-trigger body in use.
     @Published var kit: [KitItem] = []
-    @Published var dtBody: String?
+    var dtBody: String?
     var dtData: Data?
     /// The opened archive's in-game looks (dmc_variant_names) and the one shown.
     @Published var variants: [String] = []
@@ -620,7 +589,6 @@ final class ViewerModel: ObservableObject {
     @Published var roomSounds: [MenuRow] = []
     /// The opened stage's own sounds (slot 1); `roomSounds` are the base room's.
     @Published var stageSounds: [MenuRow] = []
-    var baseSoundsName: String?
     /// The game folder (GameFolder.swift): where missing archives are looked for, and its rooms.
     @Published var gameFolder: URL? = ViewerModel.storedGameFolder()
     @Published var libraryGroups: [GameLibrary.Group] = []
@@ -696,15 +664,15 @@ final class ViewerModel: ObservableObject {
     }
 
     func loadStageConfig(url: URL) {
+        let slot = session.map { dmc_stage_slot($0.handle) } ?? 0
+        if slot == 0 { return pickPart(2, url: url) }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             message = "Could not read \(url.lastPathComponent)."
             return
         }
-        let slot = session.map { dmc_stage_slot($0.handle) } ?? 0
         handle(ReaderCore.loadStageConfig(name: url.lastPathComponent, bytes: data, slot: Int(slot)))
-        if slot == 0 { baseConfigName = url.lastPathComponent }
         refreshAfterChange()
     }
 
@@ -1106,12 +1074,14 @@ struct ChildFile: Identifiable, Hashable {
     var id: Int { index }
 }
 
-/// One PAC of a character's kit (dmc_library_companions); `url` when it was found.
+/// One PAC of a character's kit (dmc_kit); `url` when it was found.
 struct KitItem: Identifiable, Hashable {
-    let kind: String
-    let file: String
+    let title: String  // the group: "Weapons", "Motions by weapon", "Devil Trigger"
     let label: String
+    let file: String
     let start: Bool
+    let dt: Bool
+    let on: Bool
     let url: URL?
-    var id: String { file + kind }
+    var id: String { title + file }
 }

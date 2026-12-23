@@ -1675,40 +1675,41 @@ public final class MainActivity extends Activity {
     private void showKit() {
         final Uri character = assembledPacUri;
         if (character == null) return;
-        final String[] kit = NativeBridge.characterKit(displayName(character));
-        if (kit == null || kit.length < 4) return;
         if (gameFolder() == null) {
             notice("Set Settings → Game folder: the character's weapons are found there", Toast.LENGTH_LONG);
             return;
         }
+        final StringBuilder loaded = new StringBuilder(dtBodyUri == null ? "" : displayName(dtBodyUri));
+        for (Uri added : addedPacUris) loaded.append('\n').append(displayName(added));
         new Thread(() -> {
-            final Uri[] files = new Uri[kit.length / 4];
+            final String[] kit;
             synchronized (gameIndexLock) {
-                for (int i = 0; i < files.length; ++i) {
-                    final String handle = NativeBridge.libraryFind(gameLibrary(), kit[i * 4 + 1], folderOf(character));
-                    if (handle != null) files[i] = Uri.parse(handle);
-                }
+                kit = NativeBridge.kit(gameLibrary(), displayName(character), folderOf(character), loaded.toString());
             }
             runOnUiThread(() -> {
-                if (!character.equals(assembledPacUri)) return;
-                final String[] labels = new String[files.length];
-                for (int i = 0; i < files.length; ++i) {
-                    final boolean on = "dt".equals(kit[i * 4])
-                            ? dtBodyUri != null && displayName(dtBodyUri).equalsIgnoreCase(kit[i * 4 + 1])
-                            : addedPacNamed(kit[i * 4 + 1]) != null;
-                    final String kind = "dt".equals(kit[i * 4]) ? "Devil Trigger: " : "motions".equals(kit[i * 4]) ? "Motions: " : "";
-                    labels[i] = (on ? "✓  " : "     ") + kind + kit[i * 4 + 2]
-                            + (files[i] == null ? "  (" + kit[i * 4 + 1] + " not found)" : "");
+                if (kit == null || kit.length < 7 || !character.equals(assembledPacUri)) return;
+                final int count = kit.length / 7;
+                final String[] labels = new String[count + 1];
+                for (int i = 0; i < count; ++i) {
+                    final int at = i * 7;
+                    labels[i] = ("1".equals(kit[at + 5]) ? "✓  " : "     ") + kit[at] + ": " + kit[at + 1]
+                            + (kit[at + 6].isEmpty() ? "  (" + kit[at + 2] + " not found)" : "");
                 }
+                labels[count] = "Add the whole kit (no DT)";
                 new PanelBuilder().setTitle("Weapons and motions").setItems(labels, (d, which) -> {
-                    if (files[which] == null) return;
-                    final String file = kit[which * 4 + 1];
-                    if ("dt".equals(kit[which * 4])) {
-                        final boolean on = dtBodyUri != null && displayName(dtBodyUri).equalsIgnoreCase(file);
-                        dtBodyUri = on ? null : files[which];
+                    if (which == count) {
+                        for (int at = 0; at + 6 < kit.length; at += 7) {
+                            if ("0".equals(kit[at + 4]) && "0".equals(kit[at + 5]) && !kit[at + 6].isEmpty()) {
+                                addedPacUris.add(Uri.parse(kit[at + 6]));
+                            }
+                        }
                     } else {
-                        final Uri added = addedPacNamed(file);
-                        if (added != null) addedPacUris.remove(added); else addedPacUris.add(files[which]);
+                        final int at = which * 7;
+                        final boolean on = "1".equals(kit[at + 5]);
+                        if (kit[at + 6].isEmpty()) return;
+                        if ("1".equals(kit[at + 4])) dtBodyUri = on ? null : Uri.parse(kit[at + 6]);
+                        else if (on) addedPacUris.remove(addedPacNamed(kit[at + 2]));
+                        else addedPacUris.add(Uri.parse(kit[at + 6]));
                     }
                     assembleWithAddedPacs(null);
                 }).show();

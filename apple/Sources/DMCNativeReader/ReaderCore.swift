@@ -674,15 +674,6 @@ enum ReaderCore {
         return rows
     }
 
-    /// The base room every model stands in, from a stNNN file; the core's detail or nil.
-    static func loadRoom(name: String, bytes: Data) -> String? {
-        bytes.withUnsafeBytes { raw in
-            takeString(dmc_room_load(name, raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
-        }
-    }
-
-    static func clearRoom() { dmc_room_clear() }
-
     /// A stage configuration (stNNNcfg.pac) for slot 0 (the base room) or 1 (the opened stage).
     static func loadStageConfig(name: String, bytes: Data, slot: Int) -> Outcome {
         var result = bytes.withUnsafeBytes { raw in
