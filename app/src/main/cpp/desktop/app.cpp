@@ -9,6 +9,7 @@ App::App(Host& host, int width, int height) : host_{host} {
     view_.motion_frame = std::numeric_limits<float>::quiet_NaN();
     load_store();
     room_shown_ = stored("room.shown", "1") == "1";
+    files_shown_ = stored("files.shown", "1") == "1";
 
     // A crash of the last run: its note is shown, and the file it closed on
     // opens as its description next time.

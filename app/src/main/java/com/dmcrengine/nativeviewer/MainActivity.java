@@ -81,6 +81,8 @@ public final class MainActivity extends Activity {
     private static final String PREF_SPAWN = "room.spawn";
     /** The game folder (a document tree): where the archives of a picked stage are looked for. */
     private static final String PREF_GAME_FOLDER = "game.folder";
+    /** What ☰ opens: the panel on the left, or the files full screen. */
+    private static final String PREF_FILES_FULL_SCREEN = "files.fullScreen";
     private static final String PREFS = "viewer";
     private static final String PREF_ROOM_NAME = "room.name";
     private static final String PREF_ROOM_SHOWN = "room.shown";
@@ -128,6 +130,8 @@ public final class MainActivity extends Activity {
     private static final class NavigationEntry {
         final long session;
         final String title;
+        /** The file of it opened above, -1 for anything else. */
+        int child = -1;
 
         NavigationEntry(long session, String title) {
             this.session = session;
@@ -151,6 +155,11 @@ public final class MainActivity extends Activity {
 
     private DmcRenderView renderView;
     private ChildResourceBrowserView childBrowser;
+    /** The full-screen files with the choice of the view above them. */
+    private LinearLayout browserFrame;
+    private FilesDrawer filesDrawer;
+    /** The full-screen files of an archive shown as its scene (☰ goes back from it), 0 none. */
+    private long fullScreenFiles;
     private TextView titleView;
     private Button parentButton;
     private Button moreButton;
@@ -505,11 +514,11 @@ public final class MainActivity extends Activity {
         final boolean childBrowserMode = session != 0 && blackWidowState.childBrowserMode;
         if (childBrowserMode) {
             renderView.setVisibility(View.GONE);
-            childBrowser.setVisibility(View.VISIBLE);
+            browserFrame.setVisibility(View.VISIBLE);
             childBrowser.setSession(session);
         } else {
             childBrowser.setSession(0);
-            childBrowser.setVisibility(View.GONE);
+            browserFrame.setVisibility(View.GONE);
             renderView.setVisibility(View.VISIBLE);
         }
     }
@@ -651,6 +660,11 @@ public final class MainActivity extends Activity {
         header.addView(parentButton, new LinearLayout.LayoutParams(
                 dp(TOOL_SIZE_DP), dp(TOOL_SIZE_DP)));
 
+        final Button filesButton = makeSquareButton("☰", "Files of the opened archive", 24f);
+        filesButton.setOnClickListener(v -> toggleFiles());
+        header.addView(filesButton, new LinearLayout.LayoutParams(
+                dp(TOOL_SIZE_DP), dp(TOOL_SIZE_DP)));
+
         titleView = new TextView(this);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(15f);
@@ -753,9 +767,24 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         childBrowser = new ChildResourceBrowserView(this);
-        childBrowser.setVisibility(View.GONE);
         childBrowser.setListener(this::openChildResource);
-        viewport.addView(childBrowser, new FrameLayout.LayoutParams(
+        browserFrame = new LinearLayout(this);
+        browserFrame.setOrientation(LinearLayout.VERTICAL);
+        browserFrame.setBackgroundColor(0xff121216);
+        browserFrame.setVisibility(View.GONE);
+        final LinearLayout filesModes = new LinearLayout(this);
+        filesModes.setOrientation(LinearLayout.HORIZONTAL);
+        filesModes.setPadding(dp(14), dp(8), dp(14), 0);
+        filesModes.addView(FilesDrawer.modeChip(this, "☰  Panel", false, v -> showFilesPanel()));
+        filesModes.addView(FilesDrawer.modeChip(this, "▦  Full screen", true, null));
+        browserFrame.addView(filesModes);
+        browserFrame.addView(childBrowser, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        viewport.addView(browserFrame, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        filesDrawer = new FilesDrawer(this, filesListener);
+        viewport.addView(filesDrawer, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -2419,6 +2448,7 @@ public final class MainActivity extends Activity {
         @Override public void onToggleUi() {
             final View[] bars = {headerBar, variantScroll, effectModeScroll, motionScroll, toolScroll, cameraPanel};
             uiHidden = !uiHidden;
+            filesDrawer.close();
             for (int i = 0; i < bars.length; ++i) {
                 if (bars[i] == null) continue;
                 if (uiHidden) {
@@ -6251,6 +6281,105 @@ public final class MainActivity extends Activity {
         notice("PNG export: " + saved + "/" + count, Toast.LENGTH_LONG);
     }
 
+    // ---- ☰: the files of the opened archive, as a panel or full screen.
+
+    private final FilesDrawer.Listener filesListener = new FilesDrawer.Listener() {
+        @Override public void onFile(int index, String title) {
+            final long owner = filesOwner();
+            filesDrawer.close();
+            if (owner == 0) return;
+            goBackTo(owner);
+            renderView.pauseMotion();
+            openChildResource(index, title);
+        }
+
+        @Override public void onArchive() {
+            final long owner = filesOwner();
+            filesDrawer.close();
+            if (owner != 0) goBackTo(owner);
+        }
+
+        @Override public void onFullScreen() {
+            prefs().edit().putBoolean(PREF_FILES_FULL_SCREEN, true).apply();
+            final long owner = filesOwner();
+            filesDrawer.close();
+            if (owner != 0) goBackTo(owner);
+            showFilesFullScreen();
+        }
+
+        @Override public void onOpenFile() {
+            filesDrawer.close();
+            runCompanion(CompanionMenu.OPEN_FILE);
+        }
+
+        @Override public void onLibrary() {
+            filesDrawer.close();
+            showLibrary();
+        }
+    };
+
+    /** The archive whose files ☰ lists: the view's own, else the nearest one it was opened from. */
+    private long filesOwner() {
+        if (session == 0) return 0;
+        if (session != fullScreenFiles && NativeBridge.childResourceCount(session) > 0) return session;
+        for (NavigationEntry entry : navigation) {
+            if (entry.session != fullScreenFiles && NativeBridge.childResourceCount(entry.session) > 0) return entry.session;
+        }
+        return 0;
+    }
+
+    private void goBackTo(long owner) {
+        while (session != owner && navigateToParent()) {
+            // up the way it was opened
+        }
+    }
+
+    private void toggleFiles() {
+        if (filesDrawer.isOpen()) {
+            filesDrawer.close();
+        } else if (fullScreenFiles != 0 && session == fullScreenFiles) {
+            navigateToParent();
+        } else if (!prefs().getBoolean(PREF_FILES_FULL_SCREEN, false) || !showFilesFullScreen()) {
+            openFilesPanel();
+        }
+    }
+
+    /** The choice "Panel" over the full-screen files. */
+    private void showFilesPanel() {
+        prefs().edit().putBoolean(PREF_FILES_FULL_SCREEN, false).apply();
+        if (session == fullScreenFiles) navigateToParent();
+        openFilesPanel();
+    }
+
+    private void openFilesPanel() {
+        final long owner = filesOwner();
+        String title = titleView.getText().toString();
+        int chosen = -1;
+        for (NavigationEntry entry : navigation) {
+            if (entry.session != owner) continue;
+            title = entry.title;
+            chosen = entry.child;
+        }
+        filesDrawer.open(owner, title, chosen, true);
+    }
+
+    /** The files full screen, as before; false when there is no archive to show so. */
+    private boolean showFilesFullScreen() {
+        final long owner = filesOwner();
+        if (owner == 0) return false;
+        final boolean here = session == owner;
+        goBackTo(owner);
+        // An archive with no scene of its own is its files already.
+        if (blackWidowState.childBrowserMode) return !here;
+        final int before = navigation.size();
+        if (navigation.isEmpty() && assembledPacUri != null) browsePac(assembledPacUri);
+        else if (navigation.isEmpty() && stagePacUri != null) browsePac(stagePacUri);
+        else runCompanion(CompanionMenu.BROWSE_CUTSCENE_PAC);
+        if (navigation.size() == before) return false;
+        fullScreenFiles = session;
+        return true;
+    }
+
     private void openChildResource(int index, String childTitle) {
         if (session == 0) return;
         final long child = NativeBridge.openChild(session, index);
@@ -6259,6 +6388,7 @@ public final class MainActivity extends Activity {
             return;
         }
         navigateToSession(child, childTitle);
+        navigation.peek().child = index;
     }
 
     private void navigateToSession(long handle, String title) {
@@ -6270,6 +6400,8 @@ public final class MainActivity extends Activity {
         if (navigation.isEmpty()) return false;
 
         final long child = session;
+        filesDrawer.drop();
+        if (child == fullScreenFiles) fullScreenFiles = 0;
         renderView.setSession(0);
         childBrowser.setSession(0);
         if (child != 0) NativeBridge.close(child);
@@ -6280,6 +6412,10 @@ public final class MainActivity extends Activity {
     }
 
     private void navigateBack() {
+        if (filesDrawer.isOpen()) {
+            filesDrawer.close();
+            return;
+        }
         if (navigateToParent()) return;
         finish();
     }
@@ -6289,6 +6425,8 @@ public final class MainActivity extends Activity {
     }
 
     private void closeAllSessions() {
+        filesDrawer.drop();
+        fullScreenFiles = 0;
         renderView.setSession(0);
         childBrowser.setSession(0);
         blackWidowState = BlackWidowState.empty();

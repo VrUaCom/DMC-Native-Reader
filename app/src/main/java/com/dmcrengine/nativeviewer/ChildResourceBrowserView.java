@@ -56,6 +56,22 @@ public final class ChildResourceBrowserView extends GridView {
         return value == null || value.isEmpty() ? "Resource " + index : value;
     }
 
+    /** The core's preview of a file of `session`; null without one (the caption stays usable). */
+    static Bitmap preview(long session, int index) {
+        try {
+            final int w = NativeBridge.childResourcePreviewWidth(session, index);
+            final int h = NativeBridge.childResourcePreviewHeight(session, index);
+            final long expected = (long) w * h;
+            if (w <= 0 || h <= 0 || expected > Integer.MAX_VALUE) return null;
+            final Bitmap preview = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            if (NativeBridge.childResourcePreview(session, index, preview)) return preview;
+            preview.recycle();
+        } catch (OutOfMemoryError | RuntimeException ignored) {
+            // no picture
+        }
+        return null;
+    }
+
     private void clearImage(ImageView image) {
         Drawable drawable = image.getDrawable();
         image.setImageDrawable(null);
@@ -99,21 +115,8 @@ public final class ChildResourceBrowserView extends GridView {
             final String label = title(index);
             tile.caption.setText(label);
             tile.setContentDescription(label);
-            try {
-                final int w = NativeBridge.childResourcePreviewWidth(session, index);
-                final int h = NativeBridge.childResourcePreviewHeight(session, index);
-                final long expected = (long) w * h;
-                if (w > 0 && h > 0 && expected > 0L && expected <= Integer.MAX_VALUE) {
-                    Bitmap preview = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                    if (NativeBridge.childResourcePreview(session, index, preview)) {
-                        tile.image.setImageBitmap(preview);
-                    } else {
-                        preview.recycle();
-                    }
-                }
-            } catch (OutOfMemoryError | RuntimeException ignored) {
-                // The caption remains usable if a preview cannot be allocated.
-            }
+            final Bitmap preview = preview(session, index);
+            if (preview != null) tile.image.setImageBitmap(preview);
             return tile;
         }
     }

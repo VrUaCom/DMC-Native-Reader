@@ -996,7 +996,7 @@ void App::layout() {
     const Rect before = view_rect_;
     const int strip = cards_.empty() ? 0 : kStrip;
     const int bottom = height - kStatus;
-    files_rect_ = {0, kHeader, list_owner_ ? std::min(kFiles, width / 3) : 0, bottom - kHeader};
+    files_rect_ = {0, kHeader, list_owner_ && files_shown_ ? std::min(kFiles, width / 3) : 0, bottom - kHeader};
     const int panel = panels_.empty() ? 0 : std::min(kPanelWidth, width - files_rect_.w - 64);
     panel_rect_ = {width - panel, kHeader, panel, bottom - kHeader};
     view_rect_ = {files_rect_.w, kHeader, std::max(1, width - files_rect_.w - panel), std::max(1, bottom - kHeader - strip)};
@@ -1010,6 +1010,12 @@ void App::layout() {
     };
     toolbar_.clear();
     button("Back", [this] { go_back(); }, !stack_.empty());
+    button(files_shown_ ? "Files <" : "Files >", [this] {
+        files_shown_ = !files_shown_;
+        store("files.shown", files_shown_ ? "1" : "0");
+        layout();
+        frame_dirty_ = dirty_ = true;
+    }, list_owner_ != nullptr);
     button("Open", [this] { run_companion(kOpenFile); });
     open_panel("Library", [this] { return library_rows(); });
     open_panel("Model", [this] { return model_rows(); }, session_ != nullptr);
