@@ -380,6 +380,32 @@ dmc_shell_facts App::facts() const {
     return out;
 }
 
+// Every archive of the game by what it is, in the core's groups.
+std::vector<Row> App::library_rows() {
+    std::vector<Row> rows;
+    for (int group = 0; group < DMC_LIBRARY_GROUPS; ++group) {
+        const auto items = library_group(group);
+        if (items.empty()) continue;
+        const std::string title = take(dmc_library_group_title(group));
+        rows.push_back(action(title, [this, group, title] {
+            show_panel(title, [this, group] {
+                std::vector<Row> out;
+                for (const LibraryItem& item : library_group(group)) {
+                    Row row = action(item.label, [this, path = item.path] { open(path); }, item.label + ".pac" == item.file ? "" : item.file);
+                    row.checked = item.path == source_path_;
+                    out.push_back(std::move(row));
+                }
+                return out;
+            });
+        }, std::to_string(items.size())));
+    }
+    if (rows.empty()) rows.push_back(note("Choose the game folder, or open a file: its folder is listed here."));
+    rows.push_back(action(game_folder_.empty() ? "Choose the game folder..." : "Change the game folder...", [this] {
+        choose_folder("The game's files (stNNN.pac, static_effect.pac, snd_rNNN.pac)", [this](const fs::path& p) { set_game_folder(p); });
+    }, game_folder_.empty() ? "" : utf8(game_folder_.filename())));
+    return rows;
+}
+
 std::vector<Row> App::model_rows() {
     std::vector<Row> rows;
     if (!session_) return {note("Open a file first.")};
@@ -499,13 +525,14 @@ std::vector<Row> App::room_rows() {
         if (item.ready || item.warn) row.remove = [this, id = item.id] { remove_room_part(id); };
         rows.push_back(std::move(row));
     }
-    if (!game_rooms_.empty()) rows.push_back(action("Room from the game folder", [this] {
+    if (const auto rooms = library_group(DMC_LIBRARY_STAGES); !rooms.empty()) rows.push_back(action("Room from the game's files", [this] {
         show_panel("Rooms", [this] {
             std::vector<Row> out;
-            for (const fs::path& path : game_rooms_) out.push_back(action(utf8(path.stem()), [this, path] { load_room(path, true); }));
+            for (const LibraryItem& item : library_group(DMC_LIBRARY_STAGES))
+                out.push_back(action(item.label, [this, path = item.path] { load_room(path, true); }));
             return out;
         });
-    }, std::to_string(game_rooms_.size())));
+    }, std::to_string(rooms.size())));
     if (!room_name_.empty()) {
         rows.push_back(toggle_row("Show the base room", room_shown_, [this] { run_companion(kRoomToggle); }));
         rows.push_back(action("Next spot", [this] { next_spot(); }, "N"));
@@ -984,6 +1011,7 @@ void App::layout() {
     toolbar_.clear();
     button("Back", [this] { go_back(); }, !stack_.empty());
     button("Open", [this] { run_companion(kOpenFile); });
+    open_panel("Library", [this] { return library_rows(); });
     open_panel("Model", [this] { return model_rows(); }, session_ != nullptr);
     open_panel("Scene", [this] { return scene_rows(); });
     open_panel("Inspect", [this] { return inspect_rows(); }, session_ != nullptr);

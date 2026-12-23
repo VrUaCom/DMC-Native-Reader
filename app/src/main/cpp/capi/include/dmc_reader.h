@@ -989,15 +989,47 @@ typedef struct dmc_effect_particles {
 dmc_effect_particles* dmc_effect_particles_get(const dmc_effect_bank* bank, size_t index);
 void dmc_effect_particles_free(dmc_effect_particles* particles);
 
+/* ---- The game folder (spider/game_library.h) ------------------------------
+ * The shell walks the folder and gives each file's name, the folder it is in
+ * and a handle of its own (a path, a document's address); the core says what
+ * the files are and which belong together. */
+typedef struct dmc_library dmc_library;
+enum {
+    DMC_LIBRARY_CHARACTERS = 0,
+    DMC_LIBRARY_ENEMIES = 1,
+    DMC_LIBRARY_WEAPONS = 2,
+    DMC_LIBRARY_STAGES = 3,
+    DMC_LIBRARY_CUTSCENES = 4,
+    DMC_LIBRARY_OTHER = 5,
+    DMC_LIBRARY_GROUPS = 6
+};
+#define DMC_LIBRARY_MAX_DEPTH 4 /* folders below the chosen one a shell walks */
+dmc_library* dmc_library_new(void);
+void dmc_library_free(dmc_library* library);
+/* False when the library is full: the walk can stop. */
+bool dmc_library_add(dmc_library* library, const char* name, const char* folder, const char* handle);
+size_t dmc_library_count(const dmc_library* library);
+/* The handle of the file of that name (any case), one in `near` first; NULL: none. */
+char* dmc_library_find(const dmc_library* library, const char* name, const char* near_folder);
+char* dmc_library_group_title(int group);
+/* The archives of a group by name: a "file\tlabel\thandle" line each. */
+dmc_strings* dmc_library_group(const dmc_library* library, int group);
+/* What comes with the archive `opened`, found or not: a
+ * "role\tfile\tlabel\tstart\thandle" line each. Roles: weapon, motions, dt,
+ * effects, config, sounds, common; start 1: added as the file opens; the
+ * handle is empty when the library has no such file. */
+dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder);
+
 /* The C API's version: a shell checks it was built against the same core.
  * v3 adds dmc_child_meta; v4 adds the decoded payloads (dmc_texture_decode,
  * dmc_effect_bank_*); v5 dmc_select_collision_roles; v6 the stage sound bank
  * (dmc_room_sounds_*, dmc_room_sound_*, dmc_stage_sound_archive,
- * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds). A version check is necessary but not sufficient
+ * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
+ * (dmc_library_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 6
+#define DMC_API_VERSION 7
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */

@@ -1,0 +1,287 @@
+// One core, several shells: every feature of the core is reached by every
+// shell. A feature is a line of kFeatures: what the C API calls it (macOS,
+// Linux and Windows go through it) and what Android's JNI bridge calls it. A
+// function of dmc_reader.h that no line covers fails too, so a feature cannot
+// reach one shell and be forgotten in the others. This checks that a shell
+// calls a function, not that what it does with it looks right.
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace fs = std::filesystem;
+using Names = std::set<std::string>;
+
+namespace {
+
+struct Feature final {
+    std::string_view name, c_api, jni;
+};
+
+constexpr Feature kFeatures[] = {
+    {"Open a file as the core decides",
+     "open",
+     "openResource"},
+    {"Open as a description after a crash",
+     "open_description",
+     "openResource"},
+    {"Files of an archive, thumbnails",
+     "open_child child_count child_title child_preview_size child_preview",
+     "openChild childResourceCount childResourceTitle childResourcePreview"},
+    {"Character from several PACs",
+     "open_source assemble",
+     "open assemblePacs"},
+    {"Looks of an archive",
+     "variant_names",
+     "archiveVariantNames"},
+    {"Composite MODs, placing parts",
+     "compose parts_list part_attach part_reset",
+     "composeMods compositePartCount attachModPartToHostJoint resetModPartPlacement"},
+    {"PTX onto a model",
+     "attach_ptx",
+     "attachPtx attachPtxToPart"},
+    {"Textures: list, own picture, original",
+     "texture_count texture_info texture_image texture_override texture_restore",
+     "textureSlots texturePixels overrideTexture restoreTexture"},
+    {"Texture format change, save",
+     "reencode_textures texture_format_names texture_format_labels source",
+     "reencodeTextures textureFormatNames textureFormatLabels writeSource"},
+    {"Info, health, diagnostics, inspection",
+     "info_text file_health diagnostics inspect",
+     "sessionInfoText fileHealth diagnostics inspectionTopic"},
+    {"Crash note",
+     "crash_install crash_context",
+     "installCrashRecorder setCrashContext"},
+    {"UV gallery",
+     "open_uv_gallery",
+     "openUvGallery"},
+    {"Picture sessions, the Info picture",
+     "image_preview image_preview_size has_dual_preview info_preview_active set_info_preview",
+     "imagePreview imagePreviewWidth hasDualPreview infoPreviewActive setInfoPreviewActive"},
+    {"Drawing",
+     "render state_flags",
+     "renderToBuffer blackWidowState"},
+    {"Picking and holding",
+     "pick hold",
+     "pickView holdView"},
+    {"Marker cards",
+     "marker_card run_card_action",
+     "markerCard runMarkerCardAction"},
+    {"Companion menu and its actions",
+     "companion_menu run_companion_action",
+     "companionMenu runCompanionAction"},
+    {"Motions, strip, scripts",
+     "motion_strip_build load_library_motion load_scripted_motion load_motion motion_range",
+     "motionStrip loadLibraryMotion loadLibraryMotionScript loadMotion motionEndFrame motionLoopStartFrame"},
+    {"Effects, class events",
+     "effect_menu play_effect class_events trigger_class_event",
+     "effectMenu playEffect classEventNames triggerClassEvent"},
+    {"Sounds of a file",
+     "sound_menu sound_pcm",
+     "soundMenu soundPcm"},
+    {"Cutscene: sound, subtitles, camera",
+     "cutscene_audio_format cutscene_audio_position cutscene_audio_read cutscene_sound_load cutscene_subtitle cutscene_take_camera camera_follows_cuts",
+     "demoAudioFormat demoAudioPosition demoAudioRead loadCutsceneSound demoSubtitle demoTakeCamera cameraFollowsCuts"},
+    {"Base room",
+     "room_load room_clear base_room_menu_facts after_new_room preset_label",
+     "loadRoom clearRoom baseRoomMenu roomChange presetLabel"},
+    {"Stage archives: effects, configuration",
+     "room_effects_load room_effects_clear stage_config_load stage_config_clear stage_slot",
+     "loadRoomEffects clearRoomEffects loadStageConfig clearStageConfig stageSlot"},
+    {"Stage sound bank",
+     "room_sounds_load room_sounds_clear room_sound_menu room_sound_pcm",
+     "loadRoomSounds clearRoomSounds roomSoundMenu roomSoundPcm"},
+    {"Common effects",
+     "common_effects_load common_effects_clear",
+     "loadCommonEffects clearCommonEffects"},
+    {"Spawn points, floor spots, breaking",
+     "base_spawn_points place_at_spawn next_base_spot room_set_broken stage_start_view",
+     "baseSpawnPoints placeAtSpawn nextBaseSpot setRoomBroken stageStartView"},
+    {"Character collision by role and attack",
+     "select_collision_roles collision_attack_ids select_collision_attack",
+     "selectCollisionRoles collisionAttackIds selectCollisionAttack"},
+    {"Collision report, stage collision",
+     "collision_report collision_kinds stage_collision_source_count room_collision_source_count",
+     "collisionReport collisionKinds stageCollisionSourceCount roomCollisionSourceCount"},
+    {"Fly",
+     "fly_enter fly_leave fly_tick",
+     "enterFly leaveFly flyTick"},
+    {"Moving the camera itself",
+     "camera_metrics",
+     "cameraMetrics"},
+    {"Camera state per file",
+     "camera_reset",
+     "resetCamera"},
+    {"Photo camera: finder, focus, dials",
+     "viewfinder camera_mode camera_settings_list camera_set_choices camera_follow_up_of camera_dials_list camera_focus_at camera_focus_lock camera_focus_ring camera_level camera_roll camera_polarizer_turnable camera_polarizer_turn",
+     "viewfinder cameraMode cameraSettings setCameraChoices cameraFollowUps cameraDials cameraFocusAt cameraFocusLock cameraFocusRing cameraLevel cameraRoll cameraPolarizerTurnable"},
+    {"Pictures: PNG, export, RAW",
+     "render_capture render_export capture_dng",
+     "renderCapture renderExportImage writeCaptureDng"},
+    {"Video",
+     "camera_plan_of video_begin video_frame",
+     "cameraPlan beginVideo renderVideoFrame"},
+    {"Settings from the core's schema",
+     "settings_schema apply_settings",
+     "settingsSchema applySettings"},
+    {"Benchmark, build identity, welcome",
+     "benchmark build_identity welcome_text",
+     "benchmarkView buildIdentity welcomeText"},
+    {"Game folder: what is in it, what belongs together",
+     "library_new library_add library_find library_group library_group_title library_companions",
+     "libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
+};
+
+// Functions a shell need not call, and why.
+const std::map<std::string, std::string_view> kNotForShells{
+    {"angle_delta", "view arithmetic; Android has the same steps in its gesture code"},
+    {"api_version", "asked by adapters built against another header"},
+    {"base_room_menu", "the older form of base_room_menu_facts"},
+    {"benchmark_settings", "helper: a line of the report"},
+    {"camera_holds_orientation", "screen rotation, phones"},
+    {"camera_set_polarizer", "helper: restoring a stored angle"},
+    {"character_kit", "library_companions lists it with where each file is"},
+    {"child_effect_bank", "engine adapters"},
+    {"child_meta", "engine adapters"},
+    {"child_texture", "engine adapters"},
+    {"claim_gesture", "touch: two fingers do one thing at a time"},
+    {"close", "freeing"},
+    {"companion_dimmed", "Android's shortcut buttons; menus elsewhere"},
+    {"cutscene_vibration", "vibration, phones"},
+    {"effect_bank_find", "engine adapters"},
+    {"effect_bank_parse", "engine adapters"},
+    {"effect_bank_record", "engine adapters"},
+    {"effect_texture", "engine adapters"},
+    {"end_touch", "touch"},
+    {"export_image_size", "helper of render_export"},
+    {"fling", "view arithmetic; Android has the same steps in its gesture code"},
+    {"gpu_release", "GPU shells free their window's surfaces"},
+    {"gyro_active", "gyroscope, phones"},
+    {"gyro_reset", "gyroscope, phones"},
+    {"gyro_turn", "gyroscope, phones"},
+    {"library_free", "freeing"},
+    {"motion_script_can_play", "helper: the strip already lists playable pairs"},
+    {"motion_script_slot", "helper of the strip"},
+    {"pinch_zoom", "view arithmetic; Android has the same steps in its gesture code"},
+    {"room_animated", "helper"},
+    {"room_sounds_name", "the menu row names the bank"},
+    {"spin_step", "view arithmetic; Android has the same steps in its gesture code"},
+    {"stage_archives", "library_companions names them"},
+    {"stage_sound_archive", "library_companions names it"},
+    {"stage_stem", "helper: names of the archives beside a stage"},
+    {"stick_knob", "touch sticks"},
+    {"test_crash", "debug"},
+    {"texture_decode", "engine adapters"},
+    {"video_frame_size", "helper"},
+    {"view_drag", "view arithmetic; Android has the same steps in its gesture code"},
+    {"view_pan", "view arithmetic; Android has the same steps in its gesture code"},
+    {"view_reset", "view arithmetic; Android has the same steps in its gesture code"},
+    {"view_twist", "view arithmetic; Android has the same steps in its gesture code"},
+    {"walk", "AR walking, Android"},
+    {"walk_active", "AR walking, Android"},
+    {"zoom_step", "touch: Android's two-finger zoom, a wheel has steps"},
+};
+
+Names words(std::string_view text) {
+    std::istringstream in{std::string(text)};
+    Names out;
+    for (std::string word; in >> word;) out.insert(word);
+    return out;
+}
+
+bool identifier(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// What follows `prefix` and is called: "dmc_open(" gives "open".
+void calls_in(std::string_view text, std::string_view prefix, Names* out) {
+    for (std::size_t at = text.find(prefix); at != std::string_view::npos; at = text.find(prefix, at + 1U)) {
+        if (at > 0 && identifier(text[at - 1U])) continue;
+        std::size_t end = at + prefix.size();
+        while (end < text.size() && identifier(text[end])) ++end;
+        std::size_t open = end;
+        while (open < text.size() && text[open] == ' ') ++open;
+        if (open < text.size() && text[open] == '(') out->insert(std::string(text.substr(at + prefix.size(), end - at - prefix.size())));
+    }
+}
+
+std::string read(const fs::path& path) {
+    std::ifstream in{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+
+std::string without_comments(const std::string& text) {
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text.compare(i, 2, "/*") == 0) {
+            i = text.find("*/", i + 2U);
+            if (i == std::string::npos) break;
+            ++i;
+        } else if (text.compare(i, 2, "//") == 0) {
+            i = text.find('\n', i);
+            if (i == std::string::npos) break;
+            out += '\n';
+        } else {
+            out += text[i];
+        }
+    }
+    return out;
+}
+
+Names calls(const fs::path& folder, std::string_view prefix) {
+    Names out;
+    for (const auto& entry : fs::recursive_directory_iterator{folder}) {
+        const std::string kind = entry.path().extension().string();
+        if (kind == ".cpp" || kind == ".h" || kind == ".swift" || kind == ".java") calls_in(without_comments(read(entry.path())), prefix, &out);
+    }
+    return out;
+}
+
+// Memory, lists and versions: no feature by themselves.
+bool plumbing(std::string_view name) {
+    for (const std::string_view end : {"_free", "_count", "_at", "_row", "_card", "_get", "_ready", "_warn", "_title", "_message", "_summary",
+                                       "_actions", "_rows", "_selected"})
+        if (name.ends_with(end)) return true;
+    return false;
+}
+
+}  // namespace
+
+int main() {
+    const fs::path root{DMC_READER_SOURCE_ROOT};
+    const fs::path cpp = root / "app/src/main/cpp";
+    Names api;
+    calls_in(without_comments(read(cpp / "capi/include/dmc_reader.h")), "dmc_", &api);
+    struct Shell final {
+        std::string_view name;
+        bool jni;
+        Names used;
+    };
+    const Shell shells[] = {
+        {"Android", true, calls(root / "app/src/main/java", "NativeBridge.")},
+        {"macOS", false, calls(root / "apple/Sources", "dmc_")},
+        {"Linux + Windows", false, calls(cpp / "desktop", "dmc_")},
+    };
+    std::vector<std::string> problems;
+    if (api.empty()) problems.emplace_back("dmc_reader.h was not read");
+    Names covered;
+    for (const Feature& feature : kFeatures) {
+        for (const std::string& name : words(feature.c_api)) {
+            covered.insert(name);
+            if (!api.contains(name)) problems.push_back(std::string(feature.name) + ": dmc_" + name + " is not in dmc_reader.h");
+        }
+        for (const Shell& shell : shells)
+            for (const std::string& name : words(shell.jni ? feature.jni : feature.c_api))
+                if (!shell.used.contains(name)) problems.push_back(std::string(shell.name) + ": " + std::string(feature.name) + ": no call of " + name);
+    }
+    for (const std::string& name : api)
+        if (!covered.contains(name) && !kNotForShells.contains(name) && !plumbing(name))
+            problems.push_back("dmc_" + name + " is in the API but in no feature of this list");
+    for (const std::string& problem : problems) std::cerr << problem << '\n';
+    if (problems.empty()) std::cout << std::size(kFeatures) << " features, " << std::size(shells) << " shells: level\n";
+    return problems.empty() ? 0 : 1;
+}

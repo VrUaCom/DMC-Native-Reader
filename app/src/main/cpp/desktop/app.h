@@ -138,15 +138,27 @@ private:
     void refresh_after_change();
 
     // Files beside the opened one, the game folder
-    [[nodiscard]] fs::path find_file(const fs::path& folder, const std::string& name);
+    struct Companion {
+        std::string role, file, label;
+        bool start{};
+        fs::path path;  // empty: not found
+    };
+    struct LibraryItem {
+        std::string file, label;
+        fs::path path;
+    };
+    void build_library();
+    void look_beside(const fs::path& folder);
+    [[nodiscard]] std::vector<Companion> companions(const std::string& name);
+    [[nodiscard]] std::vector<LibraryItem> library_group(int group) const;
+    [[nodiscard]] std::vector<Row> library_rows();
     void index_game_folder();
     void set_game_folder(const fs::path& folder);
-    void find_common_effects(const fs::path& near);
-    void find_stage_archives(const fs::path& near, const std::string& stage, int slot, bool effects, bool config,
-                             bool sounds);
+    void find_common_effects();
+    void find_stage_archives(const std::string& stage, int slot, bool effects, bool config, bool sounds);
 
     // Character: kit, looks, parts
-    void load_kit(const fs::path& path);
+    void load_kit(const std::string& name);
     void add_archives(const std::vector<fs::path>& paths);
     void toggle_kit(const KitItem& item);
     [[nodiscard]] bool kit_added(const KitItem& item) const;
@@ -283,9 +295,10 @@ private:
 
     std::string room_name_, base_effects_, base_config_, base_sounds_, common_effects_;
     bool room_shown_{true};
-    fs::path common_folder_, game_folder_;
-    std::map<std::string, fs::path> game_index_;
-    std::vector<fs::path> game_rooms_;
+    fs::path common_folder_, game_folder_, near_folder_;
+    std::vector<fs::path> game_files_;
+    struct LibraryFree { void operator()(dmc_library* library) const { dmc_library_free(library); } };
+    std::unique_ptr<dmc_library, LibraryFree> library_;
 
     bool flying_{};
     std::set<int> held_;

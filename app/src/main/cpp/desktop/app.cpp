@@ -41,7 +41,7 @@ App::App(Host& host, int width, int height) : host_{host} {
     if (const std::string folder = stored("game.folder"); !folder.empty()) {
         game_folder_ = from_utf8(folder);
         index_game_folder();
-        if (const fs::path file = find_file({}, "static_effect.pac"); !file.empty()) find_common_effects(file);
+        find_common_effects();
     }
     restore_preset(false);
     if (!report.empty()) show_text("The last run closed", report);
@@ -159,10 +159,11 @@ void App::open(const fs::path& path) {
     dmc_stage_config_clear(1);
     dmc_room_sounds_clear(1);
     show(adopt(result.session), title.empty() ? name : title);
-    load_kit(path);
-    find_common_effects(path);
+    look_beside(path.parent_path());
+    load_kit(name);
+    find_common_effects();
     if (result.opened_as == DMC_OPENED_STAGE) {
-        find_stage_archives(path, name, 1, true, true, true);
+        find_stage_archives(name, 1, true, true, true);
         reset_view();
     }
     if (describe) say(name + " closed the Reader last time: shown as its description.");
@@ -292,55 +293,76 @@ void App::refresh_after_change() {
 
 // ---- Files beside the opened one, the game folder -----------------------------
 
-fs::path App::find_file(const fs::path& folder, const std::string& name) {
-    if (name.empty()) return {};
-    const std::string wanted = lower(name);
+// One folder of the library: its files, and what is below it.
+static void walk(const fs::path& root, int depth, std::vector<fs::path>* out) {
     std::error_code error;
-    if (!folder.empty())
-        for (fs::directory_iterator at{folder, error}, end; !error && at != end; at.increment(error))
-            if (lower(utf8(at->path().filename())) == wanted) return at->path();
-    const auto found = game_index_.find(wanted);
-    return found == game_index_.end() ? fs::path{} : found->second;
+    std::vector<fs::path> folders;
+    for (fs::directory_iterator at{root, fs::directory_options::skip_permission_denied, error}, end; !error && at != end; at.increment(error)) {
+        std::error_code ignored;
+        if (at->is_directory(ignored)) folders.push_back(at->path());
+        else out->push_back(at->path());
+    }
+    if (depth > 0)
+        for (const fs::path& folder : folders) walk(folder, depth - 1, out);
+}
+
+// The files beside the opened one, then those of the game folder.
+void App::build_library() {
+    library_.reset(dmc_library_new());
+    std::vector<fs::path> files;
+    if (!near_folder_.empty()) walk(near_folder_, 0, &files);
+    files.insert(files.end(), game_files_.begin(), game_files_.end());
+    for (const fs::path& file : files)
+        if (!dmc_library_add(library_.get(), utf8(file.filename()).c_str(), utf8(file.parent_path()).c_str(), utf8(file).c_str())) break;
+}
+
+void App::look_beside(const fs::path& folder) {
+    if (library_ && folder == near_folder_) return;
+    near_folder_ = folder;
+    build_library();
+}
+
+std::vector<App::Companion> App::companions(const std::string& name) {
+    std::vector<Companion> out;
+    for (const std::string& line : take_strings(dmc_library_companions(library_.get(), name.c_str(), utf8(near_folder_).c_str()))) {
+        const auto field = split_tabs(line, 5);
+        if (field.size() == 5) out.push_back({field[0], field[1], field[2], field[3] == "1", from_utf8(field[4])});
+    }
+    return out;
+}
+
+std::vector<App::LibraryItem> App::library_group(int group) const {
+    std::vector<LibraryItem> out;
+    for (const std::string& line : take_strings(dmc_library_group(library_.get(), group))) {
+        const auto field = split_tabs(line, 3);
+        if (field.size() == 3) out.push_back({field[0], field[1], from_utf8(field[2])});
+    }
+    return out;
 }
 
 void App::index_game_folder() {
-    game_index_.clear();
-    game_rooms_.clear();
-    if (game_folder_.empty()) return;
-    std::error_code error;
-    std::size_t seen = 0;
-    fs::recursive_directory_iterator at{game_folder_, fs::directory_options::skip_permission_denied, error}, end;
-    for (; !error && at != end && seen < 40'000U; at.increment(error), ++seen) {
-        std::error_code ignored;
-        if (at->is_directory(ignored)) {
-            if (at.depth() >= 3) at.disable_recursion_pending();
-            continue;
-        }
-        game_index_.try_emplace(lower(utf8(at->path().filename())), at->path());
+    game_files_.clear();
+    if (!game_folder_.empty()) {
+        walk(game_folder_, DMC_LIBRARY_MAX_DEPTH, &game_files_);
+        if (game_files_.empty()) say("The game folder " + utf8(game_folder_) + " has no files the Reader can read.");
     }
-    // A room is stNNN.pac; its _effect, cfg and _objects archives are not.
-    for (const auto& [name, path] : game_index_)
-        if (name.size() == 9 && name.starts_with("st") && name.ends_with(".pac") &&
-            std::all_of(name.begin() + 2, name.begin() + 5, [](char c) { return c >= '0' && c <= '9'; }))
-            game_rooms_.push_back(path);
-    if (game_index_.empty()) say("The game folder " + utf8(game_folder_) + " has no files the Reader can read.");
+    build_library();
 }
 
 void App::set_game_folder(const fs::path& folder) {
     game_folder_ = folder;
     store("game.folder", utf8(folder));
     index_game_folder();
-    if (common_effects_.empty())
-        if (const fs::path file = find_file({}, "static_effect.pac"); !file.empty()) find_common_effects(file);
+    if (common_effects_.empty()) find_common_effects();
     dirty_ = true;
 }
 
-// The game's common effect bank from the folder of the file opened, once per folder.
-void App::find_common_effects(const fs::path& near) {
-    const fs::path folder = near.parent_path();
-    if (!common_effects_.empty() && common_folder_ == folder) return;
-    const fs::path file = find_file(folder, "static_effect.pac");
-    if (file.empty() || (!common_effects_.empty() && file.parent_path() != folder)) return;
+// The game's common effect bank, once per folder of the files opened.
+void App::find_common_effects() {
+    if (!common_effects_.empty() && common_folder_ == near_folder_) return;
+    fs::path file;
+    if (char* handle = dmc_library_find(library_.get(), "static_effect.pac", utf8(near_folder_).c_str())) file = from_utf8(take(handle));
+    if (file.empty() || (!common_effects_.empty() && file.parent_path() != near_folder_)) return;
     const auto bytes = read_file(file);
     if (!bytes) return;
     const std::string name = utf8(file.filename());
@@ -352,44 +374,30 @@ void App::find_common_effects(const fs::path& near) {
     }
 }
 
-void App::find_stage_archives(const fs::path& near, const std::string& stage, int slot, bool effects, bool config,
-                              bool sounds) {
-    char* effects_name = nullptr;
-    char* config_name = nullptr;
-    if (!dmc_stage_archives(stage.c_str(), &effects_name, &config_name)) return;
-    const std::string want_effects = take(effects_name), want_config = take(config_name);
-    const std::string want_sounds = sounds ? take(dmc_stage_sound_archive(stage.c_str())) : std::string{};
-    const fs::path folder = near.parent_path();
+void App::find_stage_archives(const std::string& stage, int slot, bool effects, bool config, bool sounds) {
     std::string found, missing;
-    const auto add = [](std::string& list, const std::string& name) { list += (list.empty() ? "" : ", ") + name; };
-    if (effects) {
-        const fs::path file = find_file(folder, want_effects);
-        const auto bytes = file.empty() ? std::nullopt : read_file(file);
-        char* detail = bytes ? dmc_room_effects_load(want_effects.c_str(), bytes->data(), bytes->size(), slot) : nullptr;
-        add(detail != nullptr ? found : missing, want_effects);
-        if (detail != nullptr && slot == 0) base_effects_ = want_effects;
-        dmc_string_free(detail);
-    }
-    if (config) {
-        const fs::path file = find_file(folder, want_config);
-        const auto bytes = file.empty() ? std::nullopt : read_file(file);
+    bool any = false;
+    for (const Companion& item : companions(stage)) {
+        const bool effect = item.role == "effects", settings = item.role == "config", sound = item.role == "sounds";
+        if (!((effect && effects) || (settings && config) || (sound && sounds))) continue;
+        any = true;
+        const auto bytes = item.path.empty() ? std::nullopt : read_file(item.path);
         bool ok = false;
-        if (bytes) {
-            dmc_outcome outcome = dmc_stage_config_load(want_config.c_str(), bytes->data(), bytes->size(), slot);
+        if (bytes && settings) {
+            dmc_outcome outcome = dmc_stage_config_load(item.file.c_str(), bytes->data(), bytes->size(), slot);
             ok = outcome.ok;
             dmc_outcome_free(&outcome);
+        } else if (bytes) {
+            char* detail = effect ? dmc_room_effects_load(item.file.c_str(), bytes->data(), bytes->size(), slot)
+                                  : dmc_room_sounds_load(item.file.c_str(), bytes->data(), bytes->size(), slot);
+            ok = detail != nullptr;
+            dmc_string_free(detail);
         }
-        add(ok ? found : missing, want_config);
-        if (ok && slot == 0) base_config_ = want_config;
+        std::string& list = ok ? found : missing;
+        list += (list.empty() ? "" : ", ") + item.file;
+        if (ok && slot == 0) (effect ? base_effects_ : settings ? base_config_ : base_sounds_) = item.file;
     }
-    if (sounds && !want_sounds.empty()) {
-        const fs::path file = find_file(folder, want_sounds);
-        const auto bytes = file.empty() ? std::nullopt : read_file(file);
-        char* detail = bytes ? dmc_room_sounds_load(want_sounds.c_str(), bytes->data(), bytes->size(), slot) : nullptr;
-        add(detail != nullptr ? found : missing, want_sounds);
-        if (detail != nullptr && slot == 0) base_sounds_ = want_sounds;
-        dmc_string_free(detail);
-    }
+    if (!any) return;
     std::string text = message_;
     if (!found.empty()) text += (text.empty() ? "" : "\n") + std::string{"Loaded with it: "} + found;
     if (!missing.empty())
@@ -401,15 +409,11 @@ void App::find_stage_archives(const fs::path& near, const std::string& stage, in
 
 // ---- Character: kit, looks, parts -----------------------------------------------
 
-void App::load_kit(const fs::path& path) {
+void App::load_kit(const std::string& name) {
     kit_.clear();
-    for (const std::string& line : take_strings(dmc_character_kit(utf8(path.filename()).c_str()))) {
-        std::vector<std::string> field;
-        std::istringstream in(line);
-        for (std::string part; std::getline(in, part, '\t');) field.push_back(part);
-        if (field.size() != 4) continue;
-        kit_.push_back({field[0], field[1], field[2], field[3] == "1", find_file(path.parent_path(), field[1])});
-    }
+    for (Companion& item : companions(name))
+        if (item.role == "weapon" || item.role == "motions" || item.role == "dt")
+            kit_.push_back({item.role, item.file, item.label, item.start, item.path});
     std::vector<fs::path> start;
     std::string missing;
     for (const KitItem& item : kit_) {
@@ -756,7 +760,8 @@ void App::load_room(const fs::path& path, bool remember) {
     if (!keep_sounds) { dmc_room_sounds_clear(0); base_sounds_.clear(); }
     const bool effects = !change.keep_effects, config = !change.keep_config;
     dmc_room_change_free(&change);
-    find_stage_archives(path, file->name, 0, effects, config, !keep_sounds);
+    look_beside(path.parent_path());
+    find_stage_archives(file->name, 0, effects, config, !keep_sounds);
     refresh_after_change();
 }
 

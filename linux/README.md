@@ -13,17 +13,17 @@ The Linux desktop application uses standard **X11 (Xlib / XShm / XPutImage)** fo
 ### Ubuntu / Debian / Linux Mint / Pop!_OS
 ```sh
 sudo apt update
-sudo apt install build-essential cmake libx11-dev libxext-dev
+sudo apt install build-essential cmake libx11-dev libxext-dev libegl-dev libgles-dev
 ```
 
 ### Fedora / RHEL / AlmaLinux / Rocky Linux
 ```sh
-sudo dnf install gcc-c++ cmake libX11-devel libXext-devel
+sudo dnf install gcc-c++ cmake libX11-devel libXext-devel mesa-libEGL-devel mesa-libGLES-devel
 ```
 
 ### Arch Linux / Manjaro
 ```sh
-sudo pacman -S base-devel cmake libx11 libxext
+sudo pacman -S base-devel cmake libx11 libxext libglvnd
 ```
 
 ### Optional GUI File Dialog Helpers

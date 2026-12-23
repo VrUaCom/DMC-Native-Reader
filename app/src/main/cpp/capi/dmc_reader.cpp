@@ -32,6 +32,7 @@
 #include "dmcresource/frame_profile.h"
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
+#include "dmcresource/spider/game_library.h"
 #include "dmcresource/view_gpu.h"
 #include "dmcresource/view_renderer.h"
 #include "dmcresource/view_gesture.h"
@@ -346,6 +347,55 @@ namespace {
 const bool kMetalInstalled = (dmc_install_metal_view_backend(), true);
 }  // namespace
 #endif
+
+struct dmc_library {
+    dmcresource::spider::GameLibrary files;
+};
+
+dmc_library* dmc_library_new(void) {
+    try { return new dmc_library; } catch (...) { return nullptr; }
+}
+void dmc_library_free(dmc_library* library) { delete library; }
+
+bool dmc_library_add(dmc_library* library, const char* name, const char* folder, const char* handle) {
+    try {
+        return library != nullptr && library->files.add(text_or_empty(name), text_or_empty(folder), text_or_empty(handle));
+    } catch (...) { return false; }
+}
+
+size_t dmc_library_count(const dmc_library* library) { return library != nullptr ? library->files.size() : 0U; }
+
+char* dmc_library_find(const dmc_library* library, const char* name, const char* near_folder) {
+    try {
+        const auto* found = library != nullptr ? library->files.find(text_or_empty(name), text_or_empty(near_folder)) : nullptr;
+        return found != nullptr ? copy_string(found->handle) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_library_group_title(int group) {
+    return copy_string(std::string(dmcresource::spider::library_group_title(static_cast<dmcresource::spider::LibraryGroup>(group))));
+}
+
+dmc_strings* dmc_library_group(const dmc_library* library, int group) {
+    try {
+        auto out = std::make_unique<dmc_strings>();
+        if (library != nullptr)
+            for (const auto* file : library->files.group(static_cast<dmcresource::spider::LibraryGroup>(group)))
+                out->items.push_back(file->name + "\t" + file->label + "\t" + file->handle);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder) {
+    try {
+        auto out = std::make_unique<dmc_strings>();
+        if (library != nullptr)
+            for (const auto& entry : library->files.companions(text_or_empty(opened), text_or_empty(near_folder)))
+                out->items.push_back(entry.role + "\t" + entry.file + "\t" + entry.label + "\t" + (entry.start ? "1" : "0") +
+                                     "\t" + entry.handle);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
 
 dmc_strings* dmc_character_kit(const char* archive_name) {
     try {

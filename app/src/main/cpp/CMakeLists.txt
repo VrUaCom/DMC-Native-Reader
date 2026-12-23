@@ -195,6 +195,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     spider/companion_menu.cpp
     spider/collision_report.cpp
     spider/camera.cpp
+    spider/game_library.cpp
     view_renderer.cpp
 )
 
@@ -510,6 +511,25 @@ if(NOT ANDROID AND NOT APPLE)
         endif()
         dmc_native_reader_require_cpp23(dmc_native_reader_desktop PRIVATE)
     else()
+        # The graphics chip: Android's OpenGL ES 3 renderer, where the headers
+        # are installed (libegl-dev libgles-dev); else the software one.
+        option(DMC_NATIVE_READER_GLES "Draw the Linux window with OpenGL ES 3" ON)
+        find_path(DMC_GLES_INCLUDE GLES3/gl3.h)
+        find_path(DMC_EGL_INCLUDE EGL/egl.h)
+        find_library(DMC_GLES_LIBRARY GLESv2)
+        find_library(DMC_EGL_LIBRARY EGL)
+        if(DMC_NATIVE_READER_GLES AND DMC_GLES_INCLUDE AND DMC_EGL_INCLUDE AND DMC_GLES_LIBRARY AND DMC_EGL_LIBRARY)
+            add_library(dmc_native_reader_gles STATIC desktop/gpu_gles.cpp android/gles_view_backend.cpp)
+            target_include_directories(dmc_native_reader_gles
+                PUBLIC desktop
+                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${DMC_GLES_INCLUDE} ${DMC_EGL_INCLUDE})
+            target_compile_definitions(dmc_native_reader_gles PUBLIC DMC_NATIVE_READER_GLES=1)
+            target_link_libraries(dmc_native_reader_gles PUBLIC DMCNativeReader::Core
+                PRIVATE ${DMC_GLES_LIBRARY} ${DMC_EGL_LIBRARY})
+            dmc_native_reader_require_cpp23(dmc_native_reader_gles PRIVATE)
+        else()
+            message(STATUS "OpenGL ES 3 not used: the Linux window draws in software")
+        endif()
         find_package(X11)
         if(X11_FOUND)
             add_executable(dmc_native_reader_linux desktop/host_x11.cpp)
@@ -517,6 +537,9 @@ if(NOT ANDROID AND NOT APPLE)
                 dmc_native_reader_desktop_app Threads::Threads ${X11_LIBRARIES})
             target_include_directories(dmc_native_reader_linux PRIVATE ${X11_INCLUDE_DIR})
             dmc_native_reader_require_cpp23(dmc_native_reader_linux PRIVATE)
+            if(TARGET dmc_native_reader_gles)
+                target_link_libraries(dmc_native_reader_linux PRIVATE dmc_native_reader_gles)
+            endif()
         else()
             message(STATUS "libX11 not found: the Linux desktop window is not built")
         endif()
@@ -548,7 +571,7 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
         em028_corpus_contract effect_visualization gdata_legacy mod_spatial_adapter module_registry
         png_export_session ptx_model_texture ptx_runtime_compat ptx_transaction render_scene scm_authority
         spider_event_execution spider_model_execution uv_gallery session_inspection tm2_legacy workspace_graph
-        effect_runtime motion_playback pac_assembly player_coat particle generator enemy_effects ptx_single_level bcn_formats gallery_mosaic texture_reencode_action gpu_view_frame view_benchmark fly_camera font stage_config families camera_control demo video photo_camera nr_shaders effect_sites game_material game_lights file_health viewer_settings crash_recorder text_utf8 view_gesture slot_inflate ptx_rgba object_visibility coat_states texture_override
+        effect_runtime motion_playback pac_assembly player_coat particle generator enemy_effects ptx_single_level bcn_formats gallery_mosaic texture_reencode_action gpu_view_frame view_benchmark fly_camera font stage_config families camera_control demo video photo_camera nr_shaders effect_sites game_material game_lights file_health viewer_settings crash_recorder text_utf8 view_gesture slot_inflate ptx_rgba object_visibility coat_states texture_override game_library shell_parity
     )
     set(_dmc_native_reader_tests_unique ${DMC_NATIVE_READER_TESTS})
     list(REMOVE_DUPLICATES _dmc_native_reader_tests_unique)
@@ -588,12 +611,23 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
     endif()
     add_test(NAME c_api COMMAND c_api_test)
 
+    target_compile_definitions(shell_parity_test PRIVATE
+        DMC_READER_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
+
     # The desktop shell (Linux, Windows) driven without a window.
     if(TARGET dmc_native_reader_desktop_app)
         add_executable(desktop_shell_test ../../test/native/desktop_shell_test.cpp)
         target_link_libraries(desktop_shell_test PRIVATE dmc_native_reader_desktop_app)
         dmc_native_reader_require_cpp23(desktop_shell_test PRIVATE)
         add_test(NAME desktop_shell COMMAND desktop_shell_test)
+        # The same run drawn by the graphics chip (an emulated one will do).
+        if(TARGET dmc_native_reader_gles)
+            add_executable(desktop_shell_gpu_test ../../test/native/desktop_shell_test.cpp)
+            target_link_libraries(desktop_shell_gpu_test PRIVATE dmc_native_reader_desktop_app dmc_native_reader_gles)
+            dmc_native_reader_require_cpp23(desktop_shell_gpu_test PRIVATE)
+            add_test(NAME desktop_shell_gpu COMMAND desktop_shell_gpu_test)
+            set_tests_properties(desktop_shell_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "DMC_READER_GPU=1;EGL_PLATFORM=surfaceless")
+        endif()
     endif()
 
     # Decoded payloads for an engine (API v4): textures and effect banks from bytes.

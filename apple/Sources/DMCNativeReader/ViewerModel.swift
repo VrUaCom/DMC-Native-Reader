@@ -117,6 +117,11 @@ final class ViewerModel: ObservableObject {
                 self.variants = opened.openedAs == .assembledPac ? ReaderSession.variantNames(name) : []
                 self.sourceURL = url
                 self.dtBody = nil
+                // The set of the stage opened before does not stay with this file.
+                dmc_room_effects_clear(1)
+                dmc_stage_config_clear(1)
+                dmc_room_sounds_clear(1)
+                self.stageSounds = []
                 self.loadKit(name: name, near: url)
                 self.staged.removeAll()
                 self.stagedMotions.removeAll()
@@ -124,7 +129,8 @@ final class ViewerModel: ObservableObject {
                 // An opened stage brings its own effect bank and configuration from beside it.
                 self.findCommonEffects(near: url)
                 if opened.openedAs == .stage {
-                    self.findStageArchives(near: url, stage: name, slot: 1, effects: true, config: true)
+                    self.findStageArchives(near: url, stage: name, slot: 1, effects: true, config: true, sounds: true)
+                    self.stageSounds = Self.soundRows(slot: 1)
                 }
             case .failure(let failure):
                 self.message = failure.message
@@ -585,15 +591,19 @@ final class ViewerModel: ObservableObject {
     /// The base room's four archives (RoomParts.swift) and its sound bank's sounds.
     @Published var roomParts: [RoomPart] = []
     @Published var roomSounds: [MenuRow] = []
+    /// The opened stage's own sounds (slot 1); `roomSounds` are the base room's.
+    @Published var stageSounds: [MenuRow] = []
     var baseSoundsName: String?
     /// The game folder (GameFolder.swift): where missing archives are looked for, and its rooms.
     @Published var gameFolder: URL? = ViewerModel.storedGameFolder()
-    @Published var gameRooms: [URL] = []
-    var gameIndex: [String: URL]?
+    @Published var libraryGroups: [GameLibrary.Group] = []
+    var library: GameLibrary?
+    var gameFiles: [URL] = []
+    var nearFolder: URL?
 
     /// One sound of the base room's sound bank (snd_rNNN.pac), played like a file's.
-    func playRoomSound(_ row: MenuRow) {
-        var pcm = dmc_room_sound_pcm(0, Int32(row.id))
+    func playRoomSound(_ row: MenuRow, slot: Int = 0) {
+        var pcm = dmc_room_sound_pcm(Int32(slot), Int32(row.id))
         defer { dmc_pcm_free(&pcm) }
         let text = pcm.message.map { String(cString: $0) } ?? ""
         guard pcm.sample_count > 0, let samples = pcm.samples else {
@@ -1064,7 +1074,7 @@ struct ChildFile: Identifiable, Hashable {
     var id: Int { index }
 }
 
-/// One PAC of a character's kit (dmc_character_kit); `url` when it is beside the opened file.
+/// One PAC of a character's kit (dmc_library_companions); `url` when it was found.
 struct KitItem: Identifiable, Hashable {
     let kind: String
     let file: String
