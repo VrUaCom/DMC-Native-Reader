@@ -41,7 +41,9 @@ cmake -S "$repo/app/src/main/cpp" -B "$build" \
     -DDMC_NATIVE_READER_BUILD_TESTS="$BUILD_TESTS"
 
 echo "== Building binaries (-j $jobs)"
-if cmake --build "$build" --target help 2>/dev/null | grep -q "\<dmc_native_reader_linux\>"; then
+# Read whole, not piped into grep -q: with pipefail an early exit of grep fails the test.
+targets="$(cmake --build "$build" --target help 2>/dev/null || true)"
+if [[ "$targets" == *dmc_native_reader_linux* ]]; then
     cmake --build "$build" --target dmc_native_reader_linux dmc_native_reader_cli -j "$jobs"
     cp "$build/dmc_native_reader_linux" "$bin_dir/"
     cp "$build/dmc_native_reader_cli" "$bin_dir/"

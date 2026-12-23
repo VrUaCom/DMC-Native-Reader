@@ -3,6 +3,7 @@
 #include "png_io.h"
 
 #if defined(_WIN32)
+#include <cstdio>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -595,6 +596,18 @@ std::vector<Row> App::scene_rows() {
             }
             const std::string title = copy(dmc_report_title(text));
             dmc_report_free(text);
+            if (!attack) {
+                std::vector<dmc_collision_kind> kinds(dmc_collision_kinds(session_.get(), nullptr, 0));
+                kinds.resize(std::min(kinds.size(), dmc_collision_kinds(session_.get(), kinds.data(), kinds.size())));
+                if (!kinds.empty()) lines.push_back(heading("Kinds shown now: " + std::to_string(kinds.size())));
+                for (const dmc_collision_kind& kind : kinds) {
+                    char line[96];
+                    std::snprintf(line, sizeof line, "0x%08X  %zu records", static_cast<unsigned>(kind.flags), kind.count);
+                    lines.push_back(note(line, kind.rgb));
+                    std::snprintf(line, sizeof line, "    floor %zu / wall %zu / ceiling %zu", kind.floors, kind.walls, kind.ceilings);
+                    lines.push_back(note(line));
+                }
+            }
             show_panel(title, [lines] { return lines; });
         };
         if (has(kBitHitboxes)) rows.push_back(action("Character collision report", [report] { report(true); }));
