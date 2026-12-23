@@ -42,7 +42,7 @@ dmc_view App::frame_view() const {
     if (has(kBitUvMapView)) {
         flags = render_flag(RenderFlag::UvLayout);
     } else {
-        if (applied_.shadows) flags |= render_flag(RenderFlag::Shadows);
+        if (shadows_shown()) flags |= render_flag(RenderFlag::Shadows);
         if (!room_name_.empty() && room_shown_) flags |= render_flag(RenderFlag::Room);
     }
     if (roles_) flags |= render_flag(RenderFlag::Collision);
@@ -313,13 +313,134 @@ void App::hide_collision() {
     frame_dirty_ = true;
 }
 
-void App::cycle_hitboxes() {
-    if (!has(kBitHitboxes)) return say("This file has no attack collision.");
-    if (!roles_ || *roles_ != DMC_COLLISION_HIT) return show_roles(DMC_COLLISION_HIT, -1);
-    const auto at = std::find(attacks_.begin(), attacks_.end(), attack_);
-    const auto next = attack_ == -1 ? attacks_.begin() : at == attacks_.end() ? at : at + 1;
-    if (next == attacks_.end()) hide_collision();
-    else show_roles(DMC_COLLISION_HIT, *next);
+// The steps are the core's (spider/tool_bar.h), the same as on every shell.
+void App::hitbox_step(char* (*step)(dmc_session*, int*)) {
+    if (!session_) return;
+    int view = hitbox_view();
+    const std::string text = take(step(session_.get(), &view));
+    attacks_.assign(dmc_collision_attack_ids(session_.get(), nullptr, 0), 0);
+    dmc_collision_attack_ids(session_.get(), attacks_.data(), attacks_.size());
+    if (view == DMC_HITBOXES_HIDDEN) roles_.reset();
+    else roles_ = view == DMC_HITBOXES_BODY ? kBodyRoles : static_cast<std::uint32_t>(DMC_COLLISION_HIT);
+    attack_ = view >= 0 ? view : -1;
+    say(text);
+    frame_dirty_ = true;
+}
+
+int App::hitbox_view() const {
+    return !roles_ ? DMC_HITBOXES_HIDDEN : *roles_ == kBodyRoles ? DMC_HITBOXES_BODY : attack_;
+}
+
+// ---- The bar of view tools ------------------------------------------------------
+
+void App::build_tools() {
+    tools_.clear();
+    dmc_tool_facts facts{};
+    facts.uv_view = has(kBitUvMapView);
+    facts.wireframe = wireframe_;
+    facts.bones = bones_;
+    facts.shadows = shadows_shown();
+    facts.stage_collision = stage_collision_;
+    facts.sound_playing = sound_on();
+    facts.flying = flying_;
+    facts.info_shown = !panels_.empty() && panels_.front().title == "Info";
+    facts.hitboxes = hitbox_view();
+    int x = tools_rect_.x + 8, y = tools_rect_.y + 6;
+    for (const std::string& line : take_strings(dmc_tool_bar(session_.get(), &facts))) {
+        const auto field = split_tabs(line, 6);
+        if (field.size() != 6) continue;
+        const int w = text_width(field[2]) + 18;
+        tools_.push_back({{field[2], {x, y, w, kTools - 12}, true, field[5] == "1", {}}, std::atoi(field[0].c_str()), field[3], field[4]});
+        x += w + 6;
+    }
+}
+
+void App::run_tool(int id) {
+    switch (id) {
+        case DMC_TOOL_OPEN: return run_companion(kOpenFile);
+        case DMC_TOOL_RESET: reset_view(); break;
+        case DMC_TOOL_EXPORT_PNG: return save_picture(false);
+        case DMC_TOOL_WIREFRAME: wireframe_ = !wireframe_; say(wireframe_ ? "Wireframe" : "Wireframe off"); break;
+        case DMC_TOOL_BONES: bones_ = !bones_; say(bones_ ? "Bones shown" : "Bones hidden"); break;
+        case DMC_TOOL_SHADOWS: shadows_ = !shadows_shown(); say(shadows_shown() ? "Shadows shown" : "Shadows hidden"); break;
+        case DMC_TOOL_HITBOXES: return hitbox_step(dmc_next_hitboxes);
+        case DMC_TOOL_BODY_COLLISION: return hitbox_step(dmc_toggle_body_collision);
+        case DMC_TOOL_STAGE_COLLISION:
+            stage_collision_ = !stage_collision_;
+            say(stage_collision_ ? "Stage collision shown" : "Stage collision hidden (still active)");
+            break;
+        case DMC_TOOL_SOUND:
+            if (sound_on()) stop_sound();
+            else if (const auto sounds = take_menu(dmc_sound_menu(session_.get())); !sounds.empty()) play_file_sound(sounds.front().id);
+            break;
+        case DMC_TOOL_FLY: return toggle_fly();
+        case DMC_TOOL_BREAK_ROOM:
+            broken_ = !broken_;
+            dmc_room_set_broken(broken_);
+            say(broken_ ? "Stage objects broken" : "Stage objects intact");
+            refresh_after_change();
+            break;
+        case DMC_TOOL_UV_MAPS: return open_uv_maps();
+        case DMC_TOOL_GAME_CAMERA: return run_companion(kGameCamera);
+        case DMC_TOOL_INFO: return toggle_panel("Info", [this] { return info_rows(); });
+        default: break;
+    }
+    frame_dirty_ = dirty_ = true;
+}
+
+// The right button on a tool: the list or report behind it.
+void App::show_tool_detail(int id) {
+    switch (id) {
+        case DMC_TOOL_WIREFRAME: return show_text("Meshes", take(dmc_inspect(session_.get(), 2)));
+        case DMC_TOOL_BONES: return show_text("Hierarchy", take(dmc_inspect(session_.get(), 3)));
+        case DMC_TOOL_UV_MAPS: return show_text("UV", take(dmc_inspect(session_.get(), 1)));
+        case DMC_TOOL_HITBOXES:
+        case DMC_TOOL_BODY_COLLISION: return show_collision_report(true);
+        case DMC_TOOL_STAGE_COLLISION: return show_collision_report(false);
+        case DMC_TOOL_SOUND: return show_panel("Sounds", [this] {
+            std::vector<Row> rows;
+            for (const MenuRow& item : take_menu(dmc_sound_menu(session_.get())))
+                rows.push_back(action(item.label, [this, sound = item.id] { play_file_sound(sound); }));
+            return rows;
+        });
+        default: return;
+    }
+}
+
+void App::show_collision_report(bool attack) {
+    dmc_report* text = dmc_collision_report(session_.get(), attack);
+    if (text == nullptr) return say("No collision to report.");
+    std::vector<Row> lines;
+    for (std::string& line : wrap(copy(dmc_report_summary(text)), 45)) lines.push_back(note(std::move(line)));
+    for (std::size_t i = 0; i < dmc_report_group_count(text); ++i) {
+        const dmc_report_group* group = dmc_report_group_at(text, i);
+        const auto colour = group->rgb >= 0 ? static_cast<std::uint32_t>(group->rgb) : 0U;
+        Row title = heading(copy(group->heading));
+        title.colour = colour;
+        lines.push_back(std::move(title));
+        for (std::string& line : wrap(copy(group->lines), 45)) lines.push_back(note(std::move(line)));
+    }
+    const std::string title = copy(dmc_report_title(text));
+    dmc_report_free(text);
+    if (!attack) {
+        std::vector<dmc_collision_kind> kinds(dmc_collision_kinds(session_.get(), nullptr, 0));
+        kinds.resize(std::min(kinds.size(), dmc_collision_kinds(session_.get(), kinds.data(), kinds.size())));
+        if (!kinds.empty()) lines.push_back(heading("Kinds shown now: " + std::to_string(kinds.size())));
+        for (const dmc_collision_kind& kind : kinds) {
+            char line[96];
+            std::snprintf(line, sizeof line, "0x%08X  %zu records", static_cast<unsigned>(kind.flags), kind.count);
+            lines.push_back(note(line, kind.rgb));
+            std::snprintf(line, sizeof line, "    floor %zu / wall %zu / ceiling %zu", kind.floors, kind.walls, kind.ceilings);
+            lines.push_back(note(line));
+        }
+    }
+    show_panel(title, [lines] { return lines; });
+}
+
+void App::open_uv_maps() {
+    Session gallery = adopt(dmc_open_uv_gallery(session_.get()));
+    if (!gallery) return say("UV maps unavailable: incomplete bindings.");
+    push(std::move(gallery), title_ + " UV");
 }
 
 // ---- Panels ---------------------------------------------------------------------
@@ -494,11 +615,8 @@ std::vector<Row> App::model_rows() {
     if (const auto sounds = take_menu(dmc_sound_menu(session_.get())); !sounds.empty()) {
         rows.push_back(heading("Sounds"));
         for (const MenuRow& item : sounds)
-            rows.push_back(action(item.label, [this, id = item.id] {
-                dmc_pcm pcm = dmc_sound_pcm(session_.get(), id);
-                play_pcm(pcm);
-            }));
-        rows.push_back(action("Stop the sound", [this] { host_.stop_audio(); }));
+            rows.push_back(action(item.label, [this, id = item.id] { play_file_sound(id); }));
+        rows.push_back(action("Stop the sound", [this] { stop_sound(); }));
     }
     return rows;
 }
@@ -556,7 +674,7 @@ std::vector<Row> App::room_rows() {
     if (const auto sounds = take_menu(dmc_room_sound_menu(0)); !sounds.empty())
         rows.push_back(action("Room sounds", [this] {
             show_panel("Room sounds", [this] {
-                std::vector<Row> out{action("Stop the sound", [this] { host_.stop_audio(); })};
+                std::vector<Row> out{action("Stop the sound", [this] { stop_sound(); })};
                 for (const MenuRow& item : take_menu(dmc_room_sound_menu(0)))
                     out.push_back(action(item.label, [this, id = item.id] {
                         dmc_pcm pcm = dmc_room_sound_pcm(0, id);
@@ -595,9 +713,9 @@ std::vector<Row> App::scene_rows() {
         }));
         if (has(kBitHitboxes)) {
             rows.push_back(heading("Character collision"));
-            rows.push_back(action("Next hitboxes", [this] { cycle_hitboxes(); }, "H"));
+            rows.push_back(action("Next hitboxes", [this] { hitbox_step(dmc_next_hitboxes); }, "H"));
             rows.push_back(toggle_row("Body (hurt + push)", roles_ == kBodyRoles, [this] {
-                if (roles_ == kBodyRoles) hide_collision(); else show_roles(kBodyRoles, -1);
+                hitbox_step(dmc_toggle_body_collision);
             }));
             if (roles_) {
                 for (const int id : attacks_) {
@@ -608,40 +726,11 @@ std::vector<Row> App::scene_rows() {
                 rows.push_back(action("Hide the collision", [this] { hide_collision(); }));
             }
         }
-        const auto report = [this](bool attack) {
-            dmc_report* text = dmc_collision_report(session_.get(), attack);
-            if (text == nullptr) return say("No collision to report.");
-            std::vector<Row> lines;
-            for (std::string& line : wrap(copy(dmc_report_summary(text)), 45)) lines.push_back(note(std::move(line)));
-            for (std::size_t i = 0; i < dmc_report_group_count(text); ++i) {
-                const dmc_report_group* group = dmc_report_group_at(text, i);
-                const auto colour = group->rgb >= 0 ? static_cast<std::uint32_t>(group->rgb) : 0U;
-                Row title = heading(copy(group->heading));
-                title.colour = colour;
-                lines.push_back(std::move(title));
-                for (std::string& line : wrap(copy(group->lines), 45)) lines.push_back(note(std::move(line)));
-            }
-            const std::string title = copy(dmc_report_title(text));
-            dmc_report_free(text);
-            if (!attack) {
-                std::vector<dmc_collision_kind> kinds(dmc_collision_kinds(session_.get(), nullptr, 0));
-                kinds.resize(std::min(kinds.size(), dmc_collision_kinds(session_.get(), kinds.data(), kinds.size())));
-                if (!kinds.empty()) lines.push_back(heading("Kinds shown now: " + std::to_string(kinds.size())));
-                for (const dmc_collision_kind& kind : kinds) {
-                    char line[96];
-                    std::snprintf(line, sizeof line, "0x%08X  %zu records", static_cast<unsigned>(kind.flags), kind.count);
-                    lines.push_back(note(line, kind.rgb));
-                    std::snprintf(line, sizeof line, "    floor %zu / wall %zu / ceiling %zu", kind.floors, kind.walls, kind.ceilings);
-                    lines.push_back(note(line));
-                }
-            }
-            show_panel(title, [lines] { return lines; });
-        };
-        if (has(kBitHitboxes)) rows.push_back(action("Character collision report", [report] { report(true); }));
+        if (has(kBitHitboxes)) rows.push_back(action("Character collision report", [this] { show_collision_report(true); }));
         if (dmc_stage_collision_source_count(session_.get()) > 0 || (!room_name_.empty() && dmc_room_collision_source_count() > 0)) {
             rows.push_back(heading("Stage collision"));
             rows.push_back(toggle_row("Show the stage collision", stage_collision_, [this] { stage_collision_ = !stage_collision_; frame_dirty_ = true; }));
-            rows.push_back(action("Stage collision report", [report] { report(false); }));
+            rows.push_back(action("Stage collision report", [this] { show_collision_report(false); }));
         }
     }
     for (Row& row : room_rows()) rows.push_back(std::move(row));
@@ -676,11 +765,7 @@ std::vector<Row> App::inspect_rows() {
     }
     for (const auto& [topic, title] : {std::pair{2, "Meshes"}, {3, "Hierarchy"}, {1, "UV"}})
         rows.push_back(action(title, [this, topic, title] { show_text(title, take(dmc_inspect(session_.get(), topic))); }));
-    if (has(kBitUv) && !picture_) rows.push_back(action("UV maps, one per texture", [this] {
-        Session gallery = adopt(dmc_open_uv_gallery(session_.get()));
-        if (!gallery) return say("UV maps unavailable: incomplete bindings.");
-        push(std::move(gallery), title_ + " UV");
-    }));
+    if (has(kBitUv) && !picture_) rows.push_back(action("UV maps, one per texture", [this] { open_uv_maps(); }));
     if (dmc_has_dual_preview(session_.get())) rows.push_back(toggle_row("The core's Info picture", dmc_info_preview_active(session_.get()), [this] {
         if (dmc_set_info_preview(session_.get(), !dmc_info_preview_active(session_.get()))) {
             const Session same = session_;
@@ -995,12 +1080,14 @@ void App::layout() {
     const int width = canvas_.width(), height = canvas_.height();
     const Rect before = view_rect_;
     const int strip = cards_.empty() ? 0 : kStrip;
+    const int tools = height > 320 ? kTools : 0;
     const int bottom = height - kStatus;
     files_rect_ = {0, kHeader, list_owner_ && files_shown_ ? std::min(kFiles, width / 3) : 0, bottom - kHeader};
     const int panel = panels_.empty() ? 0 : std::min(kPanelWidth, width - files_rect_.w - 64);
     panel_rect_ = {width - panel, kHeader, panel, bottom - kHeader};
-    view_rect_ = {files_rect_.w, kHeader, std::max(1, width - files_rect_.w - panel), std::max(1, bottom - kHeader - strip)};
-    strip_rect_ = {files_rect_.w, bottom - strip, view_rect_.w, strip};
+    view_rect_ = {files_rect_.w, kHeader, std::max(1, width - files_rect_.w - panel), std::max(1, bottom - kHeader - strip - tools)};
+    strip_rect_ = {files_rect_.w, bottom - tools - strip, view_rect_.w, strip};
+    tools_rect_ = {files_rect_.w, bottom - tools, view_rect_.w, tools};
 
     const auto button = [&](const char* label, std::function<void()> run, bool enabled = true, bool active = false) {
         toolbar_.push_back({label, {}, enabled, active, std::move(run)});
@@ -1282,10 +1369,31 @@ void App::draw_panel() {
     }
 }
 
+void App::draw_tools() {
+    if (tools_rect_.h == 0) return;
+    build_tools();
+    canvas_.fill(tools_rect_, kBar);
+    canvas_.fill({tools_rect_.x, tools_rect_.y, tools_rect_.w, 1}, kEdge);
+    canvas_.clip(tools_rect_);
+    for (const ToolButton& tool : tools_) {
+        const Button& b = tool.button;
+        const bool hot = b.rect.contains(hover_x_, hover_y_);
+        canvas_.fill(b.rect, b.active ? kActive : hot ? kHover : kButton);
+        canvas_.outline(b.rect, b.active || hot ? kAccent : kEdge);
+        canvas_.text_centred(b.rect, b.label, b.active ? kAccent : kText);
+        // What the button under the pointer does, after the last one.
+        const Rect& last = tools_.back().button.rect;
+        if (hot) canvas_.text(last.x + last.w + 14, last.y + 8, tool.help + (tool.detail.empty() ? "" : "  (right click: " + tool.detail + ")"), kDim,
+                              tools_rect_.x + tools_rect_.w - last.x - last.w - 20);
+    }
+    canvas_.unclip();
+}
+
 void App::draw() {
     // The view first: a slow frame must not leave half a window.
     draw_view();
     draw_strip();
+    draw_tools();
     draw_files();
     draw_panel();
     canvas_.fill({0, 0, canvas_.width(), kHeader}, kBar);
@@ -1329,6 +1437,17 @@ void App::mouse_down(MouseButton button, int x, int y, bool shift, bool control)
     hover_x_ = x;
     hover_y_ = y;
     dirty_ = true;
+    if (tools_rect_.contains(x, y)) {
+        for (const ToolButton& tool : tools_)
+            if (tool.button.rect.contains(x, y)) {
+                const int id = tool.id;
+                if (button == MouseButton::Left) run_tool(id);
+                else if (button == MouseButton::Right && !tool.detail.empty()) show_tool_detail(id);
+                layout();
+                return;
+            }
+        return;
+    }
     if (button == MouseButton::Left) {
         // Copies: an action may rebuild the list it was picked from.
         for (const Button& b : toolbar_)
@@ -1504,10 +1623,10 @@ void App::key_down(int key, bool control) {
         case '0': case 'r': reset_view(); break;
         case 'w': if (has(kBitWireframe)) { wireframe_ = !wireframe_; say(wireframe_ ? "Wireframe" : "Wireframe off"); frame_dirty_ = true; } break;
         case 't': if (has(kBitHierarchy)) { bones_ = !bones_; say(bones_ ? "Bones shown" : "Bones hidden"); frame_dirty_ = true; } break;
-        case 'h': if (scene) cycle_hitboxes(); break;
+        case 'h': if (scene) hitbox_step(dmc_next_hitboxes); break;
         case 'b':
             if (!scene || !has(kBitHitboxes)) break;
-            if (roles_ == kBodyRoles) hide_collision(); else show_roles(kBodyRoles, -1);
+            hitbox_step(dmc_toggle_body_collision);
             break;
         case kKeySpace: if (playing_) stop_motion(); else start_motion(); break;
         case '[': step(-1.0F); break;
@@ -1586,6 +1705,10 @@ bool App::tick(float seconds) {
         view_.yaw = step.yaw;
         view_.pitch = step.pitch;
         frame_dirty_ = true;
+    }
+    if (sound_on() != sound_drawn_) {  // it ended, or began
+        sound_drawn_ = sound_on();
+        dirty_ = true;
     }
     if (playing_ && has_range_) {
         // A cutscene keeps the game's speed: its sound cannot be stretched.

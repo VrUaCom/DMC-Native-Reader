@@ -7,6 +7,9 @@ final class SoundPlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var format: AVAudioFormat?
+    private var turn = 0
+    /// Called on the main queue when a sound has played to its end.
+    var ended: (() -> Void)?
 
     /// Plays `samples` at `rate` Hz from the start, stopping what played before.
     func play(samples: [Int16], rate: UInt32) {
@@ -29,11 +32,19 @@ final class SoundPlayer {
         } catch {
             return
         }
-        player.scheduleBuffer(buffer, at: nil, options: [])
+        turn += 1
+        let mine = turn
+        player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.turn == mine else { return }
+                self.ended?()
+            }
+        }
         player.play()
     }
 
     func stop() {
+        turn += 1
         if player.engine != nil { player.stop() }
     }
 }

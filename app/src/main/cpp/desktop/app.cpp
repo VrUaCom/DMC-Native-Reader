@@ -50,7 +50,7 @@ App::App(Host& host, int width, int height) : host_{host} {
 }
 
 App::~App() {
-    host_.stop_audio();
+    stop_sound();
     if (recording_) toggle_recording();
     leave_fly();
     dmc_camera_reset();
@@ -207,6 +207,7 @@ void App::show(Session next, std::string title) {
 
     wireframe_ = bones_ = bounds_ = normals_ = stage_collision_ = false;
     roles_.reset();
+    shadows_.reset();
     attack_ = -1;
     attacks_.clear();
     has_range_ = false;
@@ -700,7 +701,7 @@ void App::start_motion() {
 void App::stop_motion() {
     // Also stops a sound: its source may read the session that is about to go.
     playing_ = false;
-    host_.stop_audio();
+    stop_sound();
     dirty_ = true;
 }
 
@@ -716,18 +717,31 @@ void App::play_cutscene_sound() {
     });
 }
 
+void App::stop_sound() {
+    host_.stop_audio();
+    sound_.reset();
+}
+
+void App::play_file_sound(int id) {
+    dmc_pcm pcm = dmc_sound_pcm(session_.get(), id);
+    play_pcm(pcm);
+}
+
 void App::play_pcm(dmc_pcm& pcm) {
     const std::string text = copy(pcm.message);
     if (pcm.samples == nullptr || pcm.sample_count == 0) {
         say(text.empty() ? "This sound could not be decoded." : text);
     } else {
-        const bool ok = host_.play(pcm.sample_rate, 1, [data = std::vector<std::int16_t>(pcm.samples, pcm.samples + pcm.sample_count), at = std::size_t{0}](
+        const auto on = std::make_shared<std::atomic<bool>>(true);
+        const bool ok = host_.play(pcm.sample_rate, 1, [data = std::vector<std::int16_t>(pcm.samples, pcm.samples + pcm.sample_count), at = std::size_t{0}, on](
                                        std::int16_t* out, std::size_t frames) mutable {
             const std::size_t count = std::min(frames, data.size() - at);
             std::copy_n(data.data() + at, count, out);
             at += count;
+            if (at == data.size()) on->store(false);
             return count;
         });
+        if (ok) sound_ = on; else sound_.reset();
         if (!ok) say("No sound output was found on this computer.");
         else if (!text.empty()) say(text);
     }
@@ -812,7 +826,7 @@ void App::remove_room_part(int id) {
         base_config_.clear();
         store(preset_key("config"), "");
     } else if (id == kSounds) {
-        host_.stop_audio();
+        stop_sound();
         dmc_room_sounds_clear(0);
         base_sounds_.clear();
         store(preset_key("sounds"), "");

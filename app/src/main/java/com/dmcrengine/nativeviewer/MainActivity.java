@@ -178,8 +178,11 @@ public final class MainActivity extends Activity {
     private int soundIndex;
     private Button flyButton;
     private Button breakButton;
-    // Position in the collision cycle: -1 all attacks, then each used id.
-    private int collisionCursor = -2;
+    private Button bodyButton;
+    /** What of the character's collision is shown (spider/tool_bar.h HitboxView). */
+    private int hitboxView = NativeBridge.HITBOXES_HIDDEN;
+    private LinearLayout toolBar;
+    private String toolOrder = "";
     private Button infoButton;
     private Button gameCameraButton;
     private HorizontalScrollView effectModeScroll;
@@ -475,6 +478,66 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    /** The next hitboxes / the body collision: the core's step, drawn here. */
+    private void stepHitboxes(boolean body) {
+        final String[] step = NativeBridge.nextHitboxes(session, hitboxView, body);
+        if (step == null || step.length < 2) return;
+        hitboxView = Integer.parseInt(step[0]);
+        renderView.setCollisionVisible(hitboxView != NativeBridge.HITBOXES_HIDDEN);
+        notice(step[1], Toast.LENGTH_SHORT);
+        applyResourceUiState();
+    }
+
+    /** Shows the buttons the core's bar has for this file, in its order. */
+    private void applyToolBar() {
+        if (!renderView.isCollisionVisible()) hitboxView = NativeBridge.HITBOXES_HIDDEN;
+        final String[] tools = NativeBridge.toolBar(session, renderView.isUvLayoutVisible(), renderView.isWireframe(),
+                renderView.isHierarchyVisible(), renderView.isShadowVisible(), renderView.isRoomCollisionVisible(),
+                soundTrack != null, renderView.isDroneFlying(), hitboxView);
+        if (tools == null) return;
+        final StringBuilder order = new StringBuilder();
+        for (int i = 0; i + 5 < tools.length; i += 6) order.append(tools[i]).append(' ');
+        final boolean changed = !order.toString().contentEquals(toolOrder);
+        if (changed) {
+            toolOrder = order.toString();
+            toolBar.removeAllViews();
+        }
+        for (int i = 0; i + 5 < tools.length; i += 6) {
+            final Button button = toolButton(Integer.parseInt(tools[i]));
+            if (button == null) continue;
+            // The drone is a drawing; the rest show the core's glyph.
+            if (button != flyButton) button.setText(tools[i + 1]);
+            button.setContentDescription(tools[i + 3]);
+            button.setTooltipText(tools[i + 4].isEmpty() ? tools[i + 3] : null);  // a long press is taken by the detail
+            syncToggleButton(button, true, "1".equals(tools[i + 5]));
+            if (changed) addToolButton(toolBar, button);
+        }
+        // With nothing open: what is left to tell of the file that failed.
+        if (session == 0 && infoButton.getParent() == null && !infoText.isEmpty()) addToolButton(toolBar, infoButton);
+    }
+
+    /** The button of a core tool (spider/tool_bar.h Tool). */
+    private Button toolButton(int id) {
+        switch (id) {
+            case 1: return openButton;
+            case 2:
+            case 3: return resetButton;
+            case 4: return wireButton;
+            case 5: return hierarchyButton;
+            case 6: return shadowButton;
+            case 7: return collisionButton;
+            case 8: return bodyButton;
+            case 9: return stageCollisionButton;
+            case 10: return soundButton;
+            case 11: return flyButton;
+            case 12: return breakButton;
+            case 13: return uvButton;
+            case 14: return gameCameraButton;
+            case 15: return infoButton;
+            default: return null;
+        }
+    }
+
     private void syncToggleButton(Button button, boolean available, boolean active) {
         button.setEnabled(available);
         button.setActivated(available && active);
@@ -533,40 +596,12 @@ public final class MainActivity extends Activity {
         parentButton.setVisibility(View.VISIBLE);
         setToolAvailable(moreButton, true);
 
-        if (hasSession && blackWidowState.canExportPng) {
-            resetButton.setText("↓");
-            resetButton.setContentDescription(
-                    NativeBridge.childResourceCount(session) > 0
-                            ? "Export all images as PNG"
-                            : "Export image as PNG");
-            setToolAvailable(resetButton, true);
-        } else {
-            resetButton.setText("🔄");
-            resetButton.setContentDescription("Reset view");
-            setToolAvailable(resetButton, hasSession && blackWidowState.canRender);
-        }
-
-        setToolAvailable(openButton, !hasSession);
-
-        syncToggleButton(wireButton,
-                hasSession && (blackWidowState.canWireframe || blackWidowState.canInspectMeshes),
-                renderView.isWireframe());
-
         final boolean hierarchyAvailable = hasSession
                 && blackWidowState.canShowHierarchy
                 && !renderView.isUvLayoutVisible();
         renderView.setHierarchyAvailable(hierarchyAvailable);
-        syncToggleButton(hierarchyButton,
-                hierarchyAvailable || blackWidowState.canInspectHierarchy,
-                renderView.isHierarchyVisible());
-
         // View tools: Black Widow decides which ones the session offers.
         final boolean viewTools = hasSession && !renderView.isUvLayoutVisible();
-        syncToggleButton(shadowButton, viewTools && blackWidowState.canShowShadows, renderView.isShadowVisible());
-        syncToggleButton(collisionButton, viewTools && blackWidowState.canShowHitboxes,
-                renderView.isCollisionVisible());
-        syncToggleButton(stageCollisionButton, viewTools && blackWidowState.canShowStageCollision,
-                renderView.isRoomCollisionVisible());
         final boolean flyAvailable = viewTools && blackWidowState.canFly;
         if (!flyAvailable && renderView.isFlyMode()) renderView.setFlyMode(false);
         // A view opened in camera mode gets the free camera too (a cutscene
@@ -576,18 +611,7 @@ public final class MainActivity extends Activity {
             applyResourceUiState();
             return;
         }
-        syncToggleButton(flyButton, flyAvailable, renderView.isDroneFlying());
-        syncToggleButton(breakButton, viewTools && blackWidowState.canBreakRoom, blackWidowState.roomBroken);
-
-        syncToggleButton(uvButton,
-                hasSession && (blackWidowState.canShowUv || blackWidowState.canInspectUv),
-                renderView.isUvLayoutVisible());
-
-        syncToggleButton(soundButton, hasSession && blackWidowState.canPlaySound, soundTrack != null);
-
-        setToolAvailable(gameCameraButton, hasSession && blackWidowState.canGameCamera);
-        setToolAvailable(infoButton,
-                hasSession ? blackWidowState.canInspect : !infoText.isEmpty());
+        applyToolBar();
         refreshMotionStrip();
         refreshVariantBar();
         refreshEffectModeBar();
@@ -829,6 +853,7 @@ public final class MainActivity extends Activity {
         toolScroll.setHorizontalScrollBarEnabled(false);
         toolScroll.setFillViewport(true);
         LinearLayout bar = new LinearLayout(this);
+        toolBar = bar;
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(8), dp(6), dp(8), dp(8));
@@ -836,14 +861,13 @@ public final class MainActivity extends Activity {
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT,
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT));
 
+        // Which of these a file has, and their order, is the core's (applyToolBar).
         // Open: here while nothing is open; with a file open it is in the ⋮ menu.
         openButton = makeSquareButton("↑", "Open resource or combine multiple MOD files", 28f);
         openButton.setOnClickListener(v -> chooseFile());
-        addToolButton(bar, openButton);
 
         resetButton = makeSquareButton("🔄", "Reset view", 20f);
         resetButton.setOnClickListener(v -> handleResetOrExport());
-        addToolButton(bar, resetButton);
 
         wireButton = makeSquareButton("W", "Wireframe", 18f);
         wireButton.setOnClickListener(v -> {
@@ -851,7 +875,6 @@ public final class MainActivity extends Activity {
             renderView.toggleWireframe();
             applyResourceUiState();
         });
-        addToolButton(bar, wireButton);
 
         hierarchyButton = makeSquareButton("🦴", "Bones / hierarchy", 20f);
         hierarchyButton.setOnClickListener(v -> {
@@ -859,7 +882,6 @@ public final class MainActivity extends Activity {
             renderView.toggleHierarchy();
             applyResourceUiState();
         });
-        addToolButton(bar, hierarchyButton);
 
         shadowButton = makeSquareButton("\u25D0", "Shadows (SHW)", 20f);
         shadowButton.setOnClickListener(v -> {
@@ -867,44 +889,27 @@ public final class MainActivity extends Activity {
             renderView.toggleShadows();
             applyResourceUiState();
         });
-        addToolButton(bar, shadowButton);
 
         // Hitboxes: off -> every attack -> each attack id in turn -> off.
         collisionButton = makeSquareButton("\u25CE", "Attack collision (hitboxes)", 20f);
         collisionButton.setOnClickListener(v -> {
             if (session == 0 || !blackWidowState.canShowHitboxes) return;
-            final int[] ids = NativeBridge.collisionAttackIds(session);
-            if (ids == null) return;
-            if (!renderView.isCollisionVisible()) {
-                collisionCursor = -1;
-            } else {
-                collisionCursor++;
-            }
-            // Off, every attack, each attack in turn, the body (what is hit and
-            // what bumps), off.
-            if (collisionCursor == ids.length) {
-                final String label = NativeBridge.selectCollisionRoles(session, 2 | 4);
-                renderView.setCollisionVisible(true);
-                notice("Body collision: " + label, Toast.LENGTH_SHORT);
-            } else if (collisionCursor > ids.length) {
-                collisionCursor = -2;
-                renderView.setCollisionVisible(false);
-                notice("Hitboxes off", Toast.LENGTH_SHORT);
-            } else {
-                final int attack = collisionCursor < 0 ? -1 : ids[collisionCursor];
-                if (attack == -1) NativeBridge.selectCollisionRoles(session, 1);
-                final String label = NativeBridge.selectCollisionAttack(session, attack);
-                renderView.setCollisionVisible(true);
-                notice("Hitboxes: " + label, Toast.LENGTH_SHORT);
-            }
-            applyResourceUiState();
+            stepHitboxes(false);
         });
         // Long press: what the hitboxes are, grouped (the core's account).
         collisionButton.setOnLongClickListener(v -> {
             showCollisionReport(true);
             return true;
         });
-        addToolButton(bar, collisionButton);
+
+        bodyButton = makeSquareButton("\ud83d\udee1", "Body collision", 18f);
+        bodyButton.setOnClickListener(v -> {
+            if (session != 0 && blackWidowState.canShowHitboxes) stepHitboxes(true);
+        });
+        bodyButton.setOnLongClickListener(v -> {
+            showCollisionReport(true);
+            return true;
+        });
 
         // Stage collision: shows the HITS walls and floors of the room. They
         // are always active: characters stop at walls and follow floors,
@@ -928,7 +933,6 @@ public final class MainActivity extends Activity {
             showCollisionReport(false);
             return true;
         });
-        addToolButton(bar, stageCollisionButton);
 
         // Sound: the core decodes it to PCM and names it; the platform player
         // plays it (tap: play / stop, long press: which sound).
@@ -949,13 +953,11 @@ public final class MainActivity extends Activity {
             });
             return true;
         });
-        addToolButton(bar, soundButton);
 
         // Camera mode: orbit (turn round the model / stage) or fly (joysticks
         // under the fingers: left moves, right looks). The same button goes back.
         flyButton = makeDroneButton();
         flyButton.setOnClickListener(v -> toggleDrone());
-        addToolButton(bar, flyButton);
 
         // Breakable stage objects ("# SET n BREAK"): show them broken (their
         // bmodel, the break effect played once) or intact.
@@ -968,7 +970,6 @@ public final class MainActivity extends Activity {
             applyResourceUiState();
             renderView.renderNow();
         });
-        addToolButton(bar, breakButton);
 
         uvButton = makeSquareButton("UV", "UV layout", 14f);
         uvButton.setOnClickListener(v -> {
@@ -980,7 +981,6 @@ public final class MainActivity extends Activity {
             }
             navigateToSession(gallery, titleView.getText() + " · UV");
         });
-        addToolButton(bar, uvButton);
         bindInspectionHold(uvButton, NativeBridge.INSPECT_UV);
         bindInspectionHold(wireButton, NativeBridge.INSPECT_MESHES);
         bindInspectionHold(hierarchyButton, NativeBridge.INSPECT_HIERARCHY);
@@ -990,11 +990,9 @@ public final class MainActivity extends Activity {
         gameCameraButton.setOnClickListener(v -> {
             if (session != 0) handleOutcome(NativeBridge.runCompanionAction(session, CompanionMenu.STAGE_GAME_CAMERA));
         });
-        addToolButton(bar, gameCameraButton);
 
         infoButton = makeSquareButton("\u2139", "Resource information", 22f);
         infoButton.setOnClickListener(v -> showInfoDialog());
-        addToolButton(bar, infoButton);
 
 
         root.addView(toolScroll, new LinearLayout.LayoutParams(

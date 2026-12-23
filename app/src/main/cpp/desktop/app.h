@@ -126,6 +126,11 @@ private:
         bool enabled{true}, active{};
         std::function<void()> run;
     };
+    struct ToolButton {
+        Button button;
+        int id{};
+        std::string help, detail;
+    };
 
     // Opening and navigation
     void show(Session next, std::string title);
@@ -205,7 +210,18 @@ private:
     void toggle_recording();
     void record_frame();
     void show_card(int marker);
-    void cycle_hitboxes();
+    // The next hitboxes / the body collision, by the core's step.
+    void hitbox_step(char* (*step)(dmc_session*, int*));
+    [[nodiscard]] int hitbox_view() const;
+    void build_tools();
+    void run_tool(int id);
+    void show_tool_detail(int id);
+    void show_collision_report(bool attack);
+    void open_uv_maps();
+    void play_file_sound(int id);
+    void stop_sound();
+    [[nodiscard]] bool sound_on() const noexcept { return sound_ && sound_->load(); }
+    [[nodiscard]] bool shadows_shown() const noexcept { return shadows_.value_or(applied_.shadows); }
     void show_roles(std::uint32_t roles, int attack);
     void hide_collision();
 
@@ -243,13 +259,18 @@ private:
     void draw_overlays();
     void draw_panel();
     void draw_strip();
+    void draw_tools();
     void draw_files();
     void say(std::string text);
 
     Host& host_;
     Canvas canvas_;
     std::vector<Button> toolbar_;
-    Rect view_rect_{}, panel_rect_{}, files_rect_{}, strip_rect_{};
+    Rect view_rect_{}, panel_rect_{}, files_rect_{}, strip_rect_{}, tools_rect_{};
+    std::vector<ToolButton> tools_;
+    std::shared_ptr<std::atomic<bool>> sound_;  // true while a sound of a file plays
+    bool sound_drawn_{};
+    std::optional<bool> shadows_;  // this file's own choice over Settings
     int hover_x_{-1}, hover_y_{-1};
     bool dirty_{true}, frame_dirty_{true};
     std::string message_;

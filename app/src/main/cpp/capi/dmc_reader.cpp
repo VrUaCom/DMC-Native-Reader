@@ -33,6 +33,7 @@
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
 #include "dmcresource/view_renderer.h"
 #include "dmcresource/view_gesture.h"
@@ -347,6 +348,36 @@ namespace {
 const bool kMetalInstalled = (dmc_install_metal_view_backend(), true);
 }  // namespace
 #endif
+
+dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* facts) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        const dmc_tool_facts f = facts != nullptr ? *facts : dmc_tool_facts{};
+        auto out = std::make_unique<dmc_strings>();
+        for (const auto& b : dmcresource::spider::tool_bar(core(session), {.uv_view = f.uv_view, .wireframe = f.wireframe, .bones = f.bones,
+                                                                           .shadows = f.shadows, .stage_collision = f.stage_collision,
+                                                                           .sound_playing = f.sound_playing, .flying = f.flying,
+                                                                           .info_shown = f.info_shown, .hitboxes = f.hitboxes}))
+            out->items.push_back(std::to_string(static_cast<int>(b.id)) + "\t" + b.glyph + "\t" + b.name + "\t" + b.help + "\t" + b.detail +
+                                 "\t" + (b.on ? "1" : "0"));
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+namespace {
+char* hitbox_step(dmc_session* session, int* view, dmcresource::spider::HitboxStep (*step)(dmcresource::Session*, int)) {
+    try {
+        if (view == nullptr) return copy_string({});
+        const std::lock_guard lock{api_mutex()};
+        const auto done = step(core(session), *view);
+        *view = done.view;
+        return copy_string(done.message);
+    } catch (...) { return copy_string({}); }
+}
+}  // namespace
+
+char* dmc_next_hitboxes(dmc_session* session, int* view) { return hitbox_step(session, view, dmcresource::spider::next_hitboxes); }
+char* dmc_toggle_body_collision(dmc_session* session, int* view) { return hitbox_step(session, view, dmcresource::spider::toggle_body_collision); }
 
 struct dmc_library {
     dmcresource::spider::GameLibrary files;

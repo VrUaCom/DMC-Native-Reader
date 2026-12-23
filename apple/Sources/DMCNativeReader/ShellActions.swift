@@ -13,7 +13,7 @@ enum CompanionID {
     static let placeModPart = 10, resetModPlacement = 11, attachPtx = 12
     static let stageMotion = 13, stageTexture = 14, stagePhysics = 15, stageCloth = 16, stageOther = 17
     static let stageConfigRemove = 20, diagnostics = 21, photo = 26, video = 27, cameraSettings = 28
-    static let effects = 30, stageOpsRoom = 31
+    static let effects = 30, stageOpsRoom = 31, gameCamera = 33
     static let settings = 100, gestures = 101, roomToggle = 102, nextRoomSpot = 103
 }
 

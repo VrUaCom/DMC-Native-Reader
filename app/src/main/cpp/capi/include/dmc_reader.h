@@ -1020,16 +1020,59 @@ dmc_strings* dmc_library_group(const dmc_library* library, int group);
  * handle is empty when the library has no such file. */
 dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder);
 
+/* ---- The bar of view tools (spider/tool_bar.h) ---------------------------- */
+enum {
+    DMC_TOOL_OPEN = 1,
+    DMC_TOOL_RESET = 2,
+    DMC_TOOL_EXPORT_PNG = 3,
+    DMC_TOOL_WIREFRAME = 4,
+    DMC_TOOL_BONES = 5,
+    DMC_TOOL_SHADOWS = 6,
+    DMC_TOOL_HITBOXES = 7,
+    DMC_TOOL_BODY_COLLISION = 8,
+    DMC_TOOL_STAGE_COLLISION = 9,
+    DMC_TOOL_SOUND = 10,
+    DMC_TOOL_FLY = 11,
+    DMC_TOOL_BREAK_ROOM = 12,
+    DMC_TOOL_UV_MAPS = 13,
+    DMC_TOOL_GAME_CAMERA = 14,
+    DMC_TOOL_INFO = 15
+};
+/* The character's collision on the view: an attack's id, or one of these. */
+#define DMC_HITBOXES_ALL (-1)
+#define DMC_HITBOXES_HIDDEN (-2)
+#define DMC_HITBOXES_BODY (-3)
+typedef struct dmc_tool_facts {
+    bool uv_view;
+    bool wireframe;
+    bool bones;
+    bool shadows;
+    bool stage_collision;
+    bool sound_playing;
+    bool flying;
+    bool info_shown;
+    int hitboxes;
+} dmc_tool_facts;
+/* The buttons this file has, in order (NULL session: Open): an
+ * "id\tglyph\tname\thelp\tdetail\ton" line each. `detail` names what a long
+ * press opens, empty for nothing; on 1: lit. */
+dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* facts);
+/* The next step of the hitbox button and of the body one from *view, selected
+ * in the session; the message to show. Draw the collision unless *view
+ * becomes DMC_HITBOXES_HIDDEN. */
+char* dmc_next_hitboxes(dmc_session* session, int* view);
+char* dmc_toggle_body_collision(dmc_session* session, int* view);
+
 /* The C API's version: a shell checks it was built against the same core.
  * v3 adds dmc_child_meta; v4 adds the decoded payloads (dmc_texture_decode,
  * dmc_effect_bank_*); v5 dmc_select_collision_roles; v6 the stage sound bank
  * (dmc_room_sounds_*, dmc_room_sound_*, dmc_stage_sound_archive,
  * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
- * (dmc_library_*). A version check is necessary but not sufficient
+ * (dmc_library_*); v8 the tool bar (dmc_tool_bar). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 7
+#define DMC_API_VERSION 8
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */
