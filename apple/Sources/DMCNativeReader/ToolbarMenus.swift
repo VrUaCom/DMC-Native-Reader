@@ -202,6 +202,9 @@ struct CameraMenuItems: View {
             Button("Reset view") { model.resetCamera() }
             Toggle("Fly", isOn: Binding(get: { model.flying }, set: { _ in model.toggleFly() }))
                 .keyboardShortcut("f", modifiers: [])
+            Toggle("Follow the motion", isOn: Binding(get: { model.camera.follow }, set: { model.camera.follow = $0 }))
+            Button("Move the camera closer") { model.moveCamera(steps: 2) }.keyboardShortcut("]", modifiers: [.command])
+            Button("Move the camera back") { model.moveCamera(steps: -2) }.keyboardShortcut("[", modifiers: [.command])
             Toggle("Viewfinder (camera mode)", isOn: Binding(get: { model.cameraModeChoice },
                                                              set: { model.setCameraMode($0) }))
                 .keyboardShortcut("v", modifiers: [])

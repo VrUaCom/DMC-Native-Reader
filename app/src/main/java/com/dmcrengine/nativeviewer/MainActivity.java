@@ -90,6 +90,14 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_STAGE_CLOTH = 1009;
     private static final int REQUEST_STAGE_OTHER = 1010;
     private static final int REQUEST_EXPORT_DIAGNOSTICS = 1019;
+    private static final int REQUEST_ROOM_SOUNDS = 1020;
+    private static final int REQUEST_COMMON_EFFECTS = 1021;
+    private static final int REQUEST_TEXTURE_OVER = 1022;
+    private static final int REQUEST_TEXTURE_EXPORT = 1023;
+    private static final String PREF_SOUNDS_NAME = "room.sounds.name";
+    private static final String SOUNDS_FILE = "room_sounds.bin";
+    private static final String PREF_COMMON_NAME = "effects.common.name";
+    private static final String COMMON_FILE = "common_effects.bin";
 
     private static final int MENU_OPEN = 1;
     private static final int MENU_ADD_MOD = 2;
@@ -232,6 +240,9 @@ public final class MainActivity extends Activity {
     private LinearLayout variantBar;
     // Extra archives (weapons, props) assembled onto the character, in order.
     private final ArrayList<Uri> addedPacUris = new ArrayList<>();
+    /** The Devil Trigger body shown in the character's place, null: the character itself. */
+    private Uri dtBodyUri;
+    private int pendingTextureSlot = -1;
 
     private final ArrayDeque<NavigationEntry> navigation = new ArrayDeque<>();
     private final ArrayList<Uri> modelPartUris = new ArrayList<>();
@@ -268,6 +279,7 @@ public final class MainActivity extends Activity {
                 BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")", nativeBuildIdentity(),
                 recentDiagnostics(8));
         loadRoomPreset(null);
+        restoreCommonEffects();
         testCrashKind = testCrashKind(getIntent());
         // One window for both: the report and, if the file of this start is
         // the one it closed on, the way to draw it again.
@@ -838,12 +850,19 @@ public final class MainActivity extends Activity {
             } else {
                 collisionCursor++;
             }
-            if (collisionCursor >= ids.length) {
+            // Off, every attack, each attack in turn, the body (what is hit and
+            // what bumps), off.
+            if (collisionCursor == ids.length) {
+                final String label = NativeBridge.selectCollisionRoles(session, 2 | 4);
+                renderView.setCollisionVisible(true);
+                notice("Body collision: " + label, Toast.LENGTH_SHORT);
+            } else if (collisionCursor > ids.length) {
                 collisionCursor = -2;
                 renderView.setCollisionVisible(false);
                 notice("Hitboxes off", Toast.LENGTH_SHORT);
             } else {
                 final int attack = collisionCursor < 0 ? -1 : ids[collisionCursor];
+                if (attack == -1) NativeBridge.selectCollisionRoles(session, 1);
                 final String label = NativeBridge.selectCollisionAttack(session, attack);
                 renderView.setCollisionVisible(true);
                 notice("Hitboxes: " + label, Toast.LENGTH_SHORT);
@@ -1007,7 +1026,11 @@ public final class MainActivity extends Activity {
         final String roomKey = prefs().getString(presetPref(PREF_ROOM_NAME), null);
         final String effectsKey = prefs().getString(presetPref(PREF_EFFECTS_NAME), null);
         final String configKey = prefs().getString(presetPref(PREF_CONFIG_NAME), null);
+        final File sounds = soundsFile();
+        final String soundsKey = prefs().getString(presetPref(PREF_SOUNDS_NAME), null);
         roomWork.execute(() -> {
+            NativeBridge.clearRoomSounds(0);
+            if (soundsKey != null && sounds.isFile()) loadSoundsFile(sounds, soundsKey, 0);
             NativeBridge.clearRoom();
             NativeBridge.clearRoomEffects(0);
             NativeBridge.clearStageConfig(0);
@@ -1093,6 +1116,7 @@ public final class MainActivity extends Activity {
             gameIndex = null;
         }
         notice("Game folder: " + gameFolderName(), Toast.LENGTH_SHORT);
+        findCommonEffects();
     }
 
     private void forgetGameFolder() {
@@ -1189,12 +1213,13 @@ public final class MainActivity extends Activity {
      * `name` (the core names them) and loads the ones found into `slot`;
      * `missingOnly` skips what the set already has.
      */
-    private void autoFindStageArchives(Uri near, String name, int slot, boolean wantEffects, boolean wantConfig) {
+    private void autoFindStageArchives(Uri near, String name, int slot, boolean wantEffects, boolean wantConfig,
+                                       boolean wantSounds) {
         final String[] wanted = NativeBridge.stageArchives(name);
-        if (wanted == null || wanted.length < 2 || (!wantEffects && !wantConfig)) return;
+        if (wanted == null || wanted.length < 3 || (!wantEffects && !wantConfig && !wantSounds)) return;
         if (gameFolder() == null) {
             if (slot == 0) {
-                notice("Set Settings → Game folder to find " + wanted[0] + " and " + wanted[1]
+                notice("Set Settings → Game folder to find " + wanted[0] + ", " + wanted[1] + " and " + wanted[2]
                         + " automatically", Toast.LENGTH_LONG);
             }
             return;
@@ -1203,12 +1228,18 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             final Uri effects = wantEffects ? findGameFile(near, wanted[0]) : null;
             final Uri config = wantConfig ? findGameFile(near, wanted[1]) : null;
+            final Uri sounds = wantSounds && !wanted[2].isEmpty() ? findGameFile(near, wanted[2]) : null;
             runOnUiThread(() -> {
                 if (slot == 1 && session != handle) return;  // another file opened meanwhile
                 if (effects != null) chooseRoomEffects(effects, slot);
                 if (config != null) loadStageConfig(config, slot);
-                if (effects == null && config == null) {
-                    notice("Not in the game folder: " + wanted[0] + ", " + wanted[1], Toast.LENGTH_LONG);
+                if (sounds != null) chooseRoomSounds(sounds, slot);
+                final StringBuilder missing = new StringBuilder();
+                if (wantEffects && effects == null) missing.append(", ").append(wanted[0]);
+                if (wantConfig && config == null) missing.append(", ").append(wanted[1]);
+                if (wantSounds && sounds == null) missing.append(", ").append(wanted[2]);
+                if (missing.length() > 0) {
+                    notice("Not in the game folder: " + missing.substring(2), Toast.LENGTH_LONG);
                 }
             });
         }).start();
@@ -1276,6 +1307,12 @@ public final class MainActivity extends Activity {
                 renderView.refreshRoom();
                 refreshBlackWidowState();
                 notice("Stage config removed", Toast.LENGTH_SHORT);
+                break;
+            case CompanionMenu.STAGE_OPS_SOUND:
+                stopSound();
+                forgetRoomSounds(slot);
+                applyResourceUiState();
+                notice("Stage sounds removed", Toast.LENGTH_SHORT);
                 break;
             default:
                 break;
@@ -1348,6 +1385,299 @@ public final class MainActivity extends Activity {
                         Toast.LENGTH_LONG);
             });
         }).start();
+    }
+
+    // ---- The stage's sound bank (snd_rNNN.pac), the common effects.
+
+    private File soundsFile() {
+        return new File(getFilesDir(), presetFile(SOUNDS_FILE));
+    }
+
+    private static String loadSoundsFile(File file, String name, int slot) {
+        try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            return NativeBridge.loadRoomSounds(pfd.getFd(), name, slot);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Copies a picked document into `target`; off the UI thread. */
+    private boolean copyDocument(Uri uri, File target) {
+        try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri);
+             java.io.InputStream in = pfd == null ? null : new java.io.FileInputStream(pfd.getFileDescriptor());
+             OutputStream out = new java.io.FileOutputStream(target)) {
+            if (in == null) return false;
+            final byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            return target.length() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void pickDocument(int request) {
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, request);
+    }
+
+    private void roomSoundsChoose(int slot) {
+        pendingStageSlot = slot;
+        pickDocument(REQUEST_ROOM_SOUNDS);
+    }
+
+    /** A sound bank for the base room's set or the opened stage's, kept for the next start. */
+    private void chooseRoomSounds(Uri uri, int slot) {
+        final String name = displayName(uri);
+        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
+        final File target = slot == 0 ? soundsFile() : stem.isEmpty() ? null : stageOpsFile(stem, "snd");
+        final String key = slot == 0 ? presetPref(PREF_SOUNDS_NAME) : stageOpsPref(stem, "snd");
+        new Thread(() -> {
+            final File partial = new File(getFilesDir(), SOUNDS_FILE + ".part");
+            final String detail = copyDocument(uri, partial) ? loadSoundsFile(partial, name, slot) : null;
+            if (detail == null || target == null || !partial.renameTo(target)) {
+                //noinspection ResultOfMethodCallIgnored
+                partial.delete();
+            } else {
+                prefs().edit().putString(key, name).apply();
+            }
+            runOnUiThread(() -> notice(detail == null ? "Stage sounds: " + name + " is not a sound bank"
+                    : (slot == 0 ? "Base room sounds: " : "Stage sounds: ") + name + " (" + detail + ")", Toast.LENGTH_LONG));
+        }).start();
+    }
+
+    private void forgetRoomSounds(int slot) {
+        NativeBridge.clearRoomSounds(slot);
+        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
+        if (slot == 1 && stem.isEmpty()) return;
+        //noinspection ResultOfMethodCallIgnored
+        (slot == 0 ? soundsFile() : stageOpsFile(stem, "snd")).delete();
+        prefs().edit().remove(slot == 0 ? presetPref(PREF_SOUNDS_NAME) : stageOpsPref(stem, "snd")).apply();
+    }
+
+    /** The sounds of a slot's bank; the picked one plays. */
+    private void showRoomSounds(int slot) {
+        showNativeMenu(NativeBridge.roomSoundMenu(slot), id -> {
+            stopSound();
+            playPcm(NativeBridge.roomSoundPcm(slot, id));
+            applyResourceUiState();
+        });
+    }
+
+    private static boolean hasRoomSounds(int slot) {
+        final NativeMenu menu = NativeBridge.roomSoundMenu(slot);
+        return menu != null && menu.ids.length > 0;
+    }
+
+    private File commonEffectsFile() {
+        return new File(getFilesDir(), COMMON_FILE);
+    }
+
+    private static String loadCommonFile(File file, String name) {
+        try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            return NativeBridge.loadCommonEffects(pfd.getFd(), name);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** At start: the common effects kept from before, else the game folder's. */
+    private void restoreCommonEffects() {
+        final String name = prefs().getString(PREF_COMMON_NAME, null);
+        if (name == null || !commonEffectsFile().isFile()) {
+            findCommonEffects();
+            return;
+        }
+        roomWork.execute(() -> {
+            if (loadCommonFile(commonEffectsFile(), name) != null) runOnUiThread(() -> renderView.refreshRoom());
+        });
+    }
+
+    /** static_effect.pac of the game folder, when none is loaded yet. */
+    private void findCommonEffects() {
+        if (gameFolder() == null || prefs().getString(PREF_COMMON_NAME, null) != null) return;
+        new Thread(() -> {
+            final Uri found = findGameFile(null, "static_effect.pac");
+            if (found != null) runOnUiThread(() -> chooseCommonEffects(found));
+        }).start();
+    }
+
+    private void chooseCommonEffects(Uri uri) {
+        final String name = displayName(uri);
+        roomWork.execute(() -> {
+            final File partial = new File(getFilesDir(), COMMON_FILE + ".part");
+            final String detail = copyDocument(uri, partial) ? loadCommonFile(partial, name) : null;
+            if (detail != null && partial.renameTo(commonEffectsFile())) {
+                prefs().edit().putString(PREF_COMMON_NAME, name).apply();
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                partial.delete();
+            }
+            runOnUiThread(() -> {
+                renderView.refreshRoom();
+                notice(detail == null ? name + " is not an effect bank" : "Common effects: " + detail, Toast.LENGTH_LONG);
+            });
+        });
+    }
+
+    private void forgetCommonEffects() {
+        NativeBridge.clearCommonEffects();
+        //noinspection ResultOfMethodCallIgnored
+        commonEffectsFile().delete();
+        prefs().edit().remove(PREF_COMMON_NAME).apply();
+        renderView.refreshRoom();
+    }
+
+    // ---- The character's kit: weapons, motion banks, Devil Trigger body.
+
+    /** The PACs the game starts this character with, found in the game folder and added. */
+    private void addStartingKit(Uri character) {
+        final String[] kit = NativeBridge.characterKit(displayName(character));
+        if (gameFolder() == null || kit == null) return;
+        final long opened = session;
+        new Thread(() -> {
+            final ArrayList<Uri> found = new ArrayList<>();
+            for (int i = 0; i + 3 < kit.length; i += 4) {
+                if (!"1".equals(kit[i + 3]) || "dt".equals(kit[i])) continue;
+                final Uri file = findGameFile(character, kit[i + 1]);
+                if (file != null) found.add(file);
+            }
+            if (found.isEmpty()) return;
+            runOnUiThread(() -> {
+                // Another file opened, or PACs were added by hand meanwhile.
+                if (session != opened || !character.equals(assembledPacUri) || !addedPacUris.isEmpty()) return;
+                addedPacUris.addAll(found);
+                assembleWithAddedPacs(null);
+            });
+        }).start();
+    }
+
+    private Uri addedPacNamed(String file) {
+        for (Uri uri : addedPacUris) if (displayName(uri).equalsIgnoreCase(file)) return uri;
+        return null;
+    }
+
+    /** ⋮ → Weapons and motions: each PAC of the kit, a tap puts it on or takes it off. */
+    private void showKit() {
+        final Uri character = assembledPacUri;
+        if (character == null) return;
+        final String[] kit = NativeBridge.characterKit(displayName(character));
+        if (kit == null || kit.length < 4) return;
+        if (gameFolder() == null) {
+            notice("Set Settings → Game folder: the character's weapons are found there", Toast.LENGTH_LONG);
+            return;
+        }
+        new Thread(() -> {
+            final Uri[] files = new Uri[kit.length / 4];
+            for (int i = 0; i < files.length; ++i) files[i] = findGameFile(character, kit[i * 4 + 1]);
+            runOnUiThread(() -> {
+                if (!character.equals(assembledPacUri)) return;
+                final String[] labels = new String[files.length];
+                for (int i = 0; i < files.length; ++i) {
+                    final boolean on = "dt".equals(kit[i * 4])
+                            ? dtBodyUri != null && displayName(dtBodyUri).equalsIgnoreCase(kit[i * 4 + 1])
+                            : addedPacNamed(kit[i * 4 + 1]) != null;
+                    final String kind = "dt".equals(kit[i * 4]) ? "Devil Trigger: " : "motions".equals(kit[i * 4]) ? "Motions: " : "";
+                    labels[i] = (on ? "✓  " : "     ") + kind + kit[i * 4 + 2]
+                            + (files[i] == null ? "  (" + kit[i * 4 + 1] + " not found)" : "");
+                }
+                new PanelBuilder().setTitle("Weapons and motions").setItems(labels, (d, which) -> {
+                    if (files[which] == null) return;
+                    final String file = kit[which * 4 + 1];
+                    if ("dt".equals(kit[which * 4])) {
+                        final boolean on = dtBodyUri != null && displayName(dtBodyUri).equalsIgnoreCase(file);
+                        dtBodyUri = on ? null : files[which];
+                    } else {
+                        final Uri added = addedPacNamed(file);
+                        if (added != null) addedPacUris.remove(added); else addedPacUris.add(files[which]);
+                    }
+                    assembleWithAddedPacs(null);
+                }).show();
+            });
+        }).start();
+    }
+
+    // ---- Textures: a picture of the user's over one, seen on the model.
+
+    private void showTextures() {
+        final String[] slots = session == 0 ? null : NativeBridge.textureSlots(session);
+        if (slots == null || slots.length < 2) return;
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(12), dp(16), dp(24));
+        content.addView(hint("Tap a texture to show a PNG or DDS of your own over it on the model. Nothing is "
+                + "written: ✕ brings the original back. ⤓ saves the original as a PNG to edit."));
+        final AlertDialog[] shown = new AlertDialog[1];
+        for (int i = 0; i + 1 < slots.length; i += 2) {
+            final int slot = i / 2;
+            final LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(0, dp(8), 0, 0);
+            final android.widget.ImageView picture = new android.widget.ImageView(this);
+            picture.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            picture.setImageBitmap(textureBitmap(slot, 96, false));
+            line.addView(picture, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            final TextView label = menuRow("#" + slot + "  " + slots[i]
+                    + (slots[i + 1].isEmpty() ? "" : "\n" + slots[i + 1]), slots[i + 1].isEmpty() ? 0xffe8eaf0 : 0xffffb74d, v -> {
+                if (shown[0] != null) shown[0].dismiss();
+                pendingTextureSlot = slot;
+                pickDocument(REQUEST_TEXTURE_OVER);
+            });
+            line.addView(label, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final Button save = makeSquareButton("⤓", "Save texture " + slot + " as PNG", 18f);
+            save.setOnClickListener(v -> {
+                pendingTextureSlot = slot;
+                final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/png");
+                intent.putExtra(Intent.EXTRA_TITLE, "texture_" + slot + ".png");
+                startActivityForResult(intent, REQUEST_TEXTURE_EXPORT);
+            });
+            line.addView(save, new LinearLayout.LayoutParams(dp(TOOL_SIZE_DP), dp(TOOL_SIZE_DP)));
+            if (!slots[i + 1].isEmpty()) {
+                final Button cross = makeSquareButton("✕", "Original texture " + slot, 18f);
+                cross.setOnClickListener(v -> {
+                    NativeBridge.restoreTexture(session, slot);
+                    renderView.renderNow();
+                    if (shown[0] != null) shown[0].dismiss();
+                    showTextures();
+                });
+                final LinearLayout.LayoutParams crossParams = new LinearLayout.LayoutParams(dp(TOOL_SIZE_DP), dp(TOOL_SIZE_DP));
+                crossParams.setMarginStart(dp(6));
+                line.addView(cross, crossParams);
+            }
+            content.addView(line);
+        }
+        shown[0] = showPanel("Textures", content, null, null, null);
+    }
+
+    private Bitmap textureBitmap(int slot, int maxSide, boolean original) {
+        final int[] pixels = NativeBridge.texturePixels(session, slot, maxSide, original);
+        if (pixels == null || pixels.length < 3) return null;
+        return Bitmap.createBitmap(pixels, 2, pixels[0], pixels[0], pixels[1], Bitmap.Config.ARGB_8888);
+    }
+
+    private void overrideTexture(Uri uri) {
+        final int slot = pendingTextureSlot;
+        if (session == 0 || slot < 0) return;
+        String line;
+        try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri)) {
+            line = NativeBridge.overrideTexture(session, slot, pfd == null ? -1 : pfd.getFd(), displayName(uri));
+        } catch (Exception e) {
+            line = "Could not read the picture.";
+        }
+        notice(line, Toast.LENGTH_LONG);
+        renderView.renderNow();
+    }
+
+    private void exportTexture(Uri uri) {
+        final Bitmap bitmap = session == 0 || pendingTextureSlot < 0 ? null : textureBitmap(pendingTextureSlot, 0, true);
+        final boolean saved = bitmap != null && saveBitmapToUri(bitmap, uri);
+        if (bitmap != null) bitmap.recycle();
+        notice(saved ? "PNG saved" : "Could not export PNG", Toast.LENGTH_LONG);
     }
 
     private static String loadEffectsFile(File file, String name, int slot) {
@@ -1858,6 +2188,7 @@ public final class MainActivity extends Activity {
                     case CompanionMenu.STAGE_OPS_ROOM: roomChoose(); break;
                     case CompanionMenu.STAGE_EFFECTS: roomEffectsChoose(0); break;
                     case CompanionMenu.STAGE_CONFIG_LOAD: pickStageConfig(0); break;
+                    case CompanionMenu.STAGE_OPS_SOUND: roomSoundsChoose(0); break;
                     default: handleOutcome(NativeBridge.runCompanionAction(session, id)); break;
                 }
             }, id -> {
@@ -1886,6 +2217,7 @@ public final class MainActivity extends Activity {
                 addAction.accept("Next floor spot", this::roomNextSpot);
             }
         }
+        if (hasRoomSounds(0)) addAction.accept("Room sounds  ▸", () -> { dialog.dismiss(); showRoomSounds(0); });
         content.addView(roomActions);
         if (roomLoaded) {
             content.addView(choiceRow("Show the room", new String[]{"On", "Off"}, roomShown() ? 0 : 1,
@@ -1931,6 +2263,15 @@ public final class MainActivity extends Activity {
             }), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         }
         content.addView(folderActions);
+        final String common = prefs().getString(PREF_COMMON_NAME, null);
+        final LinearLayout.LayoutParams commonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        commonParams.topMargin = dp(6);
+        content.addView(actionChip(common == null ? "Common effects: choose static_effect.pac"
+                : "Common effects: " + common + "  ✕", () -> {
+            dialog.dismiss();
+            if (common == null) pickDocument(REQUEST_COMMON_EFFECTS); else forgetCommonEffects();
+        }), commonParams);
 
         content.addView(sectionTitle("Saved data"));
         content.addView(hint("If the reader misbehaves after an update, saved data of an older version can be "
@@ -2039,7 +2380,11 @@ public final class MainActivity extends Activity {
     private void playSound(int index) {
         stopSound();
         if (session == 0) return;
-        final SoundPcm pcm = NativeBridge.soundPcm(session, index);
+        soundIndex = index;
+        playPcm(NativeBridge.soundPcm(session, index));
+    }
+
+    private void playPcm(SoundPcm pcm) {
         if (pcm == null) return;
         if (pcm.samples.length == 0 || pcm.sampleRate <= 0) {
             if (!pcm.message.isEmpty()) notice(pcm.message, Toast.LENGTH_SHORT);
@@ -2069,7 +2414,6 @@ public final class MainActivity extends Activity {
                 @Override public void onPeriodicNotification(android.media.AudioTrack t) { }
             });
             soundTrack = track;
-            soundIndex = index;
             track.play();
             if (!pcm.message.isEmpty()) notice(pcm.message, Toast.LENGTH_SHORT);
         } catch (Exception error) {
@@ -2233,6 +2577,7 @@ public final class MainActivity extends Activity {
         if (handle == 0 || NativeBridge.stageSlot(handle) != 1) return;
         NativeBridge.clearRoomEffects(1);
         NativeBridge.clearStageConfig(1);
+        NativeBridge.clearRoomSounds(1);
         final String stem = NativeBridge.stageStem(handle);
         if (stem.isEmpty()) return;
         final String effects = prefs().getString(stageOpsPref(stem, "effect"), null);
@@ -2241,11 +2586,15 @@ public final class MainActivity extends Activity {
         final File configFile = stageOpsFile(stem, "cfg");
         final boolean haveEffects = effects != null && effectsFile.isFile();
         final boolean haveConfig = config != null && configFile.isFile();
-        if (gameFolder() != null && (!haveEffects || !haveConfig)) {
-            autoFindStageArchives(stagePacUri, stem, 1, !haveEffects, !haveConfig);
+        final String sounds = prefs().getString(stageOpsPref(stem, "snd"), null);
+        final File soundsFile = stageOpsFile(stem, "snd");
+        final boolean haveSounds = sounds != null && soundsFile.isFile();
+        if (gameFolder() != null && (!haveEffects || !haveConfig || !haveSounds)) {
+            autoFindStageArchives(stagePacUri, stem, 1, !haveEffects, !haveConfig, !haveSounds);
         }
-        if (!haveEffects && !haveConfig) return;
+        if (!haveEffects && !haveConfig && !haveSounds) return;
         new Thread(() -> {
+            if (haveSounds) loadSoundsFile(soundsFile, sounds, 1);
             if (effects != null && effectsFile.isFile()) loadEffectsFile(effectsFile, effects, 1);
             if (config != null && configFile.isFile()) loadStageConfigFile(configFile, config, 1);
             runOnUiThread(() -> renderView.refreshRoom());
@@ -3494,7 +3843,22 @@ public final class MainActivity extends Activity {
                 if (shown[0] != null) shown[0].dismiss();
                 removeStageOp(id, slot);
             }, slot, slot == 1 ? "Stage Ops \u00b7 this stage only" : "Stage Ops \u00b7 base room"));
+            if (hasRoomSounds(slot)) panel.addView(menuRow("Stage sounds  ▸", 0xffe8eaf0, v -> {
+                if (shown[0] != null) shown[0].dismiss();
+                showRoomSounds(slot);
+            }));
         }
+        final String[] kit = isRootScene() && assembledPacUri != null
+                ? NativeBridge.characterKit(displayName(assembledPacUri)) : null;
+        if (kit != null && kit.length >= 4) panel.addView(menuRow("Weapons and motions  ▸", 0xffe8eaf0, v -> {
+            if (shown[0] != null) shown[0].dismiss();
+            showKit();
+        }));
+        final String[] textures = session == 0 ? null : NativeBridge.textureSlots(session);
+        if (textures != null && textures.length >= 2) panel.addView(menuRow("Textures  ▸", 0xffe8eaf0, v -> {
+            if (shown[0] != null) shown[0].dismiss();
+            showTextures();
+        }));
         for (int i = 0; menu.rows != null && i < menu.rows.ids.length; ++i) {
             final int id = menu.rows.ids[i];
             panel.addView(menuRow(menu.rows.labels[i], 0xffe8eaf0, v -> pick.accept(id)));
@@ -3569,9 +3933,9 @@ public final class MainActivity extends Activity {
             }
             row.setOnClickListener(v -> pick.accept(id));
             // ✕ at the end of the row, a square of the same style: removes
-            // what is loaded (the opened stage itself and the sounds stay).
+            // what is loaded (the opened stage itself stays).
             final boolean removable = (ready || menu.isWarn(id)) && (id == CompanionMenu.STAGE_EFFECTS
-                    || id == CompanionMenu.STAGE_CONFIG_LOAD || (id == CompanionMenu.STAGE_OPS_ROOM && slot == 0));
+                    || id == CompanionMenu.STAGE_CONFIG_LOAD || id == CompanionMenu.STAGE_OPS_SOUND || (id == CompanionMenu.STAGE_OPS_ROOM && slot == 0));
             final Button cross = makeSquareButton("\u2715", "Remove: " + menu.stageOps.labels[i], 18f);
             cross.setEnabled(removable);
             cross.setAlpha(removable ? 1f : 0.35f);
@@ -3623,6 +3987,7 @@ public final class MainActivity extends Activity {
             case CompanionMenu.BROWSE_STAGE_PAC: if (stagePacUri != null) browsePac(stagePacUri); break;
             case CompanionMenu.STAGE_EFFECTS: roomEffectsChoose(openedStageSlot()); break;
             case CompanionMenu.STAGE_OPS_ROOM: if (openedStageSlot() == 1) chooseFile(); else roomChoose(); break;
+            case CompanionMenu.STAGE_OPS_SOUND: roomSoundsChoose(openedStageSlot()); break;
             case CompanionMenu.STAGE_CONFIG_REMOVE:
                 handleOutcome(NativeBridge.runCompanionAction(session, id));
                 forgetStageConfig(openedStageSlot());
@@ -3701,11 +4066,15 @@ public final class MainActivity extends Activity {
                     forgetStageConfig(0);
                     prefs().edit().remove(presetPref(PREF_SPAWN)).apply();
                 }
+                final String[] archives = NativeBridge.stageArchives(name);
+                final boolean keepSounds = archives != null && archives.length > 2 && !archives[2].isEmpty()
+                        && archives[2].equalsIgnoreCase(prefs().getString(presetPref(PREF_SOUNDS_NAME), ""));
+                if (!keepSounds) forgetRoomSounds(0);
                 renderView.setRoomVisible(true);
                 renderView.refreshRoom();
                 applyResourceUiState();
                 notice("Room: " + detail, Toast.LENGTH_LONG);
-                autoFindStageArchives(uri, name, 0, !keepEffects, !keepConfig);
+                autoFindStageArchives(uri, name, 0, !keepEffects, !keepConfig, !keepSounds);
             });
         }).start();
     }
@@ -4000,7 +4369,8 @@ public final class MainActivity extends Activity {
     private void assembleWithAddedPacs(Uri added) {
         if (assembledPacUri == null) return;
         ArrayList<Uri> uris = new ArrayList<>();
-        uris.add(assembledPacUri);
+        // A Devil Trigger body stands in the character's place.
+        uris.add(dtBodyUri != null ? dtBodyUri : assembledPacUri);
         uris.addAll(addedPacUris);
         if (added != null && !uris.contains(added)) uris.add(added);
 
@@ -4033,14 +4403,15 @@ public final class MainActivity extends Activity {
             notice(failure, Toast.LENGTH_LONG);
             return;
         }
-        final Uri character = assembledPacUri;
+        final Uri character = assembledPacUri, body = dtBodyUri;
         final ArrayList<Uri> extras = new ArrayList<>(uris.subList(1, uris.size()));
         renderView.pauseMotion();
         closeAllSessions();
         resetCompositionState();
         assembledPacUri = character;
+        dtBodyUri = body;
         addedPacUris.addAll(extras);
-        StringBuilder title = new StringBuilder(displayName(character));
+        StringBuilder title = new StringBuilder(displayName(body != null ? body : character));
         final String[] classes = NativeBridge.archiveVariantNames(displayName(character));
         if (classes != null && enemyVariant < classes.length) {
             title.append(" · ").append(classes[enemyVariant]);
@@ -5023,6 +5394,22 @@ public final class MainActivity extends Activity {
             if (data != null && data.getData() != null) chooseRoomEffects(data.getData(), pendingStageSlot);
             return;
         }
+        if (requestCode == REQUEST_ROOM_SOUNDS) {
+            if (data.getData() != null) chooseRoomSounds(data.getData(), pendingStageSlot);
+            return;
+        }
+        if (requestCode == REQUEST_COMMON_EFFECTS) {
+            if (data.getData() != null) chooseCommonEffects(data.getData());
+            return;
+        }
+        if (requestCode == REQUEST_TEXTURE_OVER) {
+            if (data.getData() != null) overrideTexture(data.getData());
+            return;
+        }
+        if (requestCode == REQUEST_TEXTURE_EXPORT) {
+            if (data.getData() != null) exportTexture(data.getData());
+            return;
+        }
         if (requestCode == REQUEST_GAME_FOLDER) {
             final Uri tree = data.getData();
             if (tree != null) {
@@ -5187,6 +5574,7 @@ public final class MainActivity extends Activity {
         selectedMotionIndex = -1;
         selectedScriptIndex = -1;
         assembledPacUri = null;
+        dtBodyUri = null;
         stagePacUri = null;
         addedPacUris.clear();
     }
@@ -5367,6 +5755,7 @@ public final class MainActivity extends Activity {
             renderView.whenNextShown(shown);
             renderView.postDelayed(shown, 15000);
         }
+        if (!describe && assembledPacUri != null) addStartingKit(uri);
         if (describe && !closedDialogPending) showClosedDialog(null, uri);
     }
 

@@ -228,6 +228,25 @@ public final class NativeBridge {
     /** Loads the stage's effect bank (st*_effect.pac); its summary, or null. */
     public static native String loadRoomEffects(int fd, String filename, int slot);
     public static native void clearRoomEffects(int slot);
+    /** The stage's sound bank (snd_rNNN.pac) of a slot: its summary, or null when it is not one. */
+    public static native String loadRoomSounds(int fd, String filename, int slot);
+    public static native void clearRoomSounds(int slot);
+    public static native NativeMenu roomSoundMenu(int slot);
+    public static native SoundPcm roomSoundPcm(int slot, int index);
+    /** The game's common effect bank (static_effect.pac), for every view. */
+    public static native String loadCommonEffects(int fd, String filename);
+    public static native void clearCommonEffects();
+    /** A character's PACs, four strings each: kind (weapon, motions, dt), file, label, "1" = starts with it. */
+    public static native String[] characterKit(String archive);
+    /** The model's textures, two strings each: size, and the picture shown over it ("" = none). */
+    public static native String[] textureSlots(long handle);
+    /** {width, height, ARGB pixels...}; maxSide 0 = as it is; original = the file's own. */
+    public static native int[] texturePixels(long handle, int slot, int maxSide, boolean original);
+    /** A PNG or DDS over a texture, nothing written; the line to show. */
+    public static native String overrideTexture(long handle, int slot, int fd, String filename);
+    public static native boolean restoreTexture(long handle, int slot);
+    /** Bodies drawn of a character collision: 1 hit, 2 hurt, 4 push. */
+    public static native String selectCollisionRoles(long handle, int roles);
     /** The room drawn with the session has scrolling textures (clouds) or effects. */
     public static native boolean roomAnimated(long handle);
     /**

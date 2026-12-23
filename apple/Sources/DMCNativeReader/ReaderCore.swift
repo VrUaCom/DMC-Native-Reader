@@ -31,6 +31,10 @@ struct ViewCamera: Equatable {
     var panX: Float = 0
     var panY: Float = 0
     var roomYaw: Float = 0
+    /// Moved towards what the camera looks at (Android's hold-and-slide).
+    var dolly: Float = 0
+    /// The camera keeps with a moving model.
+    var follow = false
 
     /// The core's start view: a front three-quarter view.
     init() {
@@ -45,12 +49,14 @@ struct ViewCamera: Equatable {
         var v = dmc_view()
         v.yaw = yaw; v.pitch = pitch; v.zoom = zoom
         v.pan_x = panX; v.pan_y = panY; v.room_yaw = roomYaw
+        v.dolly = dolly; v.follow = follow
         return v
     }
 
     private mutating func take(_ v: dmc_view) {
         yaw = v.yaw; pitch = v.pitch; zoom = v.zoom
         panX = v.pan_x; panY = v.pan_y; roomYaw = v.room_yaw
+        dolly = v.dolly
     }
 
     /// The pointer moved by dx, dy points: grab-and-turn.
@@ -106,6 +112,7 @@ struct AppliedSettings {
     var renderFlags: UInt32
     var maxSide: Int
     var shadows: Bool
+    var speed: Float
 }
 
 /// One open resource of the core. Its stored properties are immutable and every
@@ -235,6 +242,8 @@ final class ReaderSession: @unchecked Sendable {
         view.render_flags = flags
         view.pan_x = camera.panX
         view.pan_y = camera.panY
+        view.dolly = camera.dolly
+        view.follow = camera.follow
         view.room_yaw = camera.roomYaw
         view.motion_frame = motionFrame
         view.window = window.map { Unmanaged.passUnretained($0).toOpaque() }
@@ -394,14 +403,19 @@ extension ReaderSession {
     }
 
     /// The companion menu's rows and its folded "Other actions".
-    func companionRows() -> (rows: [MenuRow], more: [MenuRow]) {
-        var facts = dmc_shell_facts()
-        facts.root_scene = true
-        facts.room_shown = true
+    func companionRows(_ facts: dmc_shell_facts) -> (rows: [MenuRow], more: [MenuRow]) {
+        var facts = facts
         guard let menu = dmc_companion_menu(handle, &facts) else { return ([], []) }
         defer { dmc_companion_free(menu) }
         return (rows(of: dmc_companion_get(menu, Int32(DMC_COMPANION_ROWS.rawValue))),
                 rows(of: dmc_companion_get(menu, Int32(DMC_COMPANION_MORE.rawValue))))
+    }
+
+    /// How far the camera may move towards its subject (dmc_camera_metrics).
+    func dollyLimit() -> Float? {
+        var distance: Float = 0
+        var limit: Float = 0.9
+        return dmc_camera_metrics(handle, &distance, &limit) ? limit : nil
     }
 
     func runCompanionAction(_ id: Int) -> Outcome {
@@ -489,6 +503,7 @@ extension ReaderSession {
         var view = dmc_view()
         view.yaw = camera.yaw; view.pitch = camera.pitch; view.zoom = camera.zoom
         view.render_flags = flags; view.pan_x = camera.panX; view.pan_y = camera.panY
+        view.dolly = camera.dolly; view.follow = camera.follow
         view.room_yaw = camera.roomYaw; view.motion_frame = .nan
         var result = dmc_hold(handle, Int32(width), Int32(height), &view, x, y, true, false)
         defer { dmc_outcome_free(&result) }
@@ -527,6 +542,7 @@ extension ReaderSession {
         var view = dmc_view()
         view.yaw = camera.yaw; view.pitch = camera.pitch; view.zoom = camera.zoom
         view.render_flags = flags; view.pan_x = camera.panX; view.pan_y = camera.panY
+        view.dolly = camera.dolly; view.follow = camera.follow
         view.room_yaw = camera.roomYaw; view.motion_frame = motionFrame
         return view
     }
@@ -727,7 +743,7 @@ enum ReaderCore {
             }
         }
         return AppliedSettings(renderFlags: applied.render_flags, maxSide: Int(applied.max_side),
-                               shadows: applied.shadows)
+                               shadows: applied.shadows, speed: applied.speed)
     }
 }
 

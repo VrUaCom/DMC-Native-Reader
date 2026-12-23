@@ -104,6 +104,7 @@ struct ContentView: View {
     /// that moving the camera never rebuilds the window's views.
     final class GestureTrack {
         var dragLast: CGSize?
+        var panned = false
         var zoomStart: Float?
         var twistLast: Double?
     }
@@ -579,6 +580,7 @@ struct ContentView: View {
                 }
             }
             .contentShape(Rectangle())
+            .onHover { ScrollOverView.inside = $0 }
             .gesture(orbit)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
                 .onEnded { value in
@@ -589,7 +591,10 @@ struct ContentView: View {
             })
             .simultaneousGesture(magnify)
             .simultaneousGesture(twist)
-            .onAppear { model.viewChanged(size: geometry.size, scale: NSScreen.main?.backingScaleFactor ?? 2) }
+            .onAppear {
+                ScrollOverView.install(model: model)
+                model.viewChanged(size: geometry.size, scale: NSScreen.main?.backingScaleFactor ?? 2)
+            }
             .onChange(of: geometry.size) { size in
                 model.viewChanged(size: size, scale: NSScreen.main?.backingScaleFactor ?? 2)
             }
@@ -605,11 +610,17 @@ struct ContentView: View {
                 if track.dragLast == nil { model.claimCutsceneCamera() }
                 let last = track.dragLast ?? .zero
                 track.dragLast = value.translation
-                model.camera.drag(dx: Float(value.translation.width - last.width),
-                                  dy: Float(value.translation.height - last.height))
+                let dx = Float(value.translation.width - last.width), dy = Float(value.translation.height - last.height)
+                if NSEvent.modifierFlags.contains(.option) {
+                    track.panned = true
+                    model.panView(dx: dx, dy: dy)
+                } else {
+                    model.camera.drag(dx: dx, dy: dy)
+                }
             }
             .onEnded { value in
                 track.dragLast = nil
+                if track.panned { track.panned = false; return }
                 // The flick's speed in points per second, from where the drag would have ended.
                 let vx = Float(value.predictedEndTranslation.width - value.translation.width) * 4
                 let vy = Float(value.predictedEndTranslation.height - value.translation.height) * 4
@@ -659,7 +670,8 @@ struct ContentView: View {
                 if model.inCameraMode {
                     model.cameraTwist(delta)
                 } else {
-                    model.camera.twist(radians: delta, roomShown: false)
+                    // With a room drawn the room turns, not the picture (as on Android).
+                    model.camera.twist(radians: delta, roomShown: model.roomName != nil && model.roomShown)
                 }
             }
             .onEnded { _ in track.twistLast = nil }
@@ -897,6 +909,23 @@ struct MarkerCardSheet: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The wheel and two-finger scroll over the view (SwiftUI has no gesture for them on macOS 13).
+@MainActor
+enum ScrollOverView {
+    static var inside = false
+    private static var monitor: Any?
+
+    static func install(model: ViewerModel) {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak model] event in
+            guard let model, inside, model.has3D else { return event }
+            model.scrolled(dx: Float(event.scrollingDeltaX), dy: Float(event.scrollingDeltaY),
+                           precise: event.hasPreciseScrollingDeltas, control: event.modifierFlags.contains(.control))
+            return nil
+        }
     }
 }
 
