@@ -187,9 +187,9 @@ jobs:
       - name: macOS app
         run: |
           DMC_FFMPEG=OFF apple/build-mac.sh
-          ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" apple/.build/DMC-Native-Reader-macos.zip
+          ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" DMC-Native-Reader-macos.zip
       - uses: actions/upload-artifact@v4
         with:
           name: DMC-Native-Reader-macos-dev
-          path: apple/.build/*.zip
-          if-no-files-found: warn
+          path: DMC-Native-Reader-macos.zip
+          if-no-files-found: error
