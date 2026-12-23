@@ -34,11 +34,11 @@ bool numbered(std::string_view stem, std::string_view prefix) noexcept {
            std::all_of(stem.begin() + static_cast<std::ptrdiff_t>(prefix.size()), stem.end(), digit);
 }
 
-// mNN_cNN_movie, mNN_vNN_movie, mNN_bNN.
+// mNN_cNN, mNN_sNN, mNN_vNN, mNN_bNN and their _movie archives.
 bool cutscene(std::string_view stem) noexcept {
     if (!stem.starts_with('m')) return false;
     stem.remove_prefix(1);
-    if (!take_number(stem) || stem.size() < 3U || stem[0] != '_' || (stem[1] != 'c' && stem[1] != 'v' && stem[1] != 'b')) return false;
+    if (!take_number(stem) || stem.size() < 3U || stem[0] != '_' || std::string_view{"csvb"}.find(stem[1]) == std::string_view::npos) return false;
     stem.remove_prefix(2);
     return take_number(stem) && (stem.empty() || stem.starts_with('_'));
 }
