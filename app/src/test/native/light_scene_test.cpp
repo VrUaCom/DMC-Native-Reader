@@ -157,11 +157,35 @@ int main() {
     const auto two = open_session("two.pac", both.data(), both.size());
     assert(two && !two->renderable && !light_scene::lights(two.get()));
 
-    // No light on: the file stays a card, without the buttons.
+    // No light on: the scene shows the ambient light alone.
     std::vector<std::uint8_t> dark(0x920);
     std::memcpy(dark.data(), "LIG2", 4);
     const auto none = open_session("dark.lig", dark.data(), dark.size());
-    assert(none && !none->renderable && light_scene::next_view(none.get()) == "This file has no lights");
+    assert(none && none->renderable && light_scene::step(none.get(), 1).starts_with("No lamps"));
+    assert(!light_scene::overlay(*light_scene::lights(none.get()), light_scene::View::reach, -1, true).labels.empty());
+
+    // A lamp far outside the others is drawn at their edge and leaves the
+    // floor to them; two lamps far apart are both a stage's own.
+    game_lights::LightTable spread;
+    for (int i = 0; i < 5; ++i) {
+        game_lights::LightRecord r{};
+        r.index = i;
+        r.active = true;
+        r.flags = 3U;
+        r.rgb = {200U, 100U, 50U};
+        r.position = {static_cast<float>(i) * 500.0F, 300.0F, 0.0F};
+        spread.records[static_cast<std::size_t>(i)] = r;
+    }
+    spread.records[4].position = {-200000.0F, 49500.0F, -200000.0F};
+    const Vec3 edge = light_scene::drawn_at(spread, spread.records[4]);
+    assert(edge.x < 750.0F && edge.x > -5000.0F && edge.z < 0.0F && edge.z > -5000.0F);
+    assert(light_scene::drawn_at(spread, spread.records[3]).x == 1500.0F);
+    for (const auto& v : light_scene::lamps(spread, -1).vertices) assert(std::fabs(v.x) < 8000.0F && std::fabs(v.z) < 8000.0F);
+    game_lights::LightTable pair;
+    pair.records[0] = spread.records[0];
+    pair.records[1] = spread.records[4];
+    pair.records[1].index = 1;
+    assert(light_scene::drawn_at(pair, pair.records[1]).x == -200000.0F);
     assert(light_scene::step(nullptr, 1) == "This file has no lights");
 
     std::cout << "light scene: ok\n";

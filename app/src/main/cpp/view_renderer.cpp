@@ -820,8 +820,8 @@ std::atomic<bool> g_game_lights{true};
 // The stage's lights on the model (game_lights.h), as the game lights it: the
 // holder's constructor sets mask 2, and the selection asks for the table's
 // list and the run-time one (4 | 8). Chosen at the model's centre, not at the
-// node the game takes; its lights are the directional ones, which hardly
-// differ between the two. The directions are turned into model space. The
+// node the game takes: the same for directional lights, but most stages also
+// have point lights for models, where it can differ. The directions are turned into model space. The
 // stage itself carries its light in its vertex colours (room_colours).
 [[nodiscard]] std::optional<game_lights::ModelRig> stage_model_rig(const ViewState& view, const Vec3& model_centre) {
     if (!g_game_lights.load() || view.stage_lights == nullptr || view.unlit) return std::nullopt;

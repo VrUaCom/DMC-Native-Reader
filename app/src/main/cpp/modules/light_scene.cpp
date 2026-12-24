@@ -66,6 +66,33 @@ Colour hue(const LightRecord& light) {
 
 Vec3 own(const LightRecord& light) { return {light.position[0], light.position[1], light.position[2]}; }
 
+// A stage can hold a point light far outside itself (st413: 200000 away from
+// lamps that stand within 6000): the others are what the view shows.
+struct Crowd final {
+    Vec3 middle{};
+    float limit{std::numeric_limits<float>::max()};
+};
+Crowd crowd_of(const LightTable& table) {
+    std::vector<Vec3> at;
+    for (const auto& light : table.records)
+        if (light.active && light.type == 0U) at.push_back(own(light));
+    if (at.size() < 3U) return {};
+    const auto median = [](std::vector<float> v) {
+        const auto half = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2U);
+        std::ranges::nth_element(v, half);
+        return *half;
+    };
+    std::vector<float> x, y, z, away;
+    for (const auto& p : at) x.push_back(p.x), y.push_back(p.y), z.push_back(p.z);
+    Crowd out{{median(x), median(y), median(z)}, 0.0F};
+    for (const auto& p : at) away.push_back(std::hypot(p.x - out.middle.x, p.y - out.middle.y, p.z - out.middle.z));
+    out.limit = std::max(6000.0F, 5.0F * median(away));
+    return out;
+}
+bool is_far(const Crowd& crowd, const LightRecord& light) noexcept {
+    return light.type == 0U && std::hypot(light.position[0] - crowd.middle.x, light.position[1] - crowd.middle.y, light.position[2] - crowd.middle.z) > crowd.limit;
+}
+
 // The space the point lights take, their reach within reason.
 struct Space final {
     Vec3 low{}, high{}, middle{};
@@ -76,8 +103,9 @@ Space space(const LightTable& table) {
     constexpr float kFar = std::numeric_limits<float>::max();
     Space out{{kFar, kFar, kFar}, {-kFar, -kFar, -kFar}, {}, 1000.0F};
     bool any = false;
+    const auto crowd = crowd_of(table);
     for (const auto& light : table.records) {
-        if (!light.active || light.type != 0U) continue;
+        if (!light.active || light.type != 0U || is_far(crowd, light)) continue;
         any = true;
         const Vec3 at = own(light);
         const float r = std::min(reach(light), 1500.0F);
@@ -98,8 +126,9 @@ struct Grid final {
 Grid grid_of(const LightTable& table) {
     const auto s = space(table);
     Grid out;
+    const auto crowd = crowd_of(table);
     for (const auto& light : table.records)
-        if (light.active && light.type == 0U) out.floor = std::min(out.floor, light.position[1]);
+        if (light.active && light.type == 0U && !is_far(crowd, light)) out.floor = std::min(out.floor, light.position[1]);
     for (int i = 0; std::max(s.high.x - s.low.x, s.high.z - s.low.z) / out.step > 14.0F; ++i) out.step *= i % 2 == 0 ? 5.0F : 2.0F;
     out.x0 = std::floor(s.low.x / out.step) * out.step;
     out.x1 = std::ceil(s.high.x / out.step) * out.step;
@@ -108,10 +137,24 @@ Grid grid_of(const LightTable& table) {
     return out;
 }
 float ball_radius(const LightTable& table) { return std::clamp(space(table).radius * 0.11F, 20.0F, 400.0F); }
-Vec3 model_ball(const LightTable& table) {
+// Where the ball lit as a character stands: beside the chosen point light, or
+// the most central one, that lights characters; without one the place hardly
+// matters and it keeps to the corner.
+Vec3 model_ball(const LightTable& table, int selected) {
     const auto g = grid_of(table);
+    const auto s = space(table);
+    const auto crowd = crowd_of(table);
     const float r = ball_radius(table);
-    return {g.x0 + r * 1.6F, g.floor + r, g.z0 + r * 1.6F};
+    const LightRecord* near = nullptr;
+    float best = std::numeric_limits<float>::max();
+    for (const auto& light : table.records) {
+        const unsigned who = light.flags & 3U;
+        if (!light.active || light.type != 0U || is_far(crowd, light) || (who != 1U && who != 2U)) continue;
+        const float away = light.index == selected ? -1.0F : std::hypot(light.position[0] - s.middle.x, light.position[2] - s.middle.z);
+        if (away < best) best = away, near = &light;
+    }
+    if (near == nullptr) return {g.x0 + r * 1.6F, g.floor + r, g.z0 + r * 1.6F};
+    return {near->position[0] + r * 1.8F, std::max(g.floor + r, near->position[1] - r * 1.8F), near->position[2]};
 }
 
 const LightRecord* record(const LightTable& table, int index) {
@@ -131,6 +174,8 @@ std::string line(const LightTable& table, const LightRecord& light) {
     if (const float r = reach(light); r > 0.0F) text += ", reach " + number(std::round(static_cast<double>(r)));
     return text + ", RGB " + std::to_string(light.rgb[0]) + " " + std::to_string(light.rgb[1]) + " " + std::to_string(light.rgb[2]);
 }
+
+constexpr const char* kNoLamps = "No lamps: only the table's ambient light";
 
 std::mutex g_mutex;
 std::shared_ptr<const LightTable> g_held;
@@ -215,8 +260,8 @@ std::vector<std::pair<std::string, std::string>> fields(const LightRecord& light
     out.emplace_back("Effect", is_off(light)    ? "None: the game does not light with it"
                                : is_dark(light) ? "Darkens: its colour is taken away from the light"
                                                 : "Lights: its colour is added");
-    // Point lights reach stage objects, directional ones models: by the flags
-    // and the masks the game's stage objects (1) and models (2) ask with.
+    // By the flags and the masks the game's stage objects (1) and models (2)
+    // ask with; the type does not decide it.
     const unsigned who = light.flags & ~4U;
     out.emplace_back("Falls on", who == 1U   ? "The stage and the characters"
                                  : who == 2U ? "Characters and other models"
@@ -241,7 +286,7 @@ std::vector<std::pair<std::string, std::string>> fields(const LightRecord& light
 
 Vec3 drawn_at(const LightTable& table, const LightRecord& light) noexcept {
     const Vec3 at = own(light);
-    if (light.type == 0U) return at;
+    if (light.type == 0U && !is_far(crowd_of(table), light)) return at;
     const auto s = space(table);
     const Vec3 off{at.x - s.middle.x, at.y - s.middle.y, at.z - s.middle.z};
     const float length = std::hypot(off.x, off.y, off.z), most = s.radius * 0.95F;
@@ -304,7 +349,7 @@ Mesh lamps(const LightTable& table, int selected) {
             const std::uint32_t p = base + z * (kCells + 1U) + x, q = p + kCells + 1U;
             mesh.indices.insert(mesh.indices.end(), {p, q, p + 1U, p + 1U, q, q + 1U});
         }
-    const Vec3 stand = model_ball(table);
+    const Vec3 stand = model_ball(table, selected);
     const auto chosen = game_lights::select_lights(shown, {stand.x, stand.y, stand.z}, 2U | 4U | 8U);
     const auto rig = game_lights::model_rig(shown, chosen, 2U);
     ball(stand, ball_radius(table), 40, 24, [&](Vec3 n) { return bytes(game_lights::model_light(rig, {n.x, n.y, n.z}), 1.0F); });
@@ -316,7 +361,7 @@ RenderScene scene(const LightTable& table) {
     MeshPrimitive primitive;
     primitive.name = "Lights";
     primitive.mesh = lamps(table, -1);
-    if (std::ranges::any_of(table.records, &LightRecord::active)) out.meshes.push_back(std::move(primitive));
+    out.meshes.push_back(std::move(primitive));
     return out;
 }
 
@@ -370,14 +415,18 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
         }
     }
     if (alone) {
-        const Vec3 ball = model_ball(table);
+        const Vec3 ball = model_ball(table, selected);
         out.labels.push_back({{ball.x, ball.y + ball_radius(table) * 1.15F, ball.z}, "a character's light", {200U, 204U, 214U}});
+        if (std::ranges::none_of(table.records, &LightRecord::active))
+            out.labels.push_back({{s.middle.x, s.middle.y + s.radius * 0.6F, s.middle.z}, kNoLamps, {200U, 204U, 214U}});
     }
     const bool one = record(table, selected) != nullptr;
+    const auto crowd = crowd_of(table);
     for (const auto& light : table.records) {
         if (!light.active) continue;
         const bool chosen = light.index == selected;
         const Vec3 at = drawn_at(table, light);
+        const bool far = is_far(crowd, light);
         // Among the others the chosen one stands out: they go dark.
         const Colour colour = one && !chosen ? dim(hue(light), 45) : hue(light);
         const std::uint8_t width = chosen ? 2U : 1U;
@@ -393,11 +442,11 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
             for (const Vec3 side : {Vec3{w, 0, 0}, Vec3{-w, 0, 0}, Vec3{0, w, 0}, Vec3{0, -w, 0}, Vec3{0, 0, w}, Vec3{0, 0, -w}})
                 add(tip, {back.x + side.x, back.y + side.y, back.z + side.z}, colour, 2U);
         } else {
-            if (const float r = reach(light); r > 0.0F && !is_off(light) && (shown == View::reach || chosen) && (!one || chosen))
+            if (const float r = reach(light); r > 0.0F && !far && !is_off(light) && (shown == View::reach || chosen) && (!one || chosen))
                 sphere(at, r, chosen ? colour : dim(colour, 70), width, 64, is_dark(light));
             if (alone) add(at, {at.x, floor, at.z}, dim(colour, 40), 1U);
         }
-        std::string text = std::to_string(light.index) + " " + type_name(light);
+        std::string text = std::to_string(light.index) + " " + type_name(light) + (far ? ", far away" : "");
         if (chosen) text = name(light) + "  " + place(light);
         out.labels.push_back({{at.x, at.y + lamp * 1.5F, at.z}, text, chosen ? Colour{255U, 255U, 255U} : colour});
     }
@@ -424,6 +473,7 @@ std::string next_view(Session* session) {
 std::string step(Session* session, int way) {
     const auto table = lights(session);
     if (table == nullptr) return "This file has no lights";
+    if (std::ranges::none_of(table->records, &LightRecord::active)) return kNoLamps;
     auto& state = *session->lights;
     if (view(session) == View::hidden) state.view = View::lamps;
     const int count = static_cast<int>(table->records.size());
