@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/game_lights.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/mesh.h"
 #include "dmcresource/scene_projection.h"
@@ -26,6 +27,11 @@ struct Session;
 }
 
 namespace dmcresource::stage_room {
+
+struct LitColours final {
+    std::vector<std::array<std::uint8_t, 4>> rgba;
+    std::uint64_t id{};  // no two alike
+};
 
 struct Room final {
     // Every SCM and MOD of the archive (nested PACs included, depth <= 3) in
@@ -52,6 +58,16 @@ struct Room final {
         bool layout_object{};  // placed by the "# GAME" layout
     };
     std::vector<Piece> piece_info;
+    // The objects the game lights one by one: their vertices, the place of
+    // their node (it chooses their lights) and whether a model (MOD) or a
+    // stage object (SCM) rig lights them.
+    struct LitObject final {
+        std::size_t first_vertex{};
+        std::size_t vertex_count{};
+        Vec3 node{};
+        bool model{};
+    };
+    std::vector<LitObject> lit_objects;
     // Joint hierarchy of every merged model, in room coordinates (layout
     // objects moved with their placement): the bones view of a stage scene.
     HierarchyOverlay hierarchy;
@@ -98,7 +114,18 @@ struct Room final {
     // Bumped whenever the mesh changes in place (a cutscene moving or hiding
     // its stage pieces), so cached GPU buffers are rebuilt.
     std::uint64_t revision{};
+    // The vertex colours under a light table (lit_colours), kept for the
+    // table they were made with.
+    mutable std::shared_ptr<const game_lights::LightTable> lit_table;
+    mutable std::shared_ptr<const LitColours> lit;
 };
+
+// The room's vertex colours under the stage's lights, as the game lights its
+// stage: per vertex, once, each object with the lights its own node chooses
+// (game_lights.h). 0x80 is a texel as it is. Null: no table, or a room
+// without vertex colours.
+[[nodiscard]] std::shared_ptr<const LitColours> lit_colours(const Room& room,
+                                                            const std::shared_ptr<const game_lights::LightTable>& table);
 
 // Builds a room from the archive bytes; nullptr when nothing in it draws.
 [[nodiscard]] std::shared_ptr<const Room> build_room(std::string_view name,

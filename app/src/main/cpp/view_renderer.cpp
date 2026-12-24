@@ -807,12 +807,49 @@ struct RoomFrame {
     return true;
 }
 
+std::atomic<bool> g_game_lights{true};
+
+// A point of the frame (model space) in room coordinates: room_place undone.
+[[nodiscard]] Vec3 room_unplace(const ViewState& view, const Vec3& p) {
+    const float c = std::cos(view.room_yaw), s = std::sin(view.room_yaw);
+    const float x = p.x - view.room_offset.x - view.room_pivot.x;
+    const float z = p.z - view.room_offset.z - view.room_pivot.z;
+    return {c * x - s * z + view.room_pivot.x, p.y - view.room_offset.y, s * x + c * z + view.room_pivot.z};
+}
+
+// The stage's lights on the model (game_lights.h), as the game lights it: the
+// holder's constructor sets mask 2, and the selection asks for the table's
+// list and the run-time one (4 | 8). Chosen at the model's centre, not at the
+// node the game takes; its lights are the directional ones, which hardly
+// differ between the two. The directions are turned into model space. The
+// stage itself carries its light in its vertex colours (room_colours).
+[[nodiscard]] std::optional<game_lights::ModelRig> stage_model_rig(const ViewState& view, const Vec3& model_centre) {
+    if (!g_game_lights.load() || view.stage_lights == nullptr || view.unlit) return std::nullopt;
+    constexpr unsigned kModelObjectMask = 2U;
+    const Vec3 m = room_unplace(view, model_centre);
+    const auto chosen = game_lights::select_lights(*view.stage_lights, {m.x, m.y, m.z}, kModelObjectMask | 4U | 8U);
+    auto rig = game_lights::model_rig(*view.stage_lights, chosen, kModelObjectMask);
+    for (int i = 0; i < rig.count; ++i) {
+        auto& g = rig.direction[static_cast<std::size_t>(i)];
+        const Vec3 d = room_turn(view, {g[0], g[1], g[2]});
+        g = {d.x, d.y, d.z};
+    }
+    return rig;
+}
+
+// The room's vertex colours: under the stage's lights when they are on.
+[[nodiscard]] const std::vector<std::array<std::uint8_t, 4>>& room_colours(const ViewState& view) noexcept {
+    const auto& own = view.room_mesh->color0;
+    return view.room_colours != nullptr && view.room_colours->size() == own.size() ? *view.room_colours : own;
+}
+
 [[nodiscard]] RoomFrame prepare_room(const ViewState& view, const CameraFrame& frame, float zoom, int width,
                                      int height) {
     RoomFrame out;
     const Mesh& rm = *view.room_mesh;
     const bool uv = rm.has_uv0();
     const bool colored = rm.has_color0();
+    const auto& colours = room_colours(view);
     const bool normals = rm.has_normal0();
     const bool textured = uv && view.room_textures != nullptr && view.room_texture_slots != nullptr &&
         view.room_texture_slots->size() == rm.indices.size() / 3U;
@@ -845,10 +882,10 @@ struct RoomFrame {
             c.v = rm.uv0[i].v;
         }
         if (colored) {
-            c.r = rm.color0[i][0];
-            c.g = rm.color0[i][1];
-            c.b = rm.color0[i][2];
-            c.a = rm.color0[i][3];
+            c.r = colours[i][0];
+            c.g = colours[i][1];
+            c.b = colours[i][2];
+            c.a = colours[i][3];
         }
         cam[i] = c;
     }
@@ -1696,6 +1733,25 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
 
     const auto lights = view.wireframe || view.unlit ? std::vector<float>{}
                                        : vertex_light(mesh, view.yaw_radians, view.pitch_radians, radius);
+    // The stage's lights instead of the camera's (128 = 1), where the GPU's
+    // model shader uses them: textured surfaces that are lit at all.
+    std::vector<std::array<float, 3>> stage_light;
+    if (!lights.empty() && !mesh.vertices.empty()) {
+        Vec3 lo = mesh.vertices[0], hi = lo;
+        for (const auto& v : mesh.vertices) {
+            lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
+            hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+        }
+        if (const auto rig = stage_model_rig(view, {(lo.x + hi.x) * 0.5F, (lo.y + hi.y) * 0.5F, (lo.z + hi.z) * 0.5F})) {
+            const auto normals = vertex_normals(mesh, radius);
+            stage_light.reserve(normals.size());
+            for (const auto& n : normals) {
+                auto c = game_lights::model_light(*rig, {n.x, n.y, n.z});
+                for (auto& v : c) v = std::clamp(v / 128.0F, 0.0F, 2.0F);
+                stage_light.push_back(c);
+            }
+        }
+    }
     const bool colored = mesh.has_color0();
     const bool smooth_model = view.smooth_textures && !view.fast_preview;
 
@@ -1720,6 +1776,7 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
         float u{}, v{};
         std::array<float, 4> color{};
         float light{};
+        std::array<float, 3> stage{};
     };
     const auto model_vertex = [&](std::uint32_t i) {
         ModelVertex out;
@@ -1736,6 +1793,7 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
             for (std::size_t k = 0; k < 4; ++k) out.color[k] = mesh.color0[i][k];
         }
         if (!lights.empty()) out.light = lights[i];
+        if (!stage_light.empty()) out.stage = stage_light[i];
         return out;
     };
     const auto lerp_vertex = [&](const ModelVertex& a, const ModelVertex& b, float t) {
@@ -1748,6 +1806,7 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
         out.v = a.v + (b.v - a.v) * t;
         for (std::size_t k = 0; k < 4; ++k) out.color[k] = a.color[k] + (b.color[k] - a.color[k]) * t;
         out.light = a.light + (b.light - a.light) * t;
+        for (std::size_t k = 0; k < 3; ++k) out.stage[k] = a.stage[k] + (b.stage[k] - a.stage[k]) * t;
         return out;
     };
 
@@ -1865,7 +1924,15 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
                                     tb = mod(tb, 2U);
                                     ta = mod(ta, 3U);
                                 }
-                                if (lit) {
+                                if (!stage_light.empty() && !neutral && blend_mode != 2U && blend_mode != 3U) {
+                                    const auto under = [&](std::uint8_t c8, std::size_t k) {
+                                        const float light = w0 * A.stage[k] + w1 * B.stage[k] + w2 * C.stage[k];
+                                        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(static_cast<float>(c8) * light), 0, 255));
+                                    };
+                                    tr = under(tr, 0U);
+                                    tg = under(tg, 1U);
+                                    tb = under(tb, 2U);
+                                } else if (lit) {
                                     const float light = lbase + lgain * (w0 * A.light + w1 * B.light + w2 * C.light);
                                     const auto shade = [light](std::uint8_t c8) {
                                         return static_cast<std::uint8_t>(
@@ -1979,73 +2046,7 @@ std::atomic<GpuViewBackend*> g_gpu_backend{nullptr};
 std::atomic<bool> g_gpu_enabled{true};
 std::atomic<bool> g_gpu_present{true};
 std::atomic<bool> g_nr_shaders{true};
-std::atomic<bool> g_game_lights{false};
 
-// The stage's lights (game_lights.h), as the game lights its objects
-// (research dmc3-gates-archive-v124.md, Gates 46-48):
-// - Models: the holder's constructor (0x140089270) sets mask 2. The
-//   selection asks with 2|4|8 (LIG2 is the main list), the rig is
-//   game_lights::model_rig, and mask 2 takes the second ambient.
-// - Stage objects: the constructor (0x140089320) sets mask 1. The static
-//   lights are chosen with 1|4 and the first static_light_count kept
-//   (0x1402FC720); the rig is game_lights::stage_rig, and mask 1 takes the
-//   main ambient.
-// - Units: the game feeds stage_lit vertex colours as 0..1 and divides by
-//   255; the Reader feeds 0..255, so the stage colours and ambient are
-//   divided by 255 once more. That the colours arrive as 0..1 is the
-//   best reading (Gate 48 v0.3), not yet proven.
-// - Query points: the framing centre (stage) and the model's centre, not
-//   each object's node.
-constexpr unsigned kModelObjectMask = 2U;
-constexpr unsigned kStageObjectMask = 1U;
-
-// A point of the frame (model space) in room coordinates: room_place undone.
-Vec3 room_unplace(const ViewState& view, const Vec3& p) {
-    const float c = std::cos(view.room_yaw), s = std::sin(view.room_yaw);
-    const float x = p.x - view.room_offset.x - view.room_pivot.x;
-    const float z = p.z - view.room_offset.z - view.room_pivot.z;
-    return {c * x - s * z + view.room_pivot.x, p.y - view.room_offset.y, s * x + c * z + view.room_pivot.z};
-}
-
-// The stage's lights for the frame: the four the game would pick for the
-// framing centre (the stage) and for the model's centre (its rig).
-void stage_lights_frame(const ViewState& view, const Vec3& centre, const Vec3& model_centre,
-                        GpuViewFrame::Nr& out) {
-    if (!g_game_lights.load() || view.stage_lights == nullptr) return;
-    const auto& table = *view.stage_lights;
-    const Vec3 q = room_unplace(view, centre);
-    const auto stage = game_lights::select_lights(table, {q.x, q.y, q.z}, kStageObjectMask | 4U);
-    const auto lit = game_lights::stage_rig(table, stage, {q.x, q.y, q.z}, kStageObjectMask,
-                                            table.static_light_count);
-    for (int i = 0; i < lit.count; ++i) {
-        const auto k = static_cast<std::size_t>(i);
-        out.stage_light_x[k] = lit.position[k][0];
-        out.stage_light_y[k] = lit.position[k][1];
-        out.stage_light_z[k] = lit.position[k][2];
-        out.stage_light_falloff[k] = lit.falloff[k];
-        for (std::size_t c = 0U; c < 3U; ++c) out.stage_light_colour[k * 4U + c] = lit.colour[k][c] / 255.0F;
-    }
-    out.stage_light_count = lit.count;
-    for (std::size_t c = 0U; c < 3U; ++c) out.stage_ambient[c] = lit.ambient[c] / 255.0F;
-    out.stage_rig = true;
-    const Vec3 m = room_unplace(view, model_centre);
-    const auto model = game_lights::select_lights(table, {m.x, m.y, m.z}, kModelObjectMask | 4U | 8U);
-    const auto rig = game_lights::model_rig(table, model, kModelObjectMask);
-    for (int i = 0; i < rig.count; ++i) {
-        const auto& g = rig.direction[static_cast<std::size_t>(i)];
-        const Vec3 d = room_turn(view, {g[0], g[1], g[2]});  // room -> model space
-        const auto at = static_cast<std::size_t>(i * 3);
-        out.model_light_directions[at] = d.x;
-        out.model_light_directions[at + 1U] = d.y;
-        out.model_light_directions[at + 2U] = d.z;
-        for (std::size_t c = 0U; c < 3U; ++c) {
-            out.model_light_colours[at + c] = rig.colour[static_cast<std::size_t>(i)][c];
-        }
-    }
-    out.model_light_count = rig.count;
-    out.model_light_ambient = rig.ambient;
-    out.model_rig = true;
-}
 std::atomic<std::uint64_t> g_presented_frames{0U};
 std::mutex g_shader_stats_mutex;
 GpuShaderStats g_shader_stats;
@@ -2054,13 +2055,22 @@ GpuShaderStats g_shader_stats;
 // fog has one colour: the far one when the near end has no fog (its colour
 // then hardly shows); a fog that changes colour otherwise keeps the Reader's
 // shaders.
-GpuViewFrame::Nr nr_frame(const ViewState& view, float camera_distance, const Vec3& centre,
-                              const Vec3& model_centre) {
+GpuViewFrame::Nr nr_frame(const ViewState& view, float camera_distance, const Vec3& model_centre) {
     GpuViewFrame::Nr out;
     out.enabled = nr_shaders_enabled();
     const Vec3 l = model_light_direction(view.yaw_radians, view.pitch_radians);
     out.light_direction = {l.x, l.y, l.z};
-    if (out.enabled) stage_lights_frame(view, centre, model_centre, out);
+    if (const auto rig = out.enabled ? stage_model_rig(view, model_centre) : std::nullopt) {
+        for (int i = 0; i < rig->count; ++i)
+            for (std::size_t c = 0U; c < 3U; ++c) {
+                const auto k = static_cast<std::size_t>(i);
+                out.model_light_directions[k * 3U + c] = rig->direction[k][c];
+                out.model_light_colours[k * 3U + c] = rig->colour[k][c];
+            }
+        out.model_light_count = rig->count;
+        out.model_light_ambient = rig->ambient;
+        out.model_rig = true;
+    }
     const auto& f = view.fog;
     if (!out.enabled || !f.enabled) return out;
     const float start = f.start, end = f.end;
@@ -2308,6 +2318,7 @@ GpuGeometry build_room_geometry(const ViewState& view) {
     const Mesh& rm = *view.room_mesh;
     const bool uv = rm.has_uv0();
     const bool colored = rm.has_color0();
+    const auto& colours = room_colours(view);
     const bool normals = rm.has_normal0();
     const bool textured = uv && view.room_textures != nullptr && view.room_texture_slots != nullptr &&
         view.room_texture_slots->size() == rm.indices.size() / 3U;
@@ -2402,7 +2413,7 @@ GpuGeometry build_room_geometry(const ViewState& view) {
                     v.u = rm.uv0[i].u;
                     v.v = rm.uv0[i].v;
                 }
-                if (colored) v.rgba = rm.color0[i];
+                if (colored) v.rgba = colours[i];
                 v.nx = normal.x;
                 v.ny = normal.y;
                 v.nz = normal.z;
@@ -2461,6 +2472,7 @@ GpuRoomKey room_key(const ViewState& view) {
     }
     key.content = h;
     key.revision = view.room_revision;
+    key.colours = view.room_colours_id;
     return key;
 }
 
@@ -2494,7 +2506,7 @@ GpuViewFrame build_gpu_frame(const Mesh& mesh, int width, int height, const View
         const float inv = 1.0F / static_cast<float>(mesh.vertices.size());
         model_centre = {sum.x * inv, sum.y * inv, sum.z * inv};
     }
-    out.nr = nr_frame(view, frame.camera_distance, frame.center, model_centre);
+    out.nr = nr_frame(view, frame.camera_distance, model_centre);
     if (view.fog.enabled) {
         const auto& f = view.fog;
         out.fog = {.enabled = true, .start = f.start, .end = f.end,
@@ -2741,14 +2753,6 @@ GpuNrDraw nr_draw(const GpuBatch& batch, GpuPass pass, const GpuViewFrame& frame
     if (d.fog) out.fog_colour = d.fog_colour;
     // 0x80 is 1: ambient x colour / 255 x 2 = colour / 128.
     out.ambient = {255.0F / 256.0F, 255.0F / 256.0F, 255.0F / 256.0F};
-    if (d.stage_rig) out.ambient = d.stage_ambient;
-    if (d.stage_light_count > 0) {
-        out.light_x = d.stage_light_x;
-        out.light_y = d.stage_light_y;
-        out.light_z = d.stage_light_z;
-        out.light_falloff = d.stage_light_falloff;
-        out.light_colour = d.stage_light_colour;
-    }
     if (pass == GpuPass::room_opaque) {
         out.alpha_func = AlphaFunc::greater_equal;
         out.alpha_ref = (batch.translucent ? 239.5F : 31.5F) / 255.0F;

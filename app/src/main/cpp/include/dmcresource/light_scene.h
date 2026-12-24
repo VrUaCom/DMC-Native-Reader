@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "dmcresource/game_lights.h"
+#include "dmcresource/image_preview.h"
 #include "dmcresource/mesh.h"
+#include "dmcresource/render_scene.h"
 #include "dmcresource/stage_markers.h"
 
 namespace dmcresource {
@@ -49,8 +51,9 @@ struct Member final {
 [[nodiscard]] std::shared_ptr<const game_lights::LightTable> lights(const Session* session);
 [[nodiscard]] View view(const Session* session) noexcept;
 
-// How far a point light shines, 1 / sqrt(falloff) (the distance where its
-// score is 0); 0 for the others and for one without falloff.
+// How far a point light shines: where it has faded to nothing
+// (game_lights::lit_reach) or, when it does not fade, where the game no
+// longer chooses it; 0 for the others.
 [[nodiscard]] float reach(const game_lights::LightRecord& light) noexcept;
 [[nodiscard]] std::string type_name(const game_lights::LightRecord& light);
 // What a light is, for its card and Info: type, place, reach,
@@ -60,8 +63,12 @@ struct Member final {
 // Where a lamp is drawn: its own place, but a directional light far outside
 // the point lights is drawn at their edge on the same side.
 [[nodiscard]] Vec3 drawn_at(const game_lights::LightTable& table, const game_lights::LightRecord& light) noexcept;
-// A light file's scene: a ball for each lamp, in its colour.
-[[nodiscard]] Mesh lamps(const game_lights::LightTable& table);
+// A light file's scene: a ball for each lamp, in its colour, and what the
+// lights do by the game's rule: a floor of plain stage colour and a white ball
+// lit as a character is (neither is in the file). `selected`: that light alone.
+[[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected);
+[[nodiscard]] RenderScene scene(const game_lights::LightTable& table);
+[[nodiscard]] ImagePreview white();  // the scene's one texture
 // The lamps' lines and names. `alone`: a light file, with a floor grid that
 // shows the coordinates and each lamp's height above it.
 [[nodiscard]] stage_markers::Overlay overlay(const game_lights::LightTable& table, View view, int selected, bool alone);

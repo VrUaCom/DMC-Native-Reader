@@ -191,19 +191,8 @@ void choices() {
     d = nr_draw(room, GpuPass::room_soft, frame_with(true, false));
     assert(d.vertex == Shader::stage_lit_vert && d.alpha_func == AlphaFunc::less);
     assert(d.light_colour[0] == 0.0F && d.light_falloff[0] == 0.0F);
-    auto lights = frame_with(true, false);
-    lights.nr.stage_light_count = 1;
-    lights.nr.stage_light_x = {450.0F, 0.0F, 0.0F, 0.0F};
-    lights.nr.stage_light_falloff = {1.0e-6F, 0.0F, 0.0F, 0.0F};
-    lights.nr.stage_light_colour[0] = 0.5F;
-    d = nr_draw(room, GpuPass::room_soft, lights);
-    assert(d.light_x[0] == 450.0F && d.light_falloff[0] == 1.0e-6F && d.light_colour[0] == 0.5F);
-    // The table's ambient replaces the neutral one only with the stage's rig.
+    // The stage's light is in its vertex colours (stage_room::lit_colours): the ambient stays neutral.
     assert(std::fabs(d.ambient[1] - 255.0F / 256.0F) < 1.0e-6F);
-    lights.nr.stage_rig = true;
-    lights.nr.stage_ambient = {220.0F / 255.0F, 210.0F / 255.0F, 200.0F / 255.0F};
-    d = nr_draw(room, GpuPass::room_soft, lights);
-    assert(d.ambient[0] == 220.0F / 255.0F && d.ambient[2] == 200.0F / 255.0F);
 
     // Light shafts and stages the Reader lights itself keep its shaders.
     auto shaft = room;

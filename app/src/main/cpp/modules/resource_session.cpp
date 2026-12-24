@@ -13,6 +13,7 @@
 #include "dmcresource/resource_limits.h"
 #include "dmcresource/scene_projection.h"
 #include "dmcresource/stage_room.h"
+#include "dmcresource/view_gpu.h"
 #include "dmcresource/stage_markers.h"
 #include "dmcresource/sound.h"
 #include "dmcresource/environment_collision.h"
@@ -619,6 +620,14 @@ void assess_health(Session* session, std::string_view name, std::span<const std:
     session->health = file_health::check(name, bytes, recognized, session->non_canonical_notes);
 }
 
+namespace {
+// A light scene's own colours, over one white texture.
+void dress_light_scene(Session* session) {
+    session->attached_textures.assign(1U, light_scene::white());
+    session->render_triangle_texture_slots.assign(session->render_mesh.indices.size() / 3U, 0U);
+}
+}  // namespace
+
 std::unique_ptr<Session> open_session(std::string_view name,
     const std::uint8_t* bytes, std::size_t size) {
     return open_session_retaining(name, bytes, size, nullptr);
@@ -725,14 +734,16 @@ std::unique_ptr<Session> open_session_unchecked(std::string_view name, const std
     if (session && session->probe.format == Format::Lig2 && session->renderable && bytes != nullptr) {
         if (const auto table = game_lights::read_light_table(std::span<const std::uint8_t>{bytes, size}))
             session->lights->file = std::make_shared<const game_lights::LightTable>(*table);
+        dress_light_scene(session.get());
     }
     // An archive with no model that holds a stage's lights (stNNNcfg.pac) is
     // their scene too; its files stay browsable.
     if (session && !session->renderable && bytes != nullptr && !session->image_preview.available() &&
         has_capability(session->capabilities, ResourceCapability::Container)) {
         if (auto found = light_scene::find_member(name, std::span<const std::uint8_t>{bytes, size})) {
-            if (auto lamps = light_scene::lamps(*found->table); !lamps.vertices.empty()) {
-                session->render_mesh = std::move(lamps);
+            if (auto scene = light_scene::scene(*found->table); scene.has_geometry()) {
+                session->render_mesh = std::move(scene.meshes.front().mesh);
+                dress_light_scene(session.get());
                 session->renderable = true;
                 session->capabilities = session->capabilities | ResourceCapability::Geometry;
                 session->lights->file = std::move(found->table);
@@ -1113,6 +1124,7 @@ struct PreparedView final {
     std::shared_ptr<const stage_markers::StageConfig> stage_config;
     stage_markers::Overlay marker_overlay;
     std::shared_ptr<const game_lights::LightTable> lights;  // the lamps drawn
+    std::shared_ptr<const stage_room::LitColours> lit_colours;
 };
 
 [[nodiscard]] const Session::EffectBank* find_effect_bank(
@@ -2556,6 +2568,15 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
             view.stage_lights = stage_markers::stage_lights(session.stage->name);
         } else if (out->room != nullptr) {
             view.stage_lights = stage_markers::stage_lights(out->room->name);
+        }
+        // As the game does it, the stage's light is in its vertex colours.
+        const stage_room::Room* lit = session.stage != nullptr ? &stage_room::shown(*session.stage) : out->room.get();
+        if (game_lights_enabled() && !view.unlit && lit != nullptr && view.room_mesh == &lit->mesh) {
+            out->lit_colours = stage_room::lit_colours(*lit, view.stage_lights);
+            if (out->lit_colours != nullptr) {
+                view.room_colours = &out->lit_colours->rgba;
+                view.room_colours_id = out->lit_colours->id;
+            }
         }
     }
     // Attack collision shapes on the current pose (debug meshes at000-at003).

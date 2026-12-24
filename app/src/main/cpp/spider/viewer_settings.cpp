@@ -124,15 +124,15 @@ std::vector<Setting> viewer_settings(const Capabilities& caps) {
         "the last frame used.";
     rows.push_back(std::move(shaders));
 
-    auto lights = toggle("set.gameLights", kGraphics, "Stage lights (NR shaders, experimental)", {"Off", "On"},
-                         false, false);
+    auto lights = toggle("set.gameLights", kGraphics, "Stage lights, as the game lights", {"Off", "On"},
+                         true, true);
     lights.render_now = true;
     lights.hint =
         "On: the light table of the stage's configuration (stNNNcfg.pac, LIG2) lights the stage and the models "
-        "as the game does: its choice of lights (the stage's point lights, the models' directional ones), its "
-        "packing and the table's ambient colours. Still experimental: the lights are chosen for the middle of "
-        "the view and the model's centre, not for each object, and the stage's colour units are the best "
-        "reading so far. Needs the configuration loaded (⋮ → Stage config (stNNNcfg.pac)).";
+        "as the game does: each stage object under the point lights its own place chooses, dark lights "
+        "included, the models under the directional ones, with the table's ambient colours. The lights the "
+        "game makes while it runs (effects, weapons) are not in the file. Off: the Reader's own even light. "
+        "Needs the configuration loaded (⋮ → Stage config (stNNNcfg.pac)).";
     rows.push_back(std::move(lights));
 
     rows.push_back(numbers("set.gpuMsaa", kGraphics, "Anti-aliasing (MSAA, GPU): smooth edges",

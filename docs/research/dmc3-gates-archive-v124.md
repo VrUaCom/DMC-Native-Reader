@@ -678,3 +678,41 @@ To check:
 
 The legacy GS vertex emitter `0x14002BAD0` is another path. It writes
 `DIFFUSE` as a packed dword and the fog byte as ×1/255.
+
+## Gate 49: the colour modifier, the vertex colour units, the two attenuations
+
+Checked on the reference executable (SHA-256 `e454272e…d082`, base
+`0x140000000`).
+
+- **The colour modifier (`+0x01`).** The scorer `0x1402EE2A0` first writes the
+  record's rgb as floats. At `0x1402EE398` it compares byte `+0x01` with 0.
+  When it is not 0, it calls `0x1400311E0(row, row, k)` with
+  `k = float [0x14036F4D4]` = `0xBF800000` = **−1.0**. That function scales xyz
+  and keeps w. So any non-zero modifier makes the light **negative**. Nothing
+  else reads the byte here, and the selector `0x1402EE560` never tests it.
+  - In st001 these are records 2, 3 and 7.
+- **The vertex colours.** `0x140043830` uploads one vertex stream; `r9d` is its
+  kind. For kind `0x40` (diffuse) it multiplies each of the four bytes by
+  `float [0x14035D558]` = 1/255 (`0x1400439CF..0x140043BB8`). The COLOR element
+  is `R32G32B32A32_FLOAT` (layout `0x140562A80`). So `stage_lit` gets colours
+  as **0..1**, and divides by 255 again. This closes the open question of
+  Gate 48 v0.3: raw ambient (95 in st001) times a 0..1 colour over 255 does not
+  saturate.
+  - Kind `0x80000000` (texture coordinates): signed 16-bit words as floats.
+  - Kind `0x20000`: unsigned 16-bit words as floats.
+  - Other kinds are copied as they are (positions, normals).
+- **The two attenuations.** `+0x20` is used only for the score. `+0x1C` goes to
+  `Lv.w` and is the attenuation in both packers. In st001 record 3 ranks within
+  1100 units but shines to 2500.
+- **Type 1 records.** `+0x1C` and `+0x20` are never read (st001 record 1 holds
+  leftover bytes there).
+- **Masks.** The mask setters are vtable slots (`+0x78` in both holders). The
+  indirect calls with a constant argument found so far: 1 for a model at
+  `0x140256651`, and 1 or 2 from a script field (`+0x8F2`) at `0x1402DD141` and
+  `0x1402DD6C2`. The constructors' values (2 for models, 1 for stage objects)
+  are the rule. A vtable call `[rax+0x78]` alone does not prove the class.
+
+Not covered:
+- lights made at run time (`0x1402EE9F0`, the secondary list): effects and
+  weapons;
+- the classes behind the indirect mask calls.

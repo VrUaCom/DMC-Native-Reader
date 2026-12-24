@@ -1,5 +1,10 @@
 # Spec: game light records, top-four selection, light matrices
 
+Revision 5: a record with a colour modifier is an ordinary candidate whose
+colour is negative (sections 2, 5 and 6 changed); `aux_w` is named as what it
+is; section 9 is new (how the rigs light a vertex, and how far a light
+reaches). Keep every rule not changed here.
+
 Revision 4: section 8 is new (the stage's light rig). Keep every earlier
 rule.
 
@@ -81,8 +86,7 @@ A selection takes a `mask` (bits) and a list kind (`main` or `secondary`).
 A record is a candidate when all of these hold:
 
 1. it is `active`;
-2. `colour_modifier == 0` (records with a modifier are not handled here and
-   are never selected);
+2. (removed in revision 5: `colour_modifier` plays no part in who is chosen);
 3. `type` is 0 or 1;
 4. the list's mask bit is set: `main` needs `mask & 4`, `secondary` needs
    `mask & 8`;
@@ -161,7 +165,10 @@ SelectedLights select_lights(const LightTable& table, std::array<float, 3> query
 For each slot `i` holding a light (rows `4i .. 4i+3`), in slot order:
 
 - `lc` row = `(rgb[0], rgb[1], rgb[2], w)` as floats, with `w = falloff`
-  for type 0 and `1` for type 1;
+  for type 0 and `1` for type 1. **When `colour_modifier` is not 0 (any
+  value), the three colours are multiplied by −1** (revision 5): such a light
+  takes brightness away. `w` keeps its sign. The manager's single light
+  follows the same rule;
 - `lv` row = `(delta.x, delta.y, delta.z, w)` with `w = aux_w` for type 0
   and `0` for type 1.
 
@@ -232,6 +239,37 @@ StageRig stage_rig(const LightTable& table, const SelectedLights& lights,
   `table.ambient_mask2`. This is the opposite test from the model rig.
 - **Unused entries** stay zero.
 
+## 9. Lighting a vertex, and a light's reach (revision 5)
+
+The two attenuations are different things. `falloff` only ranks the lights
+(section 3). `aux_w` is what dims a chosen point light with distance.
+
+```cpp
+float lit_reach(const LightRecord& record) noexcept;
+std::array<float, 3> stage_light(const StageRig& rig, std::array<float, 3> position,
+                                 std::array<float, 3> normal) noexcept;
+std::array<float, 3> model_light(const ModelRig& rig, std::array<float, 3> normal) noexcept;
+```
+
+- **`lit_reach`**: for type 0 with `aux_w > 0`, `1 / sqrt(aux_w)`, the
+  distance where the light has faded to nothing. Otherwise 0 (the light does
+  not fade).
+- **`stage_light`**: the light that falls on a vertex of a stage object, in
+  the ambient's units. Start from `rig.ambient`. For each light
+  `i < rig.count`:
+  - `d = rig.position[i] − position` (not normalised);
+  - `a = clamp(1 − dot(d, d) · rig.falloff[i], 0, 1)`;
+  - `w = max(dot(d, normal) · a, 0)` (neither vector is normalised);
+  - add `rig.colour[i] · w`.
+  The sum is returned as it is: it may exceed 255, and with a negative light
+  it may be below 0. The caller clamps.
+- **`model_light`**: the light that falls on a model's vertex, in the same
+  units. Start from `rig.ambient`. For each light `i < rig.count`, add
+  `rig.colour[i] · max(dot(rig.direction[i], normal), 0)`. The sum is returned
+  as it is.
+
+`describe` says `N dark` instead of `N with a colour modifier`.
+
 ## Tests (at least)
 
 Build tables in memory (a helper writes the bytes):
@@ -247,7 +285,7 @@ Build tables in memory (a helper writes the bytes):
   - A secondary record with flags `0x0B` behaves like 3, and `0x08` never
     passes (its bit 3 is cleared, and bit 2 is not set).
   - Main needs mask bit 4 and secondary bit 8.
-  - Type 2 and a colour modifier are never selected.
+  - Type 2 is never selected. A colour modifier changes nothing here.
 - Score: type 0 at distance 10 with falloff 0.005 → 0.5; at distance 20 →
   dropped; type 1 → 1.
 - Ordering:
@@ -275,6 +313,21 @@ Build tables in memory (a helper writes the bytes):
   - the colour ignores the score;
   - directions are unit length, and a zero `lv` gives a zero direction;
   - the ambient is `ambient` for masks 7 and 0, and `ambient_mask2` for 2.
+- Colour modifier (revision 5):
+  - a record with modifier 1, and one with modifier 7, is a candidate like any
+    other and ranks by its score;
+  - its `lc` colours are negative, its `lc[3]` is not, and `model_rig` and
+    `stage_rig` carry the negative colours on;
+  - `stage_light` with one bright and one dark light of equal colour at the
+    same place gives the ambient alone, and a dark light alone gives less than
+    the ambient.
+- `lit_reach`: `aux_w = 0.0001` gives 100; `aux_w = 0` gives 0; type 1 gives 0
+  whatever its `aux_w`.
+- `stage_light`: a light straight above a point at height 10, normal
+  (0, 1, 0), falloff 0.005, colour 1 → ambient + 5; a normal pointing away →
+  the ambient; beyond the reach → the ambient.
+- `model_light`: a light along the normal adds its whole colour, at 60 degrees
+  half of it, from behind nothing.
 - Stage rig (revision 4):
   - `count` is limited by `lights.count`, by 4 and by `limit`;
   - positions are the query plus `lv`, and `falloff` is `lv[3]`;

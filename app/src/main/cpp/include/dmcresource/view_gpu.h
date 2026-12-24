@@ -94,6 +94,7 @@ struct GpuRoomKey final {
     std::size_t texture_count{};
     std::uint64_t content{};
     std::uint64_t revision{};
+    std::uint64_t colours{};  // ViewState::room_colours_id
     [[nodiscard]] bool operator==(const GpuRoomKey&) const = default;
 };
 
@@ -215,16 +216,10 @@ struct GpuViewFrame final {
         // The Reader's camera light (two-sided) in model coordinates, for
         // model_lit's light rig.
         std::array<float, 3> light_direction{};
-        // The stage's lights (ViewState::stage_lights, when
-        // game_lights_enabled): the four stage_lit draws with (room
-        // coordinates; colours per unit of facing), and the model's rig
-        // (game_lights::model_rig: up to three unit directions in model
-        // coordinates, their colours and the table's ambient; 128 = 1).
-        bool stage_rig{};  // the stage's rig is the table's (its ambient replaces the neutral one)
-        std::array<float, 3> stage_ambient{};
-        int stage_light_count{};
-        std::array<float, 4> stage_light_x{}, stage_light_y{}, stage_light_z{}, stage_light_falloff{};
-        std::array<float, 16> stage_light_colour{};
+        // The model under the stage's lights (ViewState::stage_lights, when
+        // game_lights_enabled; the stage's own light is in its colours):
+        // game_lights::model_rig, up to three unit directions in model
+        // coordinates, their colours and the table's ambient; 128 = 1.
         bool model_rig{};  // the model's rig is the stage's (even with no light: its ambient)
         int model_light_count{};
         std::array<float, 9> model_light_directions{};

@@ -122,6 +122,10 @@ InspectionNode make_diagnostic_node(
     output->normal0.reserve(base_vertex + vertex_count);
     for (const auto& n : source.normals) output->normal0.push_back({n.x, n.y, n.z});
     if (!uv_projection::append_uv0(source.uvs, &output->uv0)) return false;
+    // The light painted into the stage. The fourth byte is the strip's
+    // topology, not an alpha, and the game's stage shader reads none.
+    output->color0.reserve(base_vertex + vertex_count);
+    for (const auto& c : source.colors_topology) output->color0.push_back({c.r, c.g, c.b, 0x80U});
 
     if (vertex_count < 3U) return true;
     const auto capacity = (vertex_count - 2U) * 3U;

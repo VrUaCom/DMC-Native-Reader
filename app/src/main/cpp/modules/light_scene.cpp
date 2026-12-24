@@ -27,6 +27,29 @@ std::string number(double v) {
     return text;
 }
 
+// Its colour is taken away instead of added (game_lights.h).
+bool is_dark(const LightRecord& light) noexcept { return light.colour_modifier != 0U; }
+// No list of the game takes a light with no flags (4 alone only on request).
+bool is_off(const LightRecord& light) noexcept { return (light.flags & ~4U) == 0U; }
+
+float chosen_within(const LightRecord& light) noexcept {
+    return light.type == 0U && light.falloff > 0.0F ? 1.0F / std::sqrt(light.falloff) : 0.0F;
+}
+
+Colour bytes(const std::array<float, 3>& light, float scale) {
+    Colour out{};
+    for (std::size_t c = 0; c < 3U; ++c) out[c] = static_cast<std::uint8_t>(std::clamp(light[c] * scale, 0.0F, 255.0F));
+    return out;
+}
+
+// The table with the chosen light only; all of them when none is chosen.
+LightTable alone(LightTable table, int selected) {
+    if (selected >= 0)
+        for (auto& light : table.records)
+            if (light.index != selected) light = LightRecord{.index = light.index};
+    return table;
+}
+
 std::string place(const LightRecord& light) {
     return number(light.position[0]) + ", " + number(light.position[1]) + ", " + number(light.position[2]);
 }
@@ -65,6 +88,30 @@ Space space(const LightTable& table) {
     out.middle = {(out.low.x + out.high.x) / 2.0F, (out.low.y + out.high.y) / 2.0F, (out.low.z + out.high.z) / 2.0F};
     out.radius = std::max({out.high.x - out.low.x, out.high.y - out.low.y, out.high.z - out.low.z, 200.0F}) / 2.0F;
     return out;
+}
+
+// The floor under the lights: round steps around their space, at the lowest
+// lamp or at 0, whichever is lower.
+struct Grid final {
+    float x0{}, x1{}, z0{}, z1{}, floor{}, step{100.0F};
+};
+Grid grid_of(const LightTable& table) {
+    const auto s = space(table);
+    Grid out;
+    for (const auto& light : table.records)
+        if (light.active && light.type == 0U) out.floor = std::min(out.floor, light.position[1]);
+    for (int i = 0; std::max(s.high.x - s.low.x, s.high.z - s.low.z) / out.step > 14.0F; ++i) out.step *= i % 2 == 0 ? 5.0F : 2.0F;
+    out.x0 = std::floor(s.low.x / out.step) * out.step;
+    out.x1 = std::ceil(s.high.x / out.step) * out.step;
+    out.z0 = std::floor(s.low.z / out.step) * out.step;
+    out.z1 = std::ceil(s.high.z / out.step) * out.step;
+    return out;
+}
+float ball_radius(const LightTable& table) { return std::clamp(space(table).radius * 0.11F, 20.0F, 400.0F); }
+Vec3 model_ball(const LightTable& table) {
+    const auto g = grid_of(table);
+    const float r = ball_radius(table);
+    return {g.x0 + r * 1.6F, g.floor + r, g.z0 + r * 1.6F};
 }
 
 const LightRecord* record(const LightTable& table, int index) {
@@ -149,32 +196,46 @@ View view(const Session* session) noexcept {
 }
 
 float reach(const LightRecord& light) noexcept {
-    return light.type == 0U && light.falloff > 0.0F ? 1.0F / std::sqrt(light.falloff) : 0.0F;
+    // Without fading it ends where the game no longer chooses it.
+    const float lit = game_lights::lit_reach(light);
+    return lit > 0.0F ? lit : chosen_within(light);
 }
 
 std::string type_name(const LightRecord& light) {
-    return light.type == 0U ? "point" : light.type == 1U ? "directional" : "type " + std::to_string(light.type);
+    const std::string type = light.type == 0U ? "point" : light.type == 1U ? "directional" : "type " + std::to_string(light.type);
+    return (is_off(light) ? "unused " : is_dark(light) ? "dark " : "") + type;
 }
 
 std::vector<std::pair<std::string, std::string>> fields(const LightRecord& light) {
     std::vector<std::pair<std::string, std::string>> out;
-    out.emplace_back("Type", light.type == 0U   ? "Point: shines all round, weaker with distance"
-                             : light.type == 1U ? "Directional: the same strength everywhere"
+    const bool point = light.type == 0U;
+    out.emplace_back("Type", point             ? "Point: shines all round, weaker with distance"
+                             : light.type == 1U ? "Directional: the same strength everywhere, like the sun"
                                                 : "Type " + std::to_string(light.type) + " (not known)");
+    out.emplace_back("Effect", is_off(light)    ? "None: the game does not light with it"
+                               : is_dark(light) ? "Darkens: its colour is taken away from the light"
+                                                : "Lights: its colour is added");
+    // Point lights reach stage objects, directional ones models: by the flags
+    // and the masks the game's stage objects (1) and models (2) ask with.
+    const unsigned who = light.flags & ~4U;
+    out.emplace_back("Falls on", who == 1U   ? "The stage and the characters"
+                                 : who == 2U ? "Characters and other models"
+                                 : who == 3U ? "The stage"
+                                             : "Nothing");
     out.emplace_back(light.type == 1U ? "Shines from (x, y, z)" : "Position (x, y, z)", place(light));
-    if (const float r = reach(light); r > 0.0F) out.emplace_back("Reach (the sphere's radius)", number(static_cast<double>(r)));
-    else if (light.type == 0U) out.emplace_back("Reach", "no falloff: no end");
+    if (point) {
+        const float lit = game_lights::lit_reach(light), within = chosen_within(light);
+        out.emplace_back("Fades out at (the sphere)", lit > 0.0F ? number(std::round(static_cast<double>(lit))) : "never: does not weaken");
+        out.emplace_back("Chosen for objects within", within > 0.0F ? number(std::round(static_cast<double>(within))) : "any distance");
+    }
     out.emplace_back("Colour (R, G, B)", std::to_string(light.rgb[0]) + ", " + std::to_string(light.rgb[1]) + ", " + std::to_string(light.rgb[2]) +
                                              (light.rgb == std::array<std::uint16_t, 3>{} ? " (black)" : ""));
-    // The candidate rules of game_lights.h: 1 stage objects, 2 models.
-    const unsigned who = light.flags & ~4U;
-    std::string whom = who == 1U ? "Stage objects and models" : who == 2U ? "Models" : who == 3U ? "Stage objects" : "Neither, by its flags";
-    if (light.colour_modifier != 0U) whom += "; its colour has a modifier the Reader does not run, so it lights nothing here";
-    out.emplace_back("Lights", whom);
     out.emplace_back("Flags", std::to_string(light.flags));
-    if (light.colour_modifier != 0U) out.emplace_back("Colour modifier", std::to_string(light.colour_modifier));
-    out.emplace_back("Falloff (+0x20)", number(static_cast<double>(light.falloff)));
-    out.emplace_back("Word +0x1C", number(static_cast<double>(light.aux_w)));
+    out.emplace_back("Colour modifier (+0x01)", std::to_string(light.colour_modifier));
+    if (point) {
+        out.emplace_back("Fading (+0x1C)", number(static_cast<double>(light.aux_w)));
+        out.emplace_back("Ranking (+0x20)", number(static_cast<double>(light.falloff)));
+    }
     return out;
 }
 
@@ -189,33 +250,85 @@ Vec3 drawn_at(const LightTable& table, const LightRecord& light) noexcept {
     return {s.middle.x + off.x * k, s.middle.y + off.y * k, s.middle.z + off.z * k};
 }
 
-Mesh lamps(const LightTable& table) {
+Mesh lamps(const LightTable& table, int selected) {
     Mesh mesh;
-    const float radius = std::clamp(space(table).radius * 0.018F, 4.0F, 60.0F);
-    constexpr int kAround = 14, kUp = 8;
-    for (const auto& light : table.records) {
-        if (!light.active) continue;
-        const Vec3 at = drawn_at(table, light);
-        const auto colour = hue(light);
+    const auto s = space(table);
+    // 128 is a texel as it is (the scene's one texture is white).
+    const auto vertex = [&mesh](Vec3 at, Vec3 normal, Colour c) {
+        mesh.vertices.push_back(at);
+        mesh.normal0.push_back(normal);
+        mesh.uv0.push_back({0.5F, 0.5F});
+        mesh.color0.push_back({c[0], c[1], c[2], 128U});
+    };
+    const auto ball = [&](Vec3 at, float radius, int around, int up, auto&& colour) {
         const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-        for (int u = 0; u <= kUp; ++u)
-            for (int a = 0; a <= kAround; ++a) {
-                const float v = std::numbers::pi_v<float> * static_cast<float>(u) / kUp, w = 2.0F * std::numbers::pi_v<float> * static_cast<float>(a) / kAround;
+        for (int u = 0; u <= up; ++u)
+            for (int a = 0; a <= around; ++a) {
+                const float v = std::numbers::pi_v<float> * static_cast<float>(u) / static_cast<float>(up);
+                const float w = 2.0F * std::numbers::pi_v<float> * static_cast<float>(a) / static_cast<float>(around);
                 const Vec3 n{std::sin(v) * std::cos(w), std::cos(v), std::sin(v) * std::sin(w)};
-                mesh.vertices.push_back({at.x + n.x * radius, at.y + n.y * radius, at.z + n.z * radius});
-                mesh.normal0.push_back(n);
-                mesh.color0.push_back({colour[0], colour[1], colour[2], 128U});
+                vertex({at.x + n.x * radius, at.y + n.y * radius, at.z + n.z * radius}, n, colour(n));
             }
-        for (std::uint32_t u = 0; u < kUp; ++u)
-            for (std::uint32_t a = 0; a < kAround; ++a) {
-                const std::uint32_t p = base + u * (kAround + 1U) + a, q = p + kAround + 1U;
+        const auto row = static_cast<std::uint32_t>(around) + 1U;
+        for (std::uint32_t u = 0; u < static_cast<std::uint32_t>(up); ++u)
+            for (std::uint32_t a = 0; a + 1U < row; ++a) {
+                const std::uint32_t p = base + u * row + a, q = p + row;
                 mesh.indices.insert(mesh.indices.end(), {p, p + 1U, q, p + 1U, q + 1U, q});
             }
+    };
+    const float radius = std::clamp(s.radius * 0.018F, 4.0F, 60.0F);
+    for (const auto& light : table.records) {
+        if (!light.active) continue;
+        auto colour = is_dark(light) ? Colour{12U, 12U, 16U} : hue(light);
+        for (auto& c : colour) c = static_cast<std::uint8_t>(c / 2U + (is_dark(light) ? 0U : 1U));
+        ball(drawn_at(table, light), radius, 14, 8, [&](Vec3) { return colour; });
     }
+
+    // What the lights do, by the game's own rule: a floor of a stage's plain
+    // colour, and a white ball lit as a character is. Neither is in the file.
+    const LightTable shown = alone(table, selected);
+    const auto grid = grid_of(table);
+    constexpr int kCells = 72;
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (int z = 0; z <= kCells; ++z)
+        for (int x = 0; x <= kCells; ++x) {
+            const Vec3 at{grid.x0 + (grid.x1 - grid.x0) * static_cast<float>(x) / kCells, grid.floor, grid.z0 + (grid.z1 - grid.z0) * static_cast<float>(z) / kCells};
+            const std::array q{at.x, at.y, at.z};
+            const auto chosen = game_lights::select_lights(shown, q, 1U | 4U);
+            const auto light = game_lights::stage_light(game_lights::stage_rig(shown, chosen, q, 1U, shown.static_light_count), q, {0.0F, 1.0F, 0.0F});
+            // A stage colour of 0x80: light x 128 / 255 / 255 of the texel, twice.
+            vertex(at, {0.0F, 1.0F, 0.0F}, bytes(light, 256.0F * 128.0F / (255.0F * 255.0F)));
+        }
+    for (std::uint32_t z = 0; z < kCells; ++z)
+        for (std::uint32_t x = 0; x < kCells; ++x) {
+            const std::uint32_t p = base + z * (kCells + 1U) + x, q = p + kCells + 1U;
+            mesh.indices.insert(mesh.indices.end(), {p, q, p + 1U, p + 1U, q, q + 1U});
+        }
+    const Vec3 stand = model_ball(table);
+    const auto chosen = game_lights::select_lights(shown, {stand.x, stand.y, stand.z}, 2U | 4U | 8U);
+    const auto rig = game_lights::model_rig(shown, chosen, 2U);
+    ball(stand, ball_radius(table), 40, 24, [&](Vec3 n) { return bytes(game_lights::model_light(rig, {n.x, n.y, n.z}), 1.0F); });
     return mesh;
 }
 
-stage_markers::Overlay overlay(const LightTable& table, View shown, int selected, bool alone) {
+RenderScene scene(const LightTable& table) {
+    RenderScene out;
+    MeshPrimitive primitive;
+    primitive.name = "Lights";
+    primitive.mesh = lamps(table, -1);
+    if (std::ranges::any_of(table.records, &LightRecord::active)) out.meshes.push_back(std::move(primitive));
+    return out;
+}
+
+ImagePreview white() {
+    ImagePreview out;
+    out.width = out.height = 4U;
+    out.rgba8.assign(4U * 4U * 4U, 255U);
+    return out;
+}
+
+stage_markers::Overlay overlay(const LightTable& table, View shown, int selected, bool own_file) {
+    const bool alone = own_file;
     stage_markers::Overlay out;
     if (shown == View::hidden) return out;
     const auto s = space(table);
@@ -225,8 +338,8 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
         return c;
     };
     // The three great circles of a sphere.
-    const auto sphere = [&](Vec3 at, float r, Colour c, std::uint8_t width, int steps) {
-        for (int i = 0; i < steps; ++i) {
+    const auto sphere = [&](Vec3 at, float r, Colour c, std::uint8_t width, int steps, bool dashed = false) {
+        for (int i = 0; i < steps; i += dashed ? 2 : 1) {
             const float a = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(steps);
             const float b = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i + 1) / static_cast<float>(steps);
             const float ca = std::cos(a) * r, sa = std::sin(a) * r, cb = std::cos(b) * r, sb = std::sin(b) * r;
@@ -236,19 +349,13 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
         }
     };
     const float lamp = std::clamp(s.radius * 0.02F, 5.0F, 70.0F);
-    float floor = std::numeric_limits<float>::max();
-    for (const auto& light : table.records)
-        if (light.active && light.type == 0U) floor = std::min(floor, light.position[1]);
-    if (floor > 1.0e30F) floor = 0.0F;
-    floor = std::min(floor, 0.0F);
+    const auto grid = grid_of(table);
+    const float floor = grid.floor;
     if (alone) {
         // The stage's own coordinates: a grid of round steps, X and Z written
         // along its edges.
-        constexpr Colour kGrid{58U, 62U, 74U}, kText{150U, 156U, 170U};
-        float step = 100.0F;
-        for (int i = 0; std::max(s.high.x - s.low.x, s.high.z - s.low.z) / step > 14.0F; ++i) step *= i % 2 == 0 ? 5.0F : 2.0F;
-        const float x0 = std::floor(s.low.x / step) * step, x1 = std::ceil(s.high.x / step) * step;
-        const float z0 = std::floor(s.low.z / step) * step, z1 = std::ceil(s.high.z / step) * step;
+        constexpr Colour kGrid{70U, 74U, 88U}, kText{150U, 156U, 170U};
+        const float step = grid.step, x0 = grid.x0, x1 = grid.x1, z0 = grid.z0, z1 = grid.z1;
         // Every second number where there are many, and one at the corner.
         const int every = std::max(x1 - x0, z1 - z0) / step > 7.5F ? 2 : 1;
         int at = 0;
@@ -261,6 +368,10 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
             add({x0, floor, z}, {x1, floor, z}, kGrid, 1U);
             if (at % every == 0 && z < z1 - step * 0.5F) out.labels.push_back({{x0, floor, z}, (z == z0 ? "Z " : "") + number(static_cast<double>(z)), kText});
         }
+    }
+    if (alone) {
+        const Vec3 ball = model_ball(table);
+        out.labels.push_back({{ball.x, ball.y + ball_radius(table) * 1.15F, ball.z}, "a character's light", {200U, 204U, 214U}});
     }
     const bool one = record(table, selected) != nullptr;
     for (const auto& light : table.records) {
@@ -282,15 +393,20 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
             for (const Vec3 side : {Vec3{w, 0, 0}, Vec3{-w, 0, 0}, Vec3{0, w, 0}, Vec3{0, -w, 0}, Vec3{0, 0, w}, Vec3{0, 0, -w}})
                 add(tip, {back.x + side.x, back.y + side.y, back.z + side.z}, colour, 2U);
         } else {
-            if (const float r = reach(light); r > 0.0F && (shown == View::reach || chosen) && (!one || chosen))
-                sphere(at, r, chosen ? colour : dim(colour, 70), width, 64);
+            if (const float r = reach(light); r > 0.0F && !is_off(light) && (shown == View::reach || chosen) && (!one || chosen))
+                sphere(at, r, chosen ? colour : dim(colour, 70), width, 64, is_dark(light));
             if (alone) add(at, {at.x, floor, at.z}, dim(colour, 40), 1U);
         }
-        std::string text = std::to_string(light.index) + (light.type == 0U ? " point" : light.type == 1U ? " directional" : " type " + std::to_string(light.type));
+        std::string text = std::to_string(light.index) + " " + type_name(light);
         if (chosen) text = name(light) + "  " + place(light);
         out.labels.push_back({{at.x, at.y + lamp * 1.5F, at.z}, text, chosen ? Colour{255U, 255U, 255U} : colour});
     }
     return out;
+}
+
+// The scene of a light file under all its lights, or the chosen one alone.
+void relight(Session* session) {
+    if (session->lights->file != nullptr) session->render_mesh = lamps(*session->lights->file, session->lights->selected);
 }
 
 std::string next_view(Session* session) {
@@ -298,7 +414,10 @@ std::string next_view(Session* session) {
     const View now = view(session);
     const View next = now == View::reach ? View::lamps : now == View::lamps ? View::hidden : View::reach;
     session->lights->view = next;
-    if (next == View::hidden) session->lights->selected = -1;
+    if (next == View::hidden) {
+        session->lights->selected = -1;
+        relight(session);
+    }
     return next == View::reach ? "Lights and how far each shines" : next == View::lamps ? "Lights" : "Lights hidden";
 }
 
@@ -312,6 +431,7 @@ std::string step(Session* session, int way) {
     do next += way < 0 ? -1 : 1;
     while (next >= 0 && next < count && record(*table, next) == nullptr);
     state.selected = next < 0 || next >= count ? -1 : next;
+    relight(session);
     const auto* light = record(*table, state.selected);
     return light != nullptr ? line(*table, *light) : "All lights: " + game_lights::describe(*table);
 }

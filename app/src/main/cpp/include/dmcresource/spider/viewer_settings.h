@@ -58,7 +58,7 @@ struct Applied final {
     bool gpu = true;
     bool gpu_present = true;
     bool nr_shaders = true;
-    bool game_lights = false;
+    bool game_lights = true;
     int msaa = 4;
     bool mipmaps = true;
     int anisotropy = 8;

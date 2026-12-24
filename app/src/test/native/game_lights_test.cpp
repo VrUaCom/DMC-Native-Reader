@@ -1,6 +1,7 @@
 // Game light tables (game_lights.h): reading LIG2 tables, the candidate rules
 // per list and mask, the score, the top-four order, the lc / lv matrices, the
-// named header fields, the model's light rig and the stage's light rig.
+// named header fields, the model's light rig, the stage's light rig, dark lights
+// (a colour modifier), a light's reach and the light on a vertex.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <span>
 #include <vector>
@@ -283,14 +285,22 @@ void test_eligibility_secondary() {
 
 void test_never_selected() {
     const Row none{x, x, x, x, x, x, x, x};
-    for (std::uint8_t flags : {1, 2, 3, 4, 7}) {
+    for (std::uint8_t flags : std::initializer_list<std::uint8_t>{1, 2, 3, 4, 7}) {
         assert(selected_per_mask(flags, ListKind::main, 2, 0, 0x10) == none);
-        assert(selected_per_mask(flags, ListKind::secondary, 1, 1, 0x10) == none);
         assert(selected_per_mask(flags, ListKind::main, 2) == none);
         assert(selected_per_mask(flags, ListKind::secondary, 2) == none);
-        assert(selected_per_mask(flags, ListKind::main, 1, 1) == none);
         assert(selected_per_mask(flags, ListKind::secondary, 0x80) == none);
-        assert(selected_per_mask(flags, ListKind::main, 1, 0x80) == none);
+    }
+    // A colour modifier changes nothing here, whatever its value.
+    for (std::uint8_t flags : std::initializer_list<std::uint8_t>{0, 1, 2, 3, 4, 7, 8, 0x0B}) {
+        for (std::uint8_t modifier : std::initializer_list<std::uint8_t>{1, 7, 0x80, 0xFF}) {
+            for (ListKind list : {ListKind::main, ListKind::secondary}) {
+                for (unsigned extra : {0u, 0x10u}) {
+                    assert(selected_per_mask(flags, list, 1, modifier, extra) ==
+                           selected_per_mask(flags, list, 1, 0, extra));
+                }
+            }
+        }
     }
     // Type 0 is a candidate like type 1.
     TableBytes t;
@@ -419,7 +429,7 @@ void test_single_light() {
     t.set(3, light(0.4f));  // 0.6
     const LightTable table = t.read();
 
-    // Not a candidate itself (flags 0, a colour modifier): no eligibility test.
+    // Not a candidate itself (flags 0): no eligibility test. Its modifier makes it dark.
     LightRecord single{};
     single.index = 40;
     single.active = true;
@@ -440,7 +450,7 @@ void test_single_light() {
     assert((with.index == std::array<int, 4>{40, 0, 1, 2}));
     assert(near(with.score[0], 0.1f));
     assert(near(with.score[1], 0.9f) && near(with.score[2], 0.8f) && near(with.score[3], 0.7f));
-    assert(with.lc[0] == 7 && with.lc[1] == 8 && with.lc[2] == 9 && with.lc[3] == 0.1f);
+    assert(with.lc[0] == -7 && with.lc[1] == -8 && with.lc[2] == -9 && with.lc[3] == 0.1f);
     assert(with.lv[0] == 0 && with.lv[1] == 3 && with.lv[2] == 0 && with.lv[3] == 2.0f);
     for (std::size_t k = 0; k < 12; ++k) {
         assert(with.lc[4 + k] == base.lc[k]);
@@ -448,9 +458,9 @@ void test_single_light() {
     }
 
     // Placed whatever its score, even 0, and counted.
-    LightRecord dark = single;
-    dark.falloff = 1.0f;  // 1 - 9 < 0 -> 0
-    const auto zero = select_lights(table, {0, 0, 0}, 5 | 2, ListKind::main, &dark);
+    LightRecord faded = single;
+    faded.falloff = 1.0f;  // 1 - 9 < 0 -> 0
+    const auto zero = select_lights(table, {0, 0, 0}, 5 | 2, ListKind::main, &faded);
     assert(zero.count == 4 && zero.index[0] == 40 && zero.score[0] == 0.0f);
 
     // With fewer lights nothing is dropped and the count grows.
@@ -768,6 +778,136 @@ void test_stage_rig_ambient() {
     assert(stage_rig(table, none, q, 2).ambient == mask2 && model_rig(table, none, 7).ambient == normal);
 }
 
+// --- dark lights, reach and vertex light (revision 5) ------------------------
+
+void test_dark_lights() {
+    // Modifiers 1 and 7 rank by score among ordinary lights (at distance 1).
+    TableBytes t;
+    t.set(0, {.flags = 3, .type = 0, .position = {1, 0, 0}, .falloff = 0.3f, .rgb = {10, 20, 30}});
+    t.set(1, {.flags = 3, .colour_modifier = 1, .type = 0, .position = {1, 0, 0}, .falloff = 0.1f,
+              .rgb = {40, 50, 60}});
+    t.set(2, {.flags = 3, .colour_modifier = 7, .type = 0, .position = {0, 1, 0}, .falloff = 0.4f,
+              .rgb = {70, 80, 90}});
+    t.set(3, {.flags = 3, .colour_modifier = 7, .type = 1, .position = {0, 0, 1}, .rgb = {1, 2, 3}});
+    const LightTable table = t.read();
+    assert(candidate_count(table, 5, ListKind::main) == 4);
+    const auto sel = select_lights(table, {0, 0, 0}, 5);
+    assert(sel.count == 4);
+    assert((sel.index == std::array<int, 4>{3, 1, 0, 2}));
+
+    // The colours are negative; lc[3] keeps its sign.
+    const std::array<float, 16> lc{-1, -2, -3, 1,  -40, -50, -60, 0.1f,  10, 20, 30, 0.3f,  -70, -80, -90, 0.4f};
+    assert(sel.lc == lc);
+
+    // Both rigs carry the negative colours on (aux_w is 0: no attenuation).
+    const ModelRig model = model_rig(table, sel, 5);
+    assert(model.count == 3);
+    assert((model.colour[0] == std::array<float, 3>{-1, -2, -3}));
+    assert((model.colour[1] == std::array<float, 3>{-40, -50, -60}));
+    assert((model.colour[2] == std::array<float, 3>{10, 20, 30}));
+    const StageRig stage = stage_rig(table, sel, {0, 0, 0}, 5);
+    assert(stage.count == 4);
+    assert((stage.colour[1] == std::array<float, 3>{-40 * kK, -50 * kK, -60 * kK}));
+    assert((stage.colour[3] == std::array<float, 3>{-70 * kK, -80 * kK, -90 * kK}));
+}
+
+void test_dark_stage_light() {
+    const RecordSpec bright{.flags = 3, .type = 0, .position = {0, 10, 0}, .aux_w = 0.005f,
+                            .falloff = 0.001f, .rgb = {200, 100, 50}};
+    RecordSpec dark = bright;
+    dark.colour_modifier = 1;
+    const std::array<float, 3> q{0, 0, 0}, up{0, 1, 0}, ambient{100, 90, 80};
+    const auto lit = [&](const TableBytes& t) {
+        const LightTable table = t.read();
+        return stage_light(stage_rig(table, select_lights(table, q, 5), q, 1), q, up);
+    };
+    TableBytes both, alone;
+    for (TableBytes* t : {&both, &alone}) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            put_u16(t->bytes, 0x0C + c * 2, static_cast<std::uint16_t>(ambient[c]));
+        }
+        t->set(1, dark);
+    }
+    both.set(0, bright);
+    const auto cancelled = lit(both), darker = lit(alone);
+    for (std::size_t c = 0; c < 3; ++c) {
+        assert(near(cancelled[c], ambient[c], 1e-4f));
+        assert(darker[c] < ambient[c]);
+    }
+    assert(near(darker[0], 100 - 200 * kK * 5, 1e-4f));
+}
+
+void test_lit_reach() {
+    LightRecord r{};
+    r.type = 0;
+    r.falloff = 0.5f;  // plays no part
+    r.aux_w = 0.0001f;
+    assert(near(lit_reach(r), 100.0f, 1e-3f));
+    r.aux_w = 0.0f;
+    assert(lit_reach(r) == 0.0f);
+    r.aux_w = -1.0f;
+    assert(lit_reach(r) == 0.0f);
+    r.type = 1;
+    for (float w : {0.0001f, 0.0f, 5.0f}) {
+        r.aux_w = w;
+        assert(lit_reach(r) == 0.0f);
+    }
+}
+
+void test_stage_light() {
+    StageRig rig{};
+    rig.count = 1;
+    rig.position[0] = {5, 10, 5};
+    rig.falloff[0] = 0.005f;
+    rig.colour[0] = {1, 1, 1};
+    rig.ambient = {30, 20, 10};
+    const std::array<float, 3> p{5, 0, 5}, up{0, 1, 0}, down{0, -1, 0};
+    const auto lit = stage_light(rig, p, up);
+    assert(near(lit[0], 35, 1e-4f) && near(lit[1], 25, 1e-4f) && near(lit[2], 15, 1e-4f));
+    assert(stage_light(rig, p, down) == rig.ambient);
+    assert(stage_light(rig, {5, -10, 5}, up) == rig.ambient);  // distance 20, reach about 14.1
+
+    // Neither vector is normalised.
+    assert(near(stage_light(rig, p, {0, 2, 0})[0], 40, 1e-4f));
+    // Falloff 0 does not fade; a negative one is clamped to 1.
+    rig.falloff[0] = 0.0f;
+    assert(stage_light(rig, p, up)[0] == 40.0f);
+    rig.falloff[0] = -1.0f;
+    assert(stage_light(rig, p, up)[0] == 40.0f);
+
+    // The sum is not clamped, above or below; lights past count are ignored.
+    rig.falloff[0] = 0.0f;
+    rig.colour[0] = {100, -100, 0};
+    rig.position[1] = rig.position[0];
+    rig.colour[1] = {1, 1, 1};
+    assert((stage_light(rig, p, up) == std::array<float, 3>{1030, -980, 10}));
+    rig.count = 2;
+    assert((stage_light(rig, p, up) == std::array<float, 3>{1040, -970, 20}));
+    rig.count = 0;
+    assert(stage_light(rig, p, up) == rig.ambient);
+}
+
+void test_model_light() {
+    ModelRig rig{};
+    rig.count = 1;
+    rig.direction[0] = {0, 1, 0};
+    rig.colour[0] = {100, 50, -40};
+    rig.ambient = {10, 20, 30};
+    assert((model_light(rig, {0, 1, 0}) == std::array<float, 3>{110, 70, -10}));
+    const auto half = model_light(rig, {std::sqrt(0.75f), 0.5f, 0});  // 60 degrees
+    assert(near(half[0], 60, 1e-4f) && near(half[1], 45, 1e-4f) && near(half[2], 10, 1e-4f));
+    assert(model_light(rig, {0, -1, 0}) == rig.ambient);
+
+    // The sum is not clamped; lights past count are ignored.
+    rig.direction[1] = {0, 1, 0};
+    rig.colour[1] = {300, 0, 0};
+    assert(model_light(rig, {0, 1, 0})[0] == 110.0f);
+    rig.count = 2;
+    assert(model_light(rig, {0, 1, 0})[0] == 410.0f);
+    rig.count = 0;
+    assert(model_light(rig, {0, 1, 0}) == rig.ambient);
+}
+
 // --- helpers -----------------------------------------------------------------
 
 void test_describe() {
@@ -778,11 +918,11 @@ void test_describe() {
     t.set(21, {.flags = 3, .colour_modifier = 9, .type = 1});
     const LightTable table = t.read();
     assert(describe(table) ==
-           "LIG2: 9 of 48 lights (6 point, 3 directional; 2 with a colour modifier; 3 static kept)");
+           "LIG2: 9 of 48 lights (6 point, 3 directional; 2 dark; 3 static kept)");
     assert(describe(TableBytes(0).read()) ==
-           "LIG2: 0 of 48 lights (0 point, 0 directional; 0 with a colour modifier; 0 static kept)");
-    // Records with a modifier are not candidates.
-    assert(candidate_count(table, 7, ListKind::main) == 7);
+           "LIG2: 0 of 48 lights (0 point, 0 directional; 0 dark; 0 static kept)");
+    // Records with a modifier are candidates like any other.
+    assert(candidate_count(table, 7, ListKind::main) == 9);
 }
 
 }  // namespace
@@ -811,5 +951,10 @@ int main() {
     test_stage_rig_position_falloff();
     test_stage_rig_colour();
     test_stage_rig_ambient();
+    test_dark_lights();
+    test_dark_stage_light();
+    test_lit_reach();
+    test_stage_light();
+    test_model_light();
     return 0;
 }

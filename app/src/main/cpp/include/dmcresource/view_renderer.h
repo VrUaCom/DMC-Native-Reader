@@ -121,9 +121,13 @@ struct ViewState {
     };
     Fog fog{};
     // The light table (LIG2) of the configuration of the stage or room
-    // drawn; the NR shaders light with it when the stage lights are on
+    // drawn: it lights the models when the stage lights are on
     // (set_game_lights_enabled). Null: none.
     std::shared_ptr<const game_lights::LightTable> stage_lights;
+    // The room's vertex colours under those lights (stage_room::lit_colours),
+    // drawn instead of its own; the number tells one set from another.
+    const std::vector<std::array<std::uint8_t, 4>>* room_colours{};
+    std::uint64_t room_colours_id{};
     // The camera turned about its own axis (radians; positive clockwise,
     // the picture turning the other way): the photo camera's roll.
     float roll_radians{};

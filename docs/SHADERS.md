@@ -26,7 +26,7 @@ The test `nr_shaders` keeps this page and the table in step.
 | --- | --- | --- | --- |
 | Textured model, no vertex colours | `model_lit.vert` (dmc3_mod) | `texture_modulate[_fog].frag` (tex_col_mod2[_fog]) | The vertices arrive posed, so every vertex follows bone 0, the identity. The light rig is the Reader's camera light: two opposite lights and a constant term. With Stage lights on it is the game's rig instead (`game_lights::model_rig`, as `0x1402FC850` packs it): up to three of the four LIG2 lights the game picks with the models' mask 2 for the model's centre, each a unit direction with its colour dimmed only by the record's aux attenuation, plus the table's second ambient (mask 2) as the constant term (both model shaders). Part alpha: the object's (128/255, or 1 above 0x80; `game_material.h`). Fog is one amount for the model, taken at its centre, as the game does per part. |
 | Textured model with vertex colours | `effect_model_lit.vert` (dmc3_efm) | `texture_modulate[_fog].frag` | Alpha is the texel's; the game's shader ignores the vertex alpha. |
-| Stage lit by its vertex colours: opaque texels | `stage_lit[_fog].vert` (dmc3_stg[_fog]) | `texture_modulate[_fog].frag` | Alpha test ≥ 31.5/255, or ≥ 239.5/255 on soft-alpha textures. The ambient makes 0x80 equal 1. With Stage lights on: the game's stage rig (`game_lights::stage_rig`, as `0x1402FCED0` packs it). Up to the table's static count of point lights picked with mask 1 for the framing centre, falloff = the record's aux, colour × 1/255, and the table's main ambient; the colours and ambient are divided by 255 again because the Reader feeds vertex colours as 0..255. |
+| Stage lit by its vertex colours: opaque texels | `stage_lit[_fog].vert` (dmc3_stg[_fog]) | `texture_modulate[_fog].frag` | Alpha test ≥ 31.5/255, or ≥ 239.5/255 on soft-alpha textures. The ambient makes 0x80 equal 1. With Stage lights on, the light is already in the vertex colours (`stage_room::lit_colours`, by the game's rule and per object), so every backend and the CPU renderer draw the same; the shader's own four lights stay empty. |
 | The same: soft texels | `stage_lit[_fog].vert` | `texture_modulate[_fog].frag` | Alpha test < 239.5/255, blended. |
 | Added and subtracted models | as above | as above | Fog colour is black, so they fade into the fog. |
 | Model object with a sheen (source flags 0x200 / 0x400) | `model_lit_sheen.vert` (dmc3_mod_sp), `effect_model_lit_sheen.vert` (dmc3_efm_sp), `effect_model_vertex_alpha_sheen.vert` (dmc3_efm_va_sp) | as above | Strength and power from the file object (+0x18, +0x1C, Mesh::sheen0); the direction is the camera's in model coordinates. The facing is taken as |dot| because the Reader's normals have no reliable sign. |
@@ -44,7 +44,7 @@ PS2 curve. The CPU renderer keeps its straight-line fog.
 
 The Reader's own shaders stay in use for:
 - untextured models (the grey preview);
-- stages without vertex colours, which the Reader lights by facing;
+- rooms made of models alone, without vertex colours, which the Reader lights by facing;
 - light shafts, which are weighted by vertex alpha;
 - fog whose colour changes with distance;
 - the floor, the shadow footprint, effect quads, the fade, overlays and the

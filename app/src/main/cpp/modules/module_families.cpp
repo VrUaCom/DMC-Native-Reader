@@ -196,11 +196,8 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             add_diagnostics(root, scan.diagnostics);
             // The lamps in space; a table without lights stays a card.
             if (table) {
-                MeshPrimitive lamps;
-                lamps.name = "Lights";
-                lamps.mesh = light_scene::lamps(*table);
-                out.renderable = !lamps.mesh.vertices.empty();
-                if (out.renderable) out.scene.meshes.push_back(std::move(lamps));
+                out.scene = light_scene::scene(*table);
+                out.renderable = out.scene.has_geometry();
             }
             out.detail = table ? game_lights::describe(*table)
                                : "LIG2 | " + std::to_string(scan.records.size()) + " records";

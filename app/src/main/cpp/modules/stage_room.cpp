@@ -90,7 +90,11 @@ void walk(const Session& container,
     return out;
 }
 
-void append(const Session& piece, Room* room, bool layout_object = false, std::string name = {}) {
+struct GameSet;
+void place(Mesh& mesh, const GameSet& set);
+
+void append(const Session& piece, Room* room, bool layout_object = false, std::string name = {},
+            const GameSet* set = nullptr) {
     const auto& src = piece.render_mesh;
     auto& dst = room->mesh;
     {
@@ -110,6 +114,31 @@ void append(const Session& piece, Room* room, bool layout_object = false, std::s
     }
     const auto base = static_cast<std::uint32_t>(dst.vertices.size());
     const auto count = src.vertices.size();
+    // What the game lights one by one: an SCM's objects, each at its node; a
+    // MOD as one, at its first node.
+    {
+        const auto at = [&](std::size_t node) {
+            Mesh point;
+            const auto& nodes = piece.scene.nodes;
+            const auto& m = node < nodes.size() ? nodes[node].world.values : Matrix4{}.values;
+            point.vertices = {{m[12], m[13], m[14]}};
+            if (set != nullptr) place(point, *set);
+            return point.vertices[0];
+        };
+        const bool model = piece.probe.format == Format::Mod;
+        std::size_t total = 0U;
+        for (const auto& object : piece.scene.meshes) total += object.mesh.vertices.size();
+        if (!model && total == count) {
+            std::size_t first = base;
+            for (const auto& object : piece.scene.meshes) {
+                const auto vertices = object.mesh.vertices.size();
+                room->lit_objects.push_back({first, vertices, at(object.node_index < 0 ? 0U : static_cast<std::size_t>(object.node_index)), false});
+                first += vertices;
+            }
+        } else {
+            room->lit_objects.push_back({base, count, at(0U), model});
+        }
+    }
     const bool had = base > 0U;
     // Keep every optional channel either full or empty across pieces.
     const auto grow = [&](auto& channel, bool piece_has, auto fill, const auto& source) {
@@ -643,7 +672,7 @@ std::shared_ptr<Room> build_room_state(std::string_view name, const std::uint8_t
                 ++room->pieces;
                 merge_hierarchy(*piece, &set, room.get());
                 const auto texture_base = static_cast<std::uint32_t>(room->textures.size());
-                append(*piece, room.get(), true, child.suggested_filename);
+                append(*piece, room.get(), true, child.suggested_filename, &set);
                 for (const auto& uv : set.uv) {
                     // Rates read as 1/4096 of the texture per game frame, the
                     // unit family of CDrawUV (an inference: the layout reader
@@ -790,6 +819,46 @@ std::shared_ptr<Room> assemble_room(std::string_view name, std::span<const Sessi
     } catch (...) {
         return nullptr;
     }
+}
+
+std::shared_ptr<const LitColours> lit_colours(const Room& room, const std::shared_ptr<const game_lights::LightTable>& table) {
+    const Mesh& mesh = room.mesh;
+    if (table == nullptr || !mesh.has_color0()) return nullptr;
+    static std::mutex mutex;
+    const std::lock_guard lock{mutex};
+    if (room.lit != nullptr && room.lit_table == table && room.lit->rgba.size() == mesh.color0.size()) return room.lit;
+    static std::atomic<std::uint64_t> next{0U};
+    auto out = std::make_shared<LitColours>();
+    out->id = ++next;
+    out->rgba = mesh.color0;
+    // The masks the game's two kinds of holder ask with (research note,
+    // Gates 48 and 49): stage objects 1, models 2.
+    constexpr unsigned kStage = 1U, kModel = 2U, kTable = 4U;
+    const auto byte = [](float v) { return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L)); };
+    for (const auto& object : room.lit_objects) {
+        const std::array node{object.node.x, object.node.y, object.node.z};
+        const auto chosen = game_lights::select_lights(*table, node, (object.model ? kModel : kStage) | kTable);
+        const auto stage = game_lights::stage_rig(*table, chosen, node, kStage, table->static_light_count);
+        const auto model = game_lights::model_rig(*table, chosen, kModel);
+        const auto end = std::min(object.first_vertex + object.vertex_count, mesh.vertices.size());
+        for (std::size_t i = object.first_vertex; i < end; ++i) {
+            const auto& p = mesh.vertices[i];
+            const Vec3 n = mesh.has_normal0() ? mesh.normal0[i] : Vec3{};
+            auto& c = out->rgba[i];
+            if (object.model) {
+                // The model shader takes no vertex colour: 128 is 1.
+                const auto light = game_lights::model_light(model, {n.x, n.y, n.z});
+                for (std::size_t k = 0U; k < 3U; ++k) c[k] = byte(light[k]);
+            } else {
+                // Light x (colour / 255) / 255, and the texel twice that.
+                const auto light = game_lights::stage_light(stage, {p.x, p.y, p.z}, {n.x, n.y, n.z});
+                for (std::size_t k = 0U; k < 3U; ++k) c[k] = byte(256.0F / (255.0F * 255.0F) * light[k] * static_cast<float>(c[k]));
+            }
+        }
+    }
+    room.lit_table = table;
+    room.lit = std::move(out);
+    return room.lit;
 }
 
 std::shared_ptr<const Room> build_room(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
