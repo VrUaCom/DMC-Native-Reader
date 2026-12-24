@@ -254,7 +254,17 @@ int main(int argc, char** argv) {
         if (name == "developed") scene.develop();
         if (name == "enhanced") scene.frame.options.shading = 1;
         RgbaImage image;
-        const bool drawn = backend->draw(scene.frame, image);
+        bool drawn = backend->draw(scene.frame, image);
+        // GitHub's virtual Macs now and then lose the draws of the first
+        // multisampled pass: only the clear colour comes back, with no error.
+        // One more try there, said aloud; a real device gets none.
+        if (drawn && backend->describe().find("Paravirtual") != std::string::npos) {
+            const auto first = cells(image);
+            if (std::ranges::all_of(first, [&](int v) { return std::abs(v - first.front()) < 16; })) {
+                std::cout << name << ": the virtual device lost the first frame, drawn again\n";
+                drawn = backend->draw(scene.frame, image);
+            }
+        }
         if (!drawn || image.pixels.size() != static_cast<std::size_t>(kWidth) * kHeight * 4U) {
             std::cout << name << ": refused; " << gpu_shader_stats().first_failure << '\n';
             ++bad;

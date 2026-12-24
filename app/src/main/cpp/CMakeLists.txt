@@ -337,10 +337,10 @@ if(DMC_NATIVE_READER_FFMPEG)
     if(WIN32)
         set(_dmc_ffmpeg_steps
             BUILD_IN_SOURCE ON
-            CONFIGURE_COMMAND ""
+            CONFIGURE_COMMAND ${CMAKE_COMMAND} -E true
             BUILD_COMMAND ${DMC_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/build.sh
                 <SOURCE_DIR> ${DMC_FFMPEG_INSTALL} ${DMC_FFMPEG_CONFIGURE}
-            INSTALL_COMMAND "")
+            INSTALL_COMMAND ${CMAKE_COMMAND} -E true)
     else()
         set(_dmc_ffmpeg_steps
             CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=${DMC_FFMPEG_INSTALL} ${DMC_FFMPEG_CONFIGURE}
