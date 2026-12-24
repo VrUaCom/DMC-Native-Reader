@@ -38,12 +38,11 @@ public:
     void put(int x, int y, Rgb c);
     void line(int x0, int y0, int x1, int y1, Rgb c);
     void circle(int cx, int cy, int radius, Rgb c);
-    // 5x7 glyphs at `scale`; lower case prints as upper case; unknown glyphs
-    // print as a box. Returns the x after the text.
+    // 5x7 glyphs at `scale`; lower case prints as upper case; other
+    // characters come from text_glyphs.h (the wide ones take two cells), and
+    // those it lacks print as a box. Returns the x after the text.
     int text(int x, int y, std::string_view s, Rgb c, int scale);
-    [[nodiscard]] static int text_width(std::string_view s, int scale) noexcept {
-        return static_cast<int>(s.size()) * 6 * scale;
-    }
+    [[nodiscard]] static int text_width(std::string_view s, int scale) noexcept;
 
     [[nodiscard]] ImagePreview take();
 

@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "dmcresource/text_glyphs.h"
 #include "dmcresource/camera_control.h"
 #include "dmcresource/file_health.h"
 #include "dmcresource/motion/motion_player.h"
@@ -707,7 +708,7 @@ dmc_session* dmc_open_child(const dmc_session* session, size_t index) {
         if (core(session) == nullptr || index > static_cast<size_t>(INT32_MAX)) return nullptr;
         auto child = dmcresource::open_session_child(core(session), static_cast<int>(index));
         // An engine-opened archive's children keep pointing at the core's bytes.
-        if (child && core(session)->span_source.available()) {
+        if (child && !child->span_source.available() && core(session)->span_source.available()) {
             child->span_source = child_span_source(*core(session), static_cast<std::size_t>(index));
         }
         return wrap(std::move(child));
@@ -2061,6 +2062,16 @@ size_t dmc_cutscene_audio_read(const dmc_session* session, int64_t position, siz
         std::memcpy(out, samples.data(), n * sizeof(int16_t));
         return n;
     } catch (...) { return 0U; }
+}
+
+bool dmc_text_glyph(uint32_t code, int side, uint8_t* out, bool* wide) {
+    const auto glyph = dmcresource::text::glyph(code);
+    if (wide != nullptr) *wide = glyph.wide;
+    if (glyph.bits == nullptr || side <= 0) return false;
+    if (out != nullptr)
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) out[y * side + x] = dmcresource::text::dot_at(glyph, side, x, y) ? 1U : 0U;
+    return true;
 }
 
 bool dmc_write_webp(const char* path, const uint8_t* rgba, int width, int height) {

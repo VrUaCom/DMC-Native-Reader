@@ -1,5 +1,7 @@
 #include "dmcresource/plain_text.h"
 
+#include "dmcresource/text_glyphs.h"
+
 namespace dmcresource::plain_text {
 namespace {
 
@@ -34,7 +36,8 @@ bool looks_like_text(std::span<const std::uint8_t> bytes) noexcept {
 }
 
 std::vector<std::string> lines(std::span<const std::uint8_t> bytes, std::size_t limit) {
-    const auto text = body(bytes);
+    const auto raw = body(bytes);
+    const std::string text = text::to_utf8({reinterpret_cast<const char*>(raw.data()), raw.size()});
     std::vector<std::string> out;
     std::string line;
     for (const auto b : text) {
@@ -45,7 +48,7 @@ std::vector<std::string> lines(std::span<const std::uint8_t> bytes, std::size_t 
             line.clear();
             continue;
         }
-        line.push_back(static_cast<char>(b));
+        line.push_back(b);
     }
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (!line.empty() && out.size() < limit) out.push_back(std::move(line));

@@ -1,5 +1,5 @@
 // The shell's own drawing: a 0x00RRGGBB buffer, rectangles, scaled pictures
-// and 8x12 text (ASCII and Cyrillic).
+// and 8x12 text (ASCII and Cyrillic; other characters from the core).
 #pragma once
 
 #include <algorithm>
@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmc_reader.h"
 #include "font_ascii.inl"
 #include "font_cyrillic.inl"
 
@@ -65,9 +66,11 @@ inline const char* fallback_text(char32_t code) {
     }
 }
 
-// The text as glyph indices: 32..126 ASCII, 127 the dot, 128.. Cyrillic.
-inline std::vector<std::uint8_t> glyphs_of(std::string_view text) {
-    std::vector<std::uint8_t> out;
+// The text as glyph indices: 32..126 ASCII, 127 the dot, 128.. Cyrillic; from
+// kCoreGlyph on a character of the core's, a wide one with a 0 cell after it.
+inline constexpr std::uint32_t kCoreGlyph = 0x10000U;
+inline std::vector<std::uint32_t> glyphs_of(std::string_view text) {
+    std::vector<std::uint32_t> out;
     out.reserve(text.size());
     for (std::size_t at = 0; at < text.size();) {
         const char32_t code = next_char(text, &at);
@@ -77,6 +80,13 @@ inline std::vector<std::uint8_t> glyphs_of(std::string_view text) {
         if (code == 0x490 || code == 0x491) { out.push_back(static_cast<std::uint8_t>(128 + 96 + code - 0x490)); continue; }
         if (code == U'\n') { out.insert(out.end(), {32, 127, 32}); continue; }  // a line break in one line
         if (code < 32) continue;
+        const std::string_view plain = fallback_text(code);
+        bool wide = false;
+        if ((plain.empty() || plain == "?") && dmc_text_glyph(static_cast<std::uint32_t>(code), 16, nullptr, &wide)) {
+            out.push_back(kCoreGlyph + static_cast<std::uint32_t>(code));
+            if (wide) out.push_back(0U);
+            continue;
+        }
         for (const char* c = fallback_text(code); *c != '\0'; ++c) out.push_back(static_cast<std::uint8_t>(*c));
     }
     return out;
@@ -147,7 +157,7 @@ public:
                 for (std::size_t i = room > 2 ? room - 2 : 0; i < room; ++i) glyphs[i] = '.';
             }
         }
-        for (const std::uint8_t glyph : glyphs) {
+        for (const std::uint32_t glyph : glyphs) {
             draw_glyph(x, y, glyph, colour);
             x += kGlyphWidth;
         }
@@ -185,10 +195,20 @@ private:
     [[nodiscard]] std::uint32_t* row(int y) noexcept {
         return pixels_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width_);
     }
-    void draw_glyph(int x, int y, std::uint8_t glyph, std::uint32_t colour) {
+    void draw_glyph(int x, int y, std::uint32_t glyph, std::uint32_t colour) {
+        if (glyph == 0U) return;  // the second cell of a wide one
+        if (glyph >= kCoreGlyph) {
+            constexpr int kSide = 16;
+            std::uint8_t dots[kSide * kSide];
+            if (!dmc_text_glyph(glyph - kCoreGlyph, kSide, dots, nullptr)) return;
+            for (int r = 0; r < kSide; ++r)
+                for (int c = 0; c < kSide; ++c)
+                    if (dots[r * kSide + c] != 0U && clip_.contains(x + c, y + r - 3)) row(y + r - 3)[x + c] = colour;
+            return;
+        }
         if (glyph == 127) return fill({x + 3, y + 5, 2, 2}, colour);
-        const std::uint8_t* bits = glyph >= 128 ? kFontCyrillic8x12[std::min(glyph - 128, 97)]
-                                                : kFont8x12[std::clamp<int>(glyph, 32, 126) - 32];
+        const std::uint8_t* bits = glyph >= 128 ? kFontCyrillic8x12[std::min<std::uint32_t>(glyph - 128U, 97U)]
+                                                : kFont8x12[std::clamp<std::uint32_t>(glyph, 32U, 126U) - 32U];
         for (int r = 0; r < kGlyphHeight; ++r)
             for (int c = 0; c < kGlyphWidth; ++c)
                 if (((bits[r] >> (7 - c)) & 1) != 0 && clip_.contains(x + c, y + r)) row(y + r)[x + c] = colour;
