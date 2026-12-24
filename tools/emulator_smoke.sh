@@ -27,7 +27,12 @@ failures=0
 say() { printf '%s\n' "$*"; }
 fail() { say "FAIL: $*"; failures=$((failures + 1)); }
 alive() { [ -n "$($ADB shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')" ]; }
-crash_lines() { $ADB logcat -d 2>/dev/null | grep -E "$CRASH_PATTERN" | head -5; }
+# A native fault names its process at the end of the line: another app's (the
+# emulator's own search box crashes now and then) is not the reader's.
+crash_lines() {
+    $ADB logcat -d 2>/dev/null | grep -E "$CRASH_PATTERN" |
+        awk '!/Fatal signal/ || /nativereader\)/ || !/pid [0-9]+ \([^)]*\)/' | head -5
+}
 mime_of() {
     case "${1,,}" in
         *.mod) echo application/vnd.dmc.mod ;;
