@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dmcresource/demo.h"
+#include "dmcresource/format_views.h"
 #include "dmcresource/module_support.h"
 #include "dmcresource/raster_card.h"
 
@@ -310,6 +311,22 @@ PipelineResult run_demo(const NativeModule& module, std::string_view filename, c
             list.clips = clips;
             property(root, "Clips", std::to_string(clips.size()));
             root.children.push_back(clips_node(list));
+            std::vector<views::ClipSpan> spans;
+            for (const auto& clip : clips) {
+                views::ClipSpan span{.from = clip.set_frame, .to = clip.end_frame(), .label = std::to_string(spans.size()), .motors = false, .motor = {}};
+                static constexpr std::array<std::string_view, 4> kMotor{"LMotorSt", "LMotorEd", "SMotorSt", "SMotorEd"};
+                for (const auto& [key, values] : clip.fields) {
+                    span.label += "  " + key;
+                    for (const auto& value : values) span.label += " " + value;
+                    for (std::size_t m = 0; m < kMotor.size(); ++m)
+                        if (key == kMotor[m] && !values.empty()) {
+                            span.motors = true;
+                            span.motor[m] = std::strtof(values.front().c_str(), nullptr);
+                        }
+                }
+                spans.push_back(std::move(span));
+            }
+            if (!spans.empty()) out.image_preview = views::render_clips_view(spans);
             out.detail = "CLIPS | " + std::to_string(clips.size()) + " clip(s)";
             return out;
         }

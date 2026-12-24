@@ -32,6 +32,20 @@ int main(int argc, char** argv) {
         std::ofstream(root / ("q" + std::to_string(quality) + ".jpg"), std::ios::binary)
             .write(reinterpret_cast<const char*>(jpeg.data()), static_cast<std::streamsize>(jpeg.size()));
     }
+    // Lossless WebP: a reader must give back the .rgba beside each file.
+    assert(encode_webp({}, 8, 8).empty() && encode_webp(picture(8, 8, 0), 16384, 1).empty());
+    for (const auto& [w, h] : {std::pair{1, 1}, {2, 3}, {101, 67}, {640, 360}}) {
+        auto rgba = picture(w, h, 0);
+        for (std::size_t i = 0; w == 101 && i < rgba.size(); ++i)  // noise, with holes in it
+            rgba[i] = static_cast<std::uint8_t>(i * 2654435761U >> 13U ^ i >> 3U);
+        const auto webp = encode_webp(rgba, w, h);
+        std::uint32_t size = 0;
+        std::memcpy(&size, webp.data() + 4, 4);
+        assert(webp.size() % 2U == 0U && size + 8U == webp.size() && webp[20] == 0x2F);
+        const std::string name = "w" + std::to_string(w);
+        std::ofstream(root / (name + ".webp"), std::ios::binary).write(reinterpret_cast<const char*>(webp.data()), static_cast<std::streamsize>(webp.size()));
+        std::ofstream(root / (name + ".rgba"), std::ios::binary).write(reinterpret_cast<const char*>(rgba.data()), static_cast<std::streamsize>(rgba.size()));
+    }
     JpegFilm film;
     assert(!film.add(picture(8, 8, 0), 90) && !film.finish());
     assert(film.begin(root / "film.avi", 160, 90, 25));

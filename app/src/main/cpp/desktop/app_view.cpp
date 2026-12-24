@@ -179,11 +179,13 @@ namespace {
 // dmc_camera_plan.format of a picture.
 constexpr int kPhotoJpeg = 1, kPhotoWebp = 2, kPhotoRaw = 3, kPhotoRawJpeg = 4;
 
-bool save_jpeg(const fs::path& path, const RgbaPicture& image, int quality) {
-    const auto bytes = dmcresource::spider::encode_jpeg(image.rgba, image.width, image.height, quality);
+bool save_bytes(const fs::path& path, const std::vector<std::uint8_t>& bytes) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return !bytes.empty() && out.flush().good();
+}
+bool save_jpeg(const fs::path& path, const RgbaPicture& image, int quality) {
+    return save_bytes(path, dmcresource::spider::encode_jpeg(image.rgba, image.width, image.height, quality));
 }
 }  // namespace
 
@@ -213,7 +215,7 @@ void App::take_photo(bool raw) {
     photo.quality = plan.quality;
     photo.shots = std::max(1, plan.burst);
     photo.wait = static_cast<float>(std::max(0, plan.timer_seconds));
-    const char* end = photo.format >= kPhotoRaw ? ".dng" : photo.format == kPhotoJpeg ? ".jpg" : ".png";
+    const char* end = photo.format >= kPhotoRaw ? ".dng" : photo.format == kPhotoJpeg ? ".jpg" : photo.format == kPhotoWebp ? ".webp" : ".png";
     choose_save(file_safe(title_) + " photo " + stamp() + end, [this, photo](const fs::path& path) {
         photo_ = photo;
         photo_->path = path;
@@ -238,11 +240,11 @@ void App::shoot() {
         const dmc_view view = frame_view();
         const auto image = take_image(dmc_render_capture(session_.get(), false, width, height, &view, 60.0F));
         const bool ok = image && (photo.format == kPhotoJpeg ? save_jpeg(path, *image, photo.quality)
+                                 : photo.format == kPhotoWebp ? save_bytes(path, dmcresource::spider::encode_webp(image->rgba, image->width, image->height))
                                                              : png::SaveRgbaToPng(path, image->width, image->height, image->rgba.data()));
         line = !image ? "The camera took no picture of this view."
                : ok   ? "Saved " + utf8(path) + " (" + std::to_string(image->width) + " x " + std::to_string(image->height) + ")."
                       : "Could not write " + utf8(path) + ".";
-        if (photo.format == kPhotoWebp) line += " This system writes no WebP: it is a PNG.";
     }
     if (photo.shots > 1) line = std::to_string(photo.taken) + " of " + std::to_string(photo.shots) + ": " + line;
     photo.wait = 0.25F;

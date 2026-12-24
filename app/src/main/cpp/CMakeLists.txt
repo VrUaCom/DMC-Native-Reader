@@ -145,6 +145,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/motion/motion_chart.cpp
     modules/raster_card.cpp
     modules/format_views.cpp
+    modules/format_charts.cpp
     modules/collision_shapes.cpp
     modules/collision_debug.cpp
     modules/neutral_texture.cpp
@@ -199,6 +200,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     spider/tool_bar.cpp
     spider/base_rooms.cpp
     spider/camera_files.cpp
+    spider/webp_file.cpp
     spider/film_sound.cpp
     view_renderer.cpp
 )

@@ -774,7 +774,8 @@ final class ViewerModel: ObservableObject {
         let (width, height) = frameSize()
         let plan = dmc_camera_plan_of(false, Int32(width), Int32(height))
         let format = raw ? PhotoFormat.raw : plan.format
-        let suffix = format >= PhotoFormat.raw ? ".dng" : format == PhotoFormat.jpeg ? " photo.jpg" : " photo.png"
+        let suffix = format >= PhotoFormat.raw ? ".dng" : format == PhotoFormat.jpeg ? " photo.jpg"
+            : format == PhotoFormat.webp ? " photo.webp" : " photo.png"
         askSave(suffix: suffix, types: []) { url in
             photoTask = Task { @MainActor [weak self] in
                 for left in stride(from: plan.timer_seconds, to: 0, by: -1) {
@@ -815,8 +816,11 @@ final class ViewerModel: ObservableObject {
         }
         guard let photo = session.capturePhoto(viewWidth: width, viewHeight: height, camera: camera, flags: viewFlags,
                                                motionFrame: motionFrame) else { return "The camera took no picture of this view." }
+        if format == PhotoFormat.webp {
+            return dmc_write_webp(url.path, photo.pixels, Int32(photo.width), Int32(photo.height))
+                ? "Saved \(name) (\(photo.width) × \(photo.height))." : "Could not write \(name)."
+        }
         return write(photo, to: url, jpeg: format == PhotoFormat.jpeg ? quality : nil)
-            + (format == PhotoFormat.webp ? " This system writes no WebP: it is a PNG." : "")
     }
 
     private func write(_ image: RGBAImage, to url: URL, jpeg quality: Int?) -> String {

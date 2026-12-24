@@ -42,6 +42,9 @@ std::string expect(const std::vector<std::uint8_t>& bytes, Format format, std::s
     assert(module != nullptr && module->format == format && !module->renderable);
     const auto result = run_decode_pipeline("renamed.bin", bytes.data(), bytes.size());
     assert(result.accepted);
+    // Files of numbers bring a drawing; texts get their card from the session.
+    const bool numbers = format == Format::Lig2 || format == Format::Dca || format == Format::FloatTable;
+    assert(!numbers || result.image_preview.available());
     const auto info = format_inspection_tree(result.inspection);
     assert(info.find(in_info) != std::string::npos);
     return info;
