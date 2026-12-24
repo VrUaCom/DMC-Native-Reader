@@ -297,7 +297,9 @@ void made_files(const fs::path& root) {
         set("Shots per press", "1");
         set("Self-timer", "Off");
         set("File", "WebP");
-        assert(tool("Picture") && host.saved.extension() == ".webp" && slurp(host.saved).substr(8, 8) == "WEBPVP8L");
+        assert(tool("Picture") && host.saved.extension() == ".webp" && fs::exists(host.saved));
+        const auto webp = slurp(host.saved);
+        assert(std::string(webp.begin() + 8, webp.begin() + 16) == "WEBPVP8L");
         set("File", "PNG");
         assert(tool("Exit") && !dmc_camera_mode() && !tool("Picture"));
 
