@@ -48,6 +48,10 @@ shoot() {  # device, picture, file, panel
     SIMCTL_CHILD_DMC_OPEN="$home/Documents/$3" SIMCTL_CHILD_DMC_SHOW="$4" xcrun simctl launch "$1" "$id"
     sleep 14
     xcrun simctl io "$1" screenshot "$out/$2.png"
+    if [ -n "${DMC_PRINT_PICTURES:-}" ]; then  # a small copy in the log, readable without the artifact
+        sips -s format jpeg -s formatOptions 45 --resampleHeight 900 "$out/$2.png" --out "$files/$2.jpg" >/dev/null
+        echo "PICTURE $2 $(base64 < "$files/$2.jpg" | tr -d '\n')"
+    fi
     xcrun simctl spawn "$1" launchctl list | grep -q "$id" || { echo "The app closed by itself: $2" >&2; exit 1; }
 }
 
