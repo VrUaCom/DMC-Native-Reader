@@ -110,19 +110,20 @@ P
     $ADB shell "run-as $PACKAGE cp /data/local/tmp/viewer.xml shared_prefs/viewer.xml"
     kept() { $ADB shell "run-as $PACKAGE cat shared_prefs/viewer.xml" | tr -d '\r' | sed 's/&#9;/\t/g; s/&#10;/\n/g'; }
     # The base rooms are below the picture settings: scrolled to.
-    settings() {
-        tap "Add or attach DMC resource"; look room-menu; has "Hide the room"; tap "Settings"; look "$1" >/dev/null
+    rooms() {  # name: scrolled until the squares and the line under them show
+        look "$1" >/dev/null
         for _ in $(seq 14); do
             grep -qF 'content-desc="Base room 2"' /tmp/ui.xml && grep -qF 'text="Base room ' /tmp/ui.xml && break
             $ADB shell input swipe 540 1700 540 1100 500; sleep 1; look "$1" >/dev/null
         done
         look "$1"
     }
+    settings() { tap "Add or attach DMC resource"; look room-menu; has "Hide the room"; tap "Settings"; rooms "$1"; }
     open_file "$MODEL" application/vnd.dmc.mod; look room-model
     settings room-kept; has "Base room 2: st001.pac"
     if kept | grep -q "room_p2.bin/st001.pac" && kept | grep -qP "2\tspawn\t3"; then echo "ok   the room before is kept in the core's text"; else echo "FAIL: the kept rooms"; kept; failures=$((failures + 1)); fi
-    tap "Base room 1"; sleep 3; look room-empty; has "Base room 1: empty"
-    tap "Base room 2"; sleep 3; look room-again; has "Base room 2: st001.pac"
+    tap "Base room 1"; sleep 3; rooms room-empty; has "Base room 1: empty"
+    tap "Base room 2"; sleep 3; rooms room-again; has "Base room 2: st001.pac"
     open_file "$MODEL" application/vnd.dmc.mod; look room-restarted
     settings room-second-start; has "Base room 2: st001.pac"
 fi
