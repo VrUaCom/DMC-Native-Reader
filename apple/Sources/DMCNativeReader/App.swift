@@ -1,9 +1,11 @@
-// DMC Native Reader for macOS: one window, the file's picture or 3D view,
-// Info and file health; files open from ⌘O, by drag and drop, or from Finder.
-import AppKit
+// DMC Native Reader for macOS and iOS: one window, the file's picture or 3D
+// view, Info and file health; files open from ⌘O, by drag and drop, or from
+// Finder; on iOS from the folder button, Files and the share sheet.
 import CDMCReader
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
 
 @main
 struct DMCNativeReaderApp: App {
@@ -71,13 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from Terminal (swift run) the app would stay in the background.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        // The shell and the core it links must speak the same C API.
-        if dmc_api_version() != DMC_API_VERSION {
-            let alert = NSAlert()
-            alert.messageText = "This app and its core do not match"
-            alert.informativeText = "The core speaks C API \(dmc_api_version()), the app expects \(DMC_API_VERSION). Build both again with apple/build-mac.sh."
-            alert.runModal()
-        }
+        Platform.checkCore()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -88,16 +84,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-enum OpenPanel {
-    static func choose(_ done: @escaping (URL) -> Void) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.message = "A DMC resource: .mod, .scm, .pac, .ptx, .dds, .mot"
-        if panel.runModal() == .OK, let url = panel.url { done(url) }
+#else
+import UIKit
+
+@main
+struct DMCNativeReaderApp: App {
+    @StateObject private var model = ViewerModel()
+    @Environment(\.scenePhase) private var phase
+    private let lastCrash = CrashReports.install()
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView(model: model)
+                .preferredColorScheme(.dark)
+                .onAppear {
+                    Platform.prepareSound()
+                    Platform.checkCore()
+                    model.restoreRoomPreset()
+                    if let lastCrash { model.crashReport = lastCrash }
+                    startAsAsked()
+                }
+                .onOpenURL { model.open(url: $0) }
+        }
+        .onChange(of: phase) { now in
+            // Leaving the app is no crash of the file being opened.
+            if now == .background { CrashReports.left() }
+        }
+    }
+
+    /// The check on a simulator (apple/ios-check.sh) names a file and what to show.
+    private func startAsAsked() {
+        let asked = ProcessInfo.processInfo.environment
+        guard let path = asked["DMC_OPEN"] else { return }
+        model.open(url: URL(fileURLWithPath: path))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            switch asked["DMC_SHOW"] {
+            case "info": model.toggle(.info)
+            case "settings": model.toggle(.settings)
+            case "fly": model.toggleFly()
+            default: break
+            }
+        }
     }
 }
+#endif
+
+/// The app's C API and its core's differ.
+var dmcApiMismatch: Bool { dmc_api_version() != DMC_API_VERSION }
 
 struct ContentView: View {
     @ObservedObject var model: ViewerModel
@@ -112,36 +145,64 @@ struct ContentView: View {
     @State private var track = GestureTrack()
     @State private var spinTimer: Timer?
     /// The column with the archive's files: shown until the user hides it.
+    #if os(macOS)
     @AppStorage("files.shown") var filesShown = true
+    #else
+    @AppStorage("files.shown") var filesShown = false
+    #endif
 
     /// The side panel's width: its share of the window, so the view keeps its own.
     private func panelWidth(_ total: CGFloat) -> CGFloat { min(400, max(300, total * 0.36)) }
 
-    var body: some View {
+    /// The view, and beside it the open panel; under it on a tall screen.
+    private var layout: some View {
         GeometryReader { window in
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if model.variants.count > 1 { VariantBar(model: model) }
-                main
-                if let message = model.message {
-                    // The status line: below the view, never over it.
-                    Text(message)
-                        .font(.callout)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color(nsColor: .windowBackgroundColor))
+            let tall = window.size.width < 600 && window.size.height > window.size.width
+            let place = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            place {
+                VStack(spacing: 0) {
+                    if model.variants.count > 1 { VariantBar(model: model) }
+                    main
+                    if let message = model.message {
+                        // The status line: below the view, never over it.
+                        Text(message)
+                            .font(.callout)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.barBackground)
+                    }
+                }
+                if hasPanel {
+                    Divider()
+                    if tall {
+                        sidePanel.frame(height: window.size.height * 0.52)
+                    } else {
+                        sidePanel.frame(width: panelWidth(window.size.width))
+                    }
                 }
             }
-            if hasPanel {
-                Divider()
-                sidePanel
-                    .frame(width: panelWidth(window.size.width))
-            }
         }
+    }
+
+    var body: some View {
+        #if os(macOS)
+        window
+            .frame(minWidth: 640, minHeight: 480)
+            .onAppear { FlyKeys.install(model: model); model.loadCameraChoices() }
+        #else
+        NavigationStack {
+            window
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(.visible, for: .navigationBar)
         }
-        .frame(minWidth: 640, minHeight: 480)
+        .onAppear { model.loadCameraChoices() }
+        #endif
+    }
+
+    private var window: some View {
+        layout
         .navigationTitle(model.title)
         .toolbar { toolbar }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -151,7 +212,6 @@ struct ContentView: View {
             }
             return true
         }
-        .onAppear { FlyKeys.install(model: model); model.loadCameraChoices() }
     }
 
     /// What used to be sheets over the window: one at a time, in a panel beside the view.
@@ -194,12 +254,23 @@ struct ContentView: View {
 
     private var main: some View {
         ZStack {
-            Color(nsColor: NSColor(calibratedWhite: 0.09, alpha: 1)).ignoresSafeArea()
+            Color.grey(0.09).ignoresSafeArea()
             if model.session == nil {
                 start
             } else if (model.children.isEmpty || !filesShown) && model.collisionRoles == nil {
                 viewer
             } else {
+                #if os(iOS)
+                // The files over the view, closed again by their button.
+                ZStack(alignment: .leading) {
+                    viewer
+                    Group { if model.collisionRoles != nil { collisionList } else { files } }
+                        .listStyle(.plain)
+                        .frame(width: 270)
+                        .background(Color.barBackground)
+                        .overlay(alignment: .trailing) { Divider() }
+                }
+                #else
                 HSplitView {
                     Group {
                         if model.collisionRoles != nil {
@@ -210,14 +281,17 @@ struct ContentView: View {
                     }
                     viewer.frame(minWidth: 180)
                 }
+                #endif
             }
         }
     }
 
     private var start: some View {
         VStack(spacing: 16) {
+            #if os(macOS)
             Text("Drop a DMC file here, or")
                 .foregroundStyle(.secondary)
+            #endif
             Button("Open…") { OpenPanel.choose { model.open(url: $0) } }
                 .keyboardShortcut("o")
             ScrollView {
@@ -337,9 +411,9 @@ struct ContentView: View {
     }
 
     /// Grey square buttons on the dark strips: readable on black, lit when on.
-    private static let stripBackground = Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1))
-    private static let buttonGrey = Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1))
-    private static let buttonGreyDisabled = Color(nsColor: NSColor(calibratedWhite: 0.20, alpha: 1))
+    private static let stripBackground = Color.grey(0.12)
+    private static let buttonGrey = Color.grey(0.34)
+    private static let buttonGreyDisabled = Color.grey(0.20)
 
     /// The animation strip: one card per motion; a card's scripts are in its menu.
     private var motionStrip: some View {
@@ -487,6 +561,9 @@ struct ContentView: View {
                     subtitleView(subtitle, in: geometry.size)
                 }
             }
+            #if os(iOS)
+            .overlay(alignment: .bottom) { if model.flying { FlySticks(model: model) } }
+            #endif
             .overlay { if let finder = model.viewfinder { viewfinderView(finder, in: geometry.size) } }
             .overlay(alignment: .bottom) {
                 if !model.dials.isEmpty {
@@ -508,7 +585,9 @@ struct ContentView: View {
                 }
             }
             .contentShape(Rectangle())
+            #if os(macOS)
             .onHover { ScrollOverView.inside = $0 }
+            #endif
             .gesture(orbit)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
                 .onEnded { value in
@@ -520,11 +599,13 @@ struct ContentView: View {
             .simultaneousGesture(magnify)
             .simultaneousGesture(twist)
             .onAppear {
+                #if os(macOS)
                 ScrollOverView.install(model: model)
-                model.viewChanged(size: geometry.size, scale: NSScreen.main?.backingScaleFactor ?? 2)
+                #endif
+                model.viewChanged(size: geometry.size, scale: Platform.screenScale)
             }
             .onChange(of: geometry.size) { size in
-                model.viewChanged(size: size, scale: NSScreen.main?.backingScaleFactor ?? 2)
+                model.viewChanged(size: size, scale: Platform.screenScale)
             }
         }
     }
@@ -539,12 +620,16 @@ struct ContentView: View {
                 let last = track.dragLast ?? .zero
                 track.dragLast = value.translation
                 let dx = Float(value.translation.width - last.width), dy = Float(value.translation.height - last.height)
+                #if os(macOS)
                 if NSEvent.modifierFlags.contains(.option) {
                     track.panned = true
-                    model.panView(dx: dx, dy: dy)
-                } else {
-                    model.camera.drag(dx: dx, dy: dy)
+                    return model.panView(dx: dx, dy: dy)
                 }
+                #else
+                // Two fingers move the view (TwoFingerPan); they do not turn it.
+                if TwoFingerPan.active { track.panned = true; return }
+                #endif
+                model.camera.drag(dx: dx, dy: dy)
             }
             .onEnded { value in
                 track.dragLast = nil
@@ -621,8 +706,7 @@ struct InfoSheet: View {
                     Button(showHealth ? "Info" : "File health") { showHealth.toggle() }
                 }
                 Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
+                    Platform.copy(text)
                 }
                 Button("Save…") { TextFile.save(text, name: (model.session?.title ?? "file") + " Info") }
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -760,8 +844,7 @@ struct TextSheet: View {
             }
             HStack {
                 Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
+                    Platform.copy(text)
                 }
                 Button("Save…") { TextFile.save(text, name: title) }
                 Spacer()
@@ -842,6 +925,7 @@ struct MarkerCardSheet: View {
     }
 }
 
+#if os(macOS)
 /// The wheel and two-finger scroll over the view (SwiftUI has no gesture for them on macOS 13).
 @MainActor
 enum ScrollOverView {
@@ -900,6 +984,8 @@ enum FlyKeys {
     }
 }
 
+#endif
+
 /// The photo camera's settings: the core's schema, each choice stored and handed to the core.
 struct CameraSettingsView: View {
     @ObservedObject var model: ViewerModel
@@ -936,15 +1022,20 @@ struct CameraSettingsView: View {
 }
 
 /// About: the app's version and the commit its core was built from.
+@MainActor
 enum AboutPanel {
     static func show() {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
         let build = takeString(dmc_build_identity()) ?? "unknown"
+        #if os(macOS)
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationVersion: version,
             .version: "core \(build), C API \(dmc_api_version())",
             .credits: NSAttributedString(string: "A read-only viewer of the game's files: the core decides, this shell shows."),
         ])
+        #else
+        Platform.alert("DMC Native Reader \(version)", "Core \(build), C API \(dmc_api_version()). A read-only viewer of the game's files: the core decides, this shell shows.")
+        #endif
     }
 }
 

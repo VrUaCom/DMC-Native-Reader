@@ -1,7 +1,6 @@
 // The viewer's state: the open session and the way back (a PAC's files),
 // the camera, and the picture on the screen. Frames are drawn by the core on
 // a background queue; only the newest request is drawn.
-import AppKit
 import CDMCReader
 import CoreGraphics
 import Foundation
@@ -935,6 +934,9 @@ final class ViewerModel: ObservableObject {
     @Published private(set) var flying = false
     private var flyTimer: Timer?
     private var flyKeys = Set<String>()
+    /// The two sticks on a touch screen, -120..120 each way; nil: let go.
+    var flyMove: (Float, Float)?
+    var flyLook: (Float, Float)?
     private var flyLast = Date()
 
     func toggleFly() {
@@ -958,7 +960,11 @@ final class ViewerModel: ObservableObject {
         }
         flying = true
         flyLast = Date()
+        #if os(iOS)
+        message = "Fly: the left stick moves, the right one looks; the airplane leaves."
+        #else
         message = "Fly: W A S D move, arrow keys look, F leaves."
+        #endif
         flyTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flyStep() }
         }
@@ -981,9 +987,9 @@ final class ViewerModel: ObservableObject {
             let y: Float = (flyKeys.contains(down) ? reach : 0) - (flyKeys.contains(up) ? reach : 0)
             return x == 0 && y == 0 ? nil : (x, y)
         }
-        let step = session.flyTick(yaw: camera.yaw, pitch: camera.pitch, move: stick("a", "d", "w", "s"),
-                                   look: stick("left", "right", "up", "down"), dt: dt)
-        if step.yaw != camera.yaw || step.pitch != camera.pitch || !flyKeys.isEmpty {
+        let step = session.flyTick(yaw: camera.yaw, pitch: camera.pitch, move: flyMove ?? stick("a", "d", "w", "s"),
+                                   look: flyLook ?? stick("left", "right", "up", "down"), dt: dt)
+        if step.yaw != camera.yaw || step.pitch != camera.pitch || !flyKeys.isEmpty || flyMove != nil || flyLook != nil {
             camera.yaw = step.yaw
             camera.pitch = step.pitch
         }

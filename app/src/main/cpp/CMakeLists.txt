@@ -328,7 +328,17 @@ if(DMC_NATIVE_READER_FFMPEG)
     if(NOT WIN32)
         find_program(DMC_MAKE NAMES gmake make REQUIRED)
     endif()
-    if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        # apple/build-ios.sh gives one architecture and the SDK's whole path.
+        set(_dmc_ffmpeg_ios "-target ${CMAKE_OSX_ARCHITECTURES}-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+            string(APPEND _dmc_ffmpeg_ios "-simulator")
+        endif()
+        string(APPEND _dmc_ffmpeg_ios " -isysroot ${CMAKE_OSX_SYSROOT}")
+        list(APPEND DMC_FFMPEG_CONFIGURE
+            --enable-cross-compile --target-os=darwin --arch=${CMAKE_OSX_ARCHITECTURES}
+            "--extra-cflags=${_dmc_ffmpeg_ios}" "--extra-ldflags=${_dmc_ffmpeg_ios}")
+    elseif(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
         # The same minimum macOS as the core, or the linker warns on every object.
         list(APPEND DMC_FFMPEG_CONFIGURE
             --extra-cflags=-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}
