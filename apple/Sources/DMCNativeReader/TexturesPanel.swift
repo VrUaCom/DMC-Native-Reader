@@ -5,6 +5,7 @@
 // as a PNG to edit; Restore brings it back.
 
 import CDMCReader
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
