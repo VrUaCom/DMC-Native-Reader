@@ -2567,6 +2567,7 @@ public final class MainActivity extends Activity {
                 @Override public void onPeriodicNotification(android.media.AudioTrack t) { }
             });
             soundTrack = track;
+            if (filmSound != 0L) NativeBridge.filmSoundPlay(filmSound, pcm.samples, pcm.sampleRate);
             track.play();
             if (!pcm.message.isEmpty()) notice(pcm.message, Toast.LENGTH_SHORT);
         } catch (Exception error) {
@@ -2578,6 +2579,7 @@ public final class MainActivity extends Activity {
         final android.media.AudioTrack track = soundTrack;
         soundTrack = null;
         if (track == null) return;
+        if (filmSound != 0L) NativeBridge.filmSoundStop(filmSound);
         try {
             track.stop();
         } catch (Exception ignored) {
@@ -3767,8 +3769,10 @@ public final class MainActivity extends Activity {
         }
     };
     private int recordingLimit;
+    /** The recorded film's sound (NativeBridge.filmSound*), 0 when nothing is recorded. */
+    private long filmSound;
 
-    /** Starts a video as the camera settings say (no sound); the same square stops it. */
+    /** Starts a video as the camera settings say, with its sound; the same square stops it. */
     private void startRecording() {
         final int[] view = renderView.captureViewSize();
         final int[] plan = NativeBridge.cameraPlan(1, view[0], view[1]);
@@ -3776,7 +3780,18 @@ public final class MainActivity extends Activity {
         try {
             NativeBridge.beginVideo();
             renderView.setRecording(plan[0], plan[1], plan[9] != 0);
-            recorder = ViewRecorder.start(this, plan, renderView::drawCapture);
+            final long sound = NativeBridge.filmSoundNew();
+            filmSound = sound;
+            recorder = ViewRecorder.start(this, plan, new ViewRecorder.Source() {
+                @Override public void drawCapture(android.graphics.Canvas canvas, int width, int height) {
+                    renderView.drawCapture(canvas, width, height);
+                }
+
+                @Override public short[] readSound(int frames) {
+                    return filmSound != sound ? null : NativeBridge.filmSoundRead(sound, session, renderView.motionFrame(),
+                            renderView.isMotionPlaying(), frames);
+                }
+            });
             recordingLimit = plan[6];
             recordingStartMs = android.os.SystemClock.uptimeMillis();
             renderView.postDelayed(recordingClock, 1000L);
@@ -3784,9 +3799,16 @@ public final class MainActivity extends Activity {
                     Toast.LENGTH_SHORT);
         } catch (java.io.IOException | RuntimeException error) {
             recorder = null;
+            freeFilmSound();
             renderView.setRecording(0, 0, false);
             notice("Recording failed: " + error.getMessage(), Toast.LENGTH_LONG);
         }
+    }
+
+    private void freeFilmSound() {
+        final long sound = filmSound;
+        filmSound = 0L;
+        if (sound != 0L) NativeBridge.filmSoundFree(sound);
     }
 
     private void stopRecording() {
@@ -3795,6 +3817,7 @@ public final class MainActivity extends Activity {
         if (current == null) return;
         renderView.removeCallbacks(recordingClock);
         renderView.setRecording(0, 0, false);
+        freeFilmSound();
         current.stop(saved -> notice(saved != null ? "🎥 Saved " + saved : "Recording failed",
                 Toast.LENGTH_LONG));
     }

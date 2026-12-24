@@ -1,8 +1,8 @@
 #pragma once
 
 // The files the photo camera writes where the system brings no encoder: a
-// JPEG picture and a film of JPEG pictures (Motion JPEG in AVI, which every
-// player and editor reads). Pictures are RGBA, 8 bits, tight rows.
+// JPEG picture and a film of JPEG pictures (Motion JPEG in AVI with PCM sound,
+// which every player and editor reads). Pictures are RGBA, 8 bits, tight rows.
 
 #include <cstdint>
 #include <filesystem>
@@ -21,21 +21,26 @@ public:
     // AVI counts its bytes in 32 bits, and old readers with a sign.
     static constexpr std::uint64_t max_bytes = 2'000'000'000U;
 
-    bool begin(const std::filesystem::path& path, int width, int height, int fps);
+    // With sound: stereo, 48 kHz (film_sound.h), given to add_sound.
+    bool begin(const std::filesystem::path& path, int width, int height, int fps, bool sound = false);
     // False: it could not be written, or the file is full; finish() still
     // leaves a film of the frames before.
     bool add(std::span<const std::uint8_t> rgba, int quality);
+    bool add_sound(std::span<const std::int16_t> stereo);
     bool finish();
-    [[nodiscard]] int frames() const noexcept { return static_cast<int>(index_.size()); }
+    [[nodiscard]] int frames() const noexcept { return frames_; }
 
 private:
-    struct Entry final { std::uint32_t offset{}, size{}; };
+    struct Entry final { std::uint32_t offset{}, size{}; bool sound{}; };
+    bool chunk(const char* name, std::span<const std::uint8_t> data, bool sound);
     void header();
     std::ofstream out_;
     std::vector<Entry> index_;
     std::uint64_t bytes_{};
     std::uint32_t largest_{};
-    int width_{}, height_{}, fps_{};
+    std::uint32_t sound_frames_{};
+    int width_{}, height_{}, fps_{}, frames_{};
+    bool sound_{};
 };
 
 }  // namespace dmcresource::spider

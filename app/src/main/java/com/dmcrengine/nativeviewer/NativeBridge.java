@@ -242,6 +242,14 @@ public final class NativeBridge {
      */
     public static native String[] toolBar(long handle, boolean uvView, boolean wireframe, boolean bones, boolean shadows, boolean bounds, boolean normals,
                                           boolean stageCollision, boolean soundPlaying, boolean flying, int hitboxes);
+    /** The sound of a recorded film: 48 kHz, stereo, 16 bits. */
+    public static native long filmSoundNew();
+    public static native void filmSoundFree(long sound);
+    /** A sound (mono) begins now in the film. */
+    public static native void filmSoundPlay(long sound, short[] samples, int rate);
+    public static native void filmSoundStop(long sound);
+    /** The film's next `frames` sample frames, the cutscene in step with motion frame `frame`. */
+    public static native short[] filmSoundRead(long sound, long session, float frame, boolean playing, int frames);
     /** A degree of roll (way -1 or 1); the line to show. */
     public static native String tiltCamera(int way);
     /** An eighth of a turn of the polarizer's ring; the line to show. */

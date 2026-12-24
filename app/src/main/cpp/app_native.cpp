@@ -43,6 +43,7 @@
 #include "dmcresource/spider/viewer_settings.h"
 #include "dmcresource/spider/motion_strip.h"
 #include "dmcresource/spider/companion_menu.h"
+#include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/inspection_format.h"
@@ -2744,6 +2745,52 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_demoAudioRead(JNIEnv* env, jclass,
         if (samples.empty()) return nullptr;
         jshortArray out = env->NewShortArray(static_cast<jsize>(samples.size()));
         if (out != nullptr) env->SetShortArrayRegion(out, 0, static_cast<jsize>(samples.size()), samples.data());
+        return out;
+    } catch (...) { return nullptr; }
+}
+
+// The sound of a recorded film (spider/film_sound.h): 48 kHz, stereo.
+namespace {
+using dmcresource::spider::FilmSound;
+FilmSound* film_sound_of(jlong handle) noexcept { return reinterpret_cast<FilmSound*>(static_cast<std::intptr_t>(handle)); }
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundNew(JNIEnv*, jclass) {
+    try { return static_cast<jlong>(reinterpret_cast<std::intptr_t>(new FilmSound)); } catch (...) { return 0; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundFree(JNIEnv*, jclass, jlong sound) { delete film_sound_of(sound); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundPlay(JNIEnv* env, jclass, jlong sound, jshortArray samples, jint rate) {
+    try {
+        if (sound == 0 || samples == nullptr || rate <= 0) return;
+        std::vector<std::int16_t> pcm(static_cast<std::size_t>(env->GetArrayLength(samples)));
+        env->GetShortArrayRegion(samples, 0, static_cast<jsize>(pcm.size()), pcm.data());
+        film_sound_of(sound)->play(pcm, static_cast<std::uint32_t>(rate));
+    } catch (...) {}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundStop(JNIEnv*, jclass, jlong sound) {
+    if (sound != 0) film_sound_of(sound)->stop();
+}
+
+// The film's next `frames` sample frames, interleaved.
+extern "C" JNIEXPORT jshortArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundRead(JNIEnv* env, jclass, jlong sound, jlong handle, jfloat frame,
+                                                            jboolean playing, jint frames) {
+    try {
+        if (sound == 0 || frames <= 0) return nullptr;
+        std::vector<std::int16_t> pcm(static_cast<std::size_t>(frames) * FilmSound::channels);
+        {
+            const SessionLock jni_lock{session_mutex()};
+            film_sound_of(sound)->read(handle != 0 ? from_handle(handle) : nullptr, frame, playing == JNI_TRUE, pcm);
+        }
+        jshortArray out = env->NewShortArray(static_cast<jsize>(pcm.size()));
+        if (out != nullptr) env->SetShortArrayRegion(out, 0, static_cast<jsize>(pcm.size()), pcm.data());
         return out;
     } catch (...) { return nullptr; }
 }

@@ -77,7 +77,19 @@ $ADB shell input keyevent BACK
 sleep 2; look before-camera
 tap "Camera mode"; look camera
 has "Take a picture"; has "Record a video"; has "Camera settings"; has "Reset view"; has "Lock the focus"
-tap "Lock the focus"
+# A film of six seconds, and a picture: both files are there, the film with both tracks.
+tap "Record a video"; sleep 6; tap "Record a video"; sleep 6
+$ADB shell 'ls -l /sdcard/Movies/DMC*/' | tail -3
+film="$($ADB shell 'ls /sdcard/Movies/DMC*/*.mp4' | tr -d '\r' | tail -1)"
+rm -f shots/film.mp4
+if [ -n "$film" ] && $ADB pull "$film" shots/film.mp4 >/dev/null && grep -aq moov shots/film.mp4 && grep -aqE 'avc1|hvc1' shots/film.mp4 && grep -aq mp4a shots/film.mp4; then
+    echo "ok   film with picture and sound tracks ($(stat -c %s shots/film.mp4) bytes)"
+else
+    echo "FAIL: film with picture and sound tracks"; failures=$((failures + 1))
+fi
+look after-film; has "Take a picture"; tap "Take a picture"; sleep 5
+if $ADB shell 'ls /sdcard/Pictures/DMC*/' | grep -q .; then echo "ok   picture saved"; else echo "FAIL: picture saved"; failures=$((failures + 1)); fi
+look after-picture; tap "Lock the focus"
 $ADB shell input swipe 900 2226 300 2226 400; sleep 2; look camera-more; has "Level the camera"
 tap "Level the camera"
 $ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2

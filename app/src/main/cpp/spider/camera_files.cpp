@@ -216,29 +216,40 @@ std::vector<std::uint8_t> encode_jpeg(std::span<const std::uint8_t> rgba, int wi
 
 // ---- The film -------------------------------------------------------------------
 
-// RIFF AVI: hdrl (avih, one vids stream of MJPG), movi (a 00dc chunk a frame), idx1.
+// RIFF AVI: hdrl (avih, a vids stream of MJPG, an auds one of PCM), movi (00dc a frame, 01wb its sound), idx1.
 void JpegFilm::header() {
-    const auto count = static_cast<std::uint32_t>(index_.size());
+    const auto chunks = static_cast<std::uint32_t>(index_.size()), count = static_cast<std::uint32_t>(frames_);
+    const std::uint32_t head = sound_ ? 292U : 192U;
     const auto w = static_cast<std::uint32_t>(width_), h = static_cast<std::uint32_t>(height_), rate = static_cast<std::uint32_t>(fps_);
     const auto movi = static_cast<std::uint32_t>(bytes_);
     Bytes b;
-    tag(b, "RIFF"); le(b, 4U + 8U + 192U + 8U + 4U + movi + 8U + count * 16U, 4); tag(b, "AVI ");
-    tag(b, "LIST"); le(b, 192, 4); tag(b, "hdrl");
+    tag(b, "RIFF"); le(b, 4U + 8U + head + 8U + 4U + movi + 8U + chunks * 16U, 4); tag(b, "AVI ");
+    tag(b, "LIST"); le(b, head, 4); tag(b, "hdrl");
     tag(b, "avih"); le(b, 56, 4);
     for (const std::uint32_t v : {1'000'000U / rate, static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{largest_} * rate, 0xFFFFFFFFU)), 0U,
-                                  0x10U, count, 0U, 1U, largest_, w, h, 0U, 0U, 0U, 0U}) le(b, v, 4);
+                                  sound_ ? 0x110U : 0x10U, count, 0U, sound_ ? 2U : 1U, largest_, w, h, 0U, 0U, 0U, 0U}) le(b, v, 4);
     tag(b, "LIST"); le(b, 116, 4); tag(b, "strl");
     tag(b, "strh"); le(b, 56, 4); tag(b, "vidsMJPG");
     for (const std::uint32_t v : {0U, 0U, 0U, 1U, rate, 0U, count, largest_, 0xFFFFFFFFU, 0U}) le(b, v, 4);
     le(b, 0, 2); le(b, 0, 2); le(b, w, 2); le(b, h, 2);
     tag(b, "strf"); le(b, 40, 4); le(b, 40, 4); le(b, w, 4); le(b, h, 4); le(b, 1, 2); le(b, 24, 2); tag(b, "MJPG"); le(b, w * h * 3U, 4);
     for (int i = 0; i < 4; ++i) le(b, 0, 4);
+    if (sound_) {
+        constexpr std::uint32_t hz = 48000U, frame = 4U;
+        tag(b, "LIST"); le(b, 92, 4); tag(b, "strl");
+        tag(b, "strh"); le(b, 56, 4); tag(b, "auds"); le(b, 0, 4);
+        for (const std::uint32_t v : {0U, 0U, 0U, frame, hz * frame, 0U, sound_frames_, hz * frame / rate, 0xFFFFFFFFU, frame, 0U, 0U}) le(b, v, 4);
+        tag(b, "strf"); le(b, 16, 4); le(b, 1, 2); le(b, 2, 2); le(b, hz, 4); le(b, hz * frame, 4); le(b, frame, 2); le(b, 16, 2);
+    }
     tag(b, "LIST"); le(b, 4U + movi, 4); tag(b, "movi");
     out_.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
 }
 
-bool JpegFilm::begin(const std::filesystem::path& path, int width, int height, int fps) {
+bool JpegFilm::begin(const std::filesystem::path& path, int width, int height, int fps, bool sound) {
     index_.clear();
+    frames_ = 0;
+    sound_ = sound;
+    sound_frames_ = 0;
     bytes_ = 0;
     largest_ = 0;
     width_ = width;
@@ -253,20 +264,36 @@ bool JpegFilm::begin(const std::filesystem::path& path, int width, int height, i
     return out_.good();
 }
 
-bool JpegFilm::add(std::span<const std::uint8_t> rgba, int quality) {
-    if (!out_.is_open() || !out_) return false;
-    const Bytes picture = encode_jpeg(rgba, width_, height_, quality);
-    if (picture.empty() || bytes_ + picture.size() + 9U + (index_.size() + 1U) * 16U > max_bytes) return false;
+bool JpegFilm::chunk(const char* name, std::span<const std::uint8_t> data, bool sound) {
+    if (!out_.is_open() || !out_ || data.empty() || bytes_ + data.size() + 9U + (index_.size() + 1U) * 16U > max_bytes) return false;
     Bytes head;
-    tag(head, "00dc");
-    le(head, static_cast<std::uint32_t>(picture.size()), 4);
+    tag(head, name);
+    le(head, static_cast<std::uint32_t>(data.size()), 4);
     out_.write(reinterpret_cast<const char*>(head.data()), 8);
-    out_.write(reinterpret_cast<const char*>(picture.data()), static_cast<std::streamsize>(picture.size()));
-    if (picture.size() % 2U != 0U) out_.put('\0');
+    out_.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    if (data.size() % 2U != 0U) out_.put('\0');
     if (!out_) return false;
-    index_.push_back({static_cast<std::uint32_t>(bytes_ + 4U), static_cast<std::uint32_t>(picture.size())});
-    bytes_ += 8U + picture.size() + picture.size() % 2U;
+    index_.push_back({static_cast<std::uint32_t>(bytes_ + 4U), static_cast<std::uint32_t>(data.size()), sound});
+    bytes_ += 8U + data.size() + data.size() % 2U;
+    return true;
+}
+
+bool JpegFilm::add(std::span<const std::uint8_t> rgba, int quality) {
+    if (!out_.is_open()) return false;
+    const Bytes picture = encode_jpeg(rgba, width_, height_, quality);
+    if (!chunk("00dc", picture, false)) return false;
+    ++frames_;
     largest_ = std::max(largest_, static_cast<std::uint32_t>(picture.size()));
+    return true;
+}
+
+bool JpegFilm::add_sound(std::span<const std::int16_t> stereo) {
+    if (!sound_ || stereo.size() < 2U) return false;
+    Bytes data;
+    data.reserve(stereo.size() * 2U);
+    for (const std::int16_t sample : stereo.first(stereo.size() / 2U * 2U)) le(data, static_cast<std::uint16_t>(sample), 2);
+    if (!chunk("01wb", data, true)) return false;
+    sound_frames_ += static_cast<std::uint32_t>(stereo.size() / 2U);
     return true;
 }
 
@@ -278,19 +305,19 @@ bool JpegFilm::finish() {
     tag(tail, "idx1");
     le(tail, static_cast<std::uint32_t>(index_.size() * 16U), 4);
     for (const Entry& entry : index_) {
-        tag(tail, "00dc");
+        tag(tail, entry.sound ? "01wb" : "00dc");
         le(tail, 0x10, 4);
         le(tail, entry.offset, 4);
         le(tail, entry.size, 4);
     }
-    constexpr std::uint64_t head = 12U + 200U + 12U;
+    const std::uint64_t head = 12U + (sound_ ? 300U : 200U) + 12U;
     out_.seekp(static_cast<std::streamoff>(head + bytes_));
     out_.write(reinterpret_cast<const char*>(tail.data()), static_cast<std::streamsize>(tail.size()));
     out_.seekp(0);
     header();
     const bool ok = out_.good();
     out_.close();
-    return whole && ok && !index_.empty();
+    return whole && ok && frames_ > 0;
 }
 
 }  // namespace dmcresource::spider

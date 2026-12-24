@@ -625,7 +625,9 @@ final class ViewerModel: ObservableObject {
             return
         }
         soundOn = true
-        soundPlayer.play(samples: Array(UnsafeBufferPointer(start: samples, count: pcm.sample_count)), rate: pcm.sample_rate)
+        let sound = Array(UnsafeBufferPointer(start: samples, count: pcm.sample_count))
+        soundPlayer.play(samples: sound, rate: pcm.sample_rate)
+        filmSound?.play(sound, rate: pcm.sample_rate)
         if !text.isEmpty { message = text }
     }
 
@@ -638,11 +640,13 @@ final class ViewerModel: ObservableObject {
         }
         soundOn = true
         soundPlayer.play(samples: pcm.samples, rate: pcm.rate)
+        filmSound?.play(pcm.samples, rate: pcm.rate)
         if !pcm.message.isEmpty { message = pcm.message }
     }
 
     func stopSound() {
         soundPlayer.stop()
+        filmSound?.stop()
         soundOn = false
     }
 
@@ -888,23 +892,30 @@ final class ViewerModel: ObservableObject {
 
     private let recorder = ViewRecorder()
     private var recordingID = 0
+    /// The film's sound while one is recorded (dmc_film_sound_*).
+    private var filmSound: FilmSound?
     @Published private(set) var recording = false
 
     /// Starts or stops a video of the view (the core's frames, AVAssetWriter's file).
     func toggleRecording(to url: URL? = nil) {
         if recording {
             recorder.stop { [weak self] text in self?.message = text }
+            filmSound = nil
             recording = false
             return
         }
         guard let session, let url else { return }
         let (width, height) = frameSize()
-        let error = recorder.start(url: url, viewWidth: width, viewHeight: height) { [weak self] rgba, capacity in
+        let track = FilmSound()
+        let error = recorder.start(url: url, viewWidth: width, viewHeight: height, frame: { [weak self] rgba, capacity in
             guard let self else { return false }
             return session.videoFrame(viewWidth: width, viewHeight: height, camera: self.camera,
                                       flags: self.viewFlags, motionFrame: self.motionFrame,
                                       rgba: rgba, capacity: capacity)
-        }
+        }, sound: { [weak self] frames in
+            track.read(session, frame: self?.motionFrame ?? .nan, playing: self?.playing ?? false, frames: frames)
+        })
+        filmSound = error == nil ? track : nil
         if let error { message = error } else { recording = true; message = "Recording… (Camera menu → Stop recording)" }
         // The camera's own limit (Camera settings → video).
         let limit = dmc_camera_plan_of(true, Int32(width), Int32(height)).limit_seconds

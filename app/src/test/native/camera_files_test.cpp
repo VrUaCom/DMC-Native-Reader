@@ -3,6 +3,7 @@
 
 #undef NDEBUG
 #include <cassert>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <iterator>
@@ -47,5 +48,18 @@ int main(int argc, char** argv) {
         std::memcpy(&offset, all.data() + index + 8U + i * 16U + 8U, 4);
         assert(all.compare(movi + offset, 4, "00dc") == 0 && static_cast<std::uint8_t>(all[movi + offset + 8U]) == 0xFF);
     }
+    // With a second of a 440 Hz tone, a share a frame.
+    assert(film.begin(root / "sound.avi", 160, 90, 25, true) && !film.add_sound({}));
+    for (int i = 0; i < 25; ++i) {
+        std::vector<std::int16_t> tone;
+        for (int n = i * 1920; n < (i + 1) * 1920; ++n) tone.insert(tone.end(), 2U, static_cast<std::int16_t>(8000.0 * std::sin(n * 440.0 * 6.283185307 / 48000.0)));
+        assert(film.add(picture(160, 90, i), 85) && film.add_sound(tone));
+    }
+    assert(film.frames() == 25 && film.finish());
+    std::ifstream heard(root / "sound.avi", std::ios::binary);
+    const std::string both{std::istreambuf_iterator<char>(heard), {}};
+    std::memcpy(&riff, both.data() + 4, 4);
+    assert(riff + 8U == both.size() && both.find("auds") != std::string::npos);
+
     std::cout << "camera files: ok\n";
 }

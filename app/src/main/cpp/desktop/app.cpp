@@ -729,6 +729,7 @@ void App::play_cutscene_sound() {
 void App::stop_sound() {
     host_.stop_audio();
     sound_.reset();
+    dmc_film_sound_stop(film_sound_.get());
 }
 
 void App::play_file_sound(int id) {
@@ -741,6 +742,7 @@ void App::play_pcm(dmc_pcm& pcm) {
     if (pcm.samples == nullptr || pcm.sample_count == 0) {
         say(text.empty() ? "This sound could not be decoded." : text);
     } else {
+        dmc_film_sound_play(film_sound_.get(), pcm.samples, pcm.sample_count, pcm.sample_rate);
         const auto on = std::make_shared<std::atomic<bool>>(true);
         const bool ok = host_.play(pcm.sample_rate, 1, [data = std::vector<std::int16_t>(pcm.samples, pcm.samples + pcm.sample_count), at = std::size_t{0}, on](
                                        std::int16_t* out, std::size_t frames) mutable {
