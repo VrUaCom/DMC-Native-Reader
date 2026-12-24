@@ -9,6 +9,8 @@
 
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/light_scene.h"
+#include "dmcresource/stage_markers.h"
+#include "dmcresource/stage_room.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/session_inspection.h"
 #include "dmcresource/spider/black_widow.h"
@@ -90,6 +92,34 @@ int main() {
     assert(light_scene::next_view(session.get()) == "Lights hidden" && !button(Tool::lights)->on && session->lights->selected == -1);
     assert(light_scene::next_view(session.get()).starts_with("Lights and how far"));
     assert(info(session.get()).find("Position (x, y, z): 350, 350, 3000") != std::string::npos);
+
+    // In an archive without a model: the same scene, its files still there; the
+    // card leads to the file itself.
+    const auto pac = [](const std::vector<std::vector<std::uint8_t>>& files) {
+        std::vector<std::uint8_t> out(0x40);
+        std::memcpy(out.data(), "PAC\0", 4);
+        const auto word = [&out](std::size_t at, std::size_t v) { const auto u = static_cast<std::uint32_t>(v); std::memcpy(out.data() + at, &u, 4); };
+        word(4, files.size());
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            word(8U + i * 4U, out.size());
+            out.insert(out.end(), files[i].begin(), files[i].end());
+        }
+        return out;
+    };
+    const auto archive = pac({file});
+    const auto config = open_session("st001cfg.pac", archive.data(), archive.size());
+    assert(config && config->renderable && !config->children.empty() && light_scene::lights(config.get()));
+    assert(light_scene::step(config.get(), -1).starts_with("Light 7"));
+    const auto lamp7 = spider::actions::hold_view(config.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U, {}, 240.0F, 180.0F, false, false);
+    const auto lamp7_card = spider::actions::marker_card(lamp7.marker);
+    assert(lamp7.marker == light_scene::kFirstMarker + 7 && lamp7_card.actions.size() == 3U && lamp7_card.actions[1].label == "Open file");
+    std::unique_ptr<Session> opened;
+    assert(spider::actions::run_marker_card_action(lamp7.marker, lamp7_card.actions[1].id, &opened).step == spider::actions::ShellStep::OpenSession);
+    assert(opened && opened->lights->file && opened->lights->selected == 7 && opened->children.empty());
+    // Two tables: neither is the archive's.
+    const auto both = pac({file, file});
+    const auto two = open_session("two.pac", both.data(), both.size());
+    assert(two && !two->renderable && !light_scene::lights(two.get()));
 
     // No light on: the file stays a card, without the buttons.
     std::vector<std::uint8_t> dark(0x920);

@@ -160,6 +160,18 @@ void made_files(const fs::path& root) {
     const fs::path file = root / from_utf8("\xD0\x9C\xD0\xBE\xD0\xB4\xD0\xB5\xD0\xBB\xD1\x8C 1.mod");
     write(file, mod);
     write(root / "outer.pac", make_archive());
+    // Two point lights and no more (light_scene.h).
+    std::vector<std::uint8_t> lights(0x920);
+    std::memcpy(lights.data(), "LIG2", 4);
+    for (int i = 0; i < 2; ++i) {
+        auto* record = lights.data() + 0x20 + i * 0x30;
+        record[0] = 1U;
+        const float place[]{i * 900.0F, 300.0F, 0.0F, 0.0F, 4.0e-6F};
+        std::memcpy(record + 0x10, place, sizeof place);
+        const std::uint16_t rgb[]{static_cast<std::uint16_t>(i == 0 ? 90 : 20), 60U, static_cast<std::uint16_t>(i == 0 ? 20 : 90)};
+        std::memcpy(record + 0x24, rgb, sizeof rgb);
+    }
+    write(root / "lights.lig", lights);
     write(root / "bad.bin", {});
     TestHost host{root};
     {
@@ -306,6 +318,22 @@ void made_files(const fs::path& root) {
         // Bounds and normals change the picture; Info goes to a text file.
         for (const char* button : {"Bounds", "Normals"}) assert(tool(button) && app.message().ends_with("shown") && tool(button) && app.message().ends_with("hidden"));
         assert(tool("Info") && app.choose("Save as text...") && host.saved.extension() == ".txt" && fs::file_size(host.saved) > 20U && tool("Info"));
+
+        // A light file: its buttons, and the list of its lights.
+        assert(!tool("Light +"));
+        app.open(root / "lights.lig");
+        assert(app.has_session() && tool("Light +") && app.message().starts_with("Light 0 (1 of 2): point at 0, 300, 0, reach 500"));
+        assert(tool("Light +") && app.message().starts_with("Light 1 (2 of 2)") && tool("Light +") && app.message().starts_with("All lights"));
+        assert(tool("Light -") && app.message().starts_with("Light 1"));
+        app.tick(0.016F);
+        for (const auto& [label, rect] : std::vector(app.tool_buttons()))
+            if (label == "Lights") {
+                app.mouse_down(MouseButton::Right, rect.x + 3, rect.y + 3, false, false);
+                app.mouse_up(MouseButton::Right, rect.x + 3, rect.y + 3);
+            }
+        assert(app.panel_title() == "Lights");
+        app.key_down(kKeyEscape, false);
+        assert(tool("Lights") && app.message() == "Lights" && tool("Lights") && app.message() == "Lights hidden" && tool("Lights"));
 
         // Without dialogs the shell lists the folder itself.
         host.dialogs = false;

@@ -84,6 +84,8 @@ struct StageConfig final {
     float extent{1.0F};  // the markers' horizontal span, for drawing sizes
     // Its light table (LIG2, a member of the archive), null when none.
     std::shared_ptr<const game_lights::LightTable> lights;
+    std::string light_member;
+    std::shared_ptr<const std::vector<std::uint8_t>> light_bytes;
 };
 
 // Reads a stNNNcfg.pac (nested PACs to depth 3) or a single member; nullptr
