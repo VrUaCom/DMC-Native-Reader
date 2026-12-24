@@ -10,6 +10,7 @@
 
 #include "dmcresource/collision_shapes.h"
 #include "dmcresource/effect_bank.h"
+#include "dmcresource/game_lights.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/inspection_document.h"
 #include "dmcresource/motion/cloth_chain.h"
@@ -75,6 +76,43 @@ struct EffectLinkedVisual final {
 
 // Attack index: every entry (id, target mask, bone, shape).
 [[nodiscard]] ImagePreview render_attack_index_view(const std::vector<collision::AttackEntry>& entries);
+
+// Pictures of number files (modules/format_charts.cpp); every value also
+// stands in Info as text.
+// LIG2: each point light on a plan (X / Z) and from the side (X / Y) in its
+// colour, with the circle where its light ends (1 / sqrt(falloff)); the
+// directional lights as arrows, the ambients as swatches.
+[[nodiscard]] ImagePreview render_light_view(const game_lights::LightTable& table);
+
+// Rows of numbers, a bar per value within its column; NaN: no number there.
+struct NumberTable final {
+    std::string title;
+    std::string note;
+    std::vector<std::string> columns;
+    std::vector<std::vector<float>> rows;
+};
+[[nodiscard]] ImagePreview render_number_table(const NumberTable& table);
+
+// Records whose fields have no names: every word that is not zero as a bar at
+// its place in the record, all records on one scale.
+[[nodiscard]] ImagePreview render_record_profile(std::string_view title, const std::vector<std::vector<float>>& records);
+
+// A sound bank's sounds as long as they play.
+struct SoundSpan final {
+    std::uint32_t offset{}, bytes{}, rate{};
+    [[nodiscard]] double seconds() const noexcept { return rate == 0U ? 0.0 : bytes / 16U * 28.0 / rate; }  // SPU ADPCM
+};
+[[nodiscard]] ImagePreview render_sound_bank_view(const std::vector<SoundSpan>& sounds);
+
+// Clips on the cutscene's timeline; a rumble list also as its two motors'
+// strength (LMotorSt -> LMotorEd, SMotorSt -> SMotorEd).
+struct ClipSpan final {
+    float from{}, to{};
+    std::string label;
+    bool motors{};
+    std::array<float, 4> motor{};  // large start, large end, small start, small end
+};
+[[nodiscard]] ImagePreview render_clips_view(const std::vector<ClipSpan>& clips);
 
 struct BinaryProfile final {
     std::size_t size{};

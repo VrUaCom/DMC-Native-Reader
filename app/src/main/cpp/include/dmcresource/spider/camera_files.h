@@ -1,7 +1,7 @@
 #pragma once
 
 // The files the photo camera writes where the system brings no encoder: a
-// JPEG picture and a film of JPEG pictures (Motion JPEG in AVI with PCM sound,
+// JPEG or WebP picture and a film of JPEG pictures (Motion JPEG in AVI with PCM sound,
 // which every player and editor reads). Pictures are RGBA, 8 bits, tight rows.
 
 #include <cstdint>
@@ -15,6 +15,9 @@ namespace dmcresource::spider {
 // Baseline JPEG, quality 1..100; full colour resolution from 90 up, else
 // halved both ways. Empty: no such picture.
 [[nodiscard]] std::vector<std::uint8_t> encode_jpeg(std::span<const std::uint8_t> rgba, int width, int height, int quality);
+
+// Lossless WebP (webp_file.cpp). Empty: no such picture, or a side over 16383.
+[[nodiscard]] std::vector<std::uint8_t> encode_webp(std::span<const std::uint8_t> rgba, int width, int height);
 
 class JpegFilm final {
 public:

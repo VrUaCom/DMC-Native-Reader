@@ -294,9 +294,11 @@ void made_files(const fs::path& root) {
         assert(jpeg.size() > 100U && static_cast<unsigned char>(jpeg[0]) == 0xFFU && static_cast<unsigned char>(jpeg[1]) == 0xD8U);
         for (const char* shot : {"-2", "-3"}) assert(fs::exists(host.saved.parent_path() / from_utf8(utf8(host.saved.stem()) + shot + ".jpg")));
         assert(!fs::exists(host.saved.parent_path() / from_utf8(utf8(host.saved.stem()) + "-4.jpg")));
-        set("File", "PNG");
         set("Shots per press", "1");
         set("Self-timer", "Off");
+        set("File", "WebP");
+        assert(tool("Picture") && host.saved.extension() == ".webp" && slurp(host.saved).substr(8, 8) == "WEBPVP8L");
+        set("File", "PNG");
         assert(tool("Exit") && !dmc_camera_mode() && !tool("Picture"));
 
         // Bounds and normals change the picture; Info goes to a text file.

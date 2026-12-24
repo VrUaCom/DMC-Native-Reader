@@ -15,6 +15,7 @@
 #include "dmc_rengine/formats/so/graph.hpp"
 #include "dmc_rengine/formats/stage_txt.hpp"
 #include "dmcresource/decode_pipeline.h"
+#include "dmcresource/format_views.h"
 #include "dmcresource/game_lights.h"
 #include "dmcresource/messages.h"
 #include "dmcresource/motion/coat_states.h"
@@ -108,6 +109,17 @@ void add_rows(InspectionNode& root, std::string_view title, std::span<const std:
     root.children.push_back(std::move(rows));
 }
 
+// The words of a record as numbers; NaN where a word is no readable float.
+[[nodiscard]] std::vector<float> floats_at(std::span<const std::uint8_t> b, std::size_t at, std::size_t words) {
+    std::vector<float> out;
+    for (std::size_t w = 0; w < words && at + w * 4U + 4U <= b.size(); ++w) {
+        const float f = f32(b, at + w * 4U);
+        const bool readable = std::isfinite(f) && (u32(b, at + w * 4U) == 0U || (std::fabs(f) > 1.0e-6F && std::fabs(f) < 1.0e7F));
+        out.push_back(readable ? f : std::numeric_limits<float>::quiet_NaN());
+    }
+    return out;
+}
+
 PipelineResult start(const NativeModule& module, const ProbeResult& probe, std::size_t size, std::string title) {
     PipelineResult out;
     out.accepted = true;
@@ -185,6 +197,7 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             add_rows(root, "Records (raw words)", data, rf::lig2::header_size, rf::lig2::record_size,
                      scan.records.size());
             add_diagnostics(root, scan.diagnostics);
+            if (table) out.image_preview = views::render_light_view(*table);
             out.detail = table ? game_lights::describe(*table)
                                : "LIG2 | " + std::to_string(scan.records.size()) + " records";
             return out;
@@ -200,6 +213,10 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             add_rows(root, "First words of each record", data, rf::dca::header_size, rf::dca::record_size,
                      scan.records.size());
             add_diagnostics(root, scan.diagnostics);
+            std::vector<std::vector<float>> records;
+            for (std::size_t r = 0; r < scan.records.size(); ++r)
+                records.push_back(floats_at(data, rf::dca::header_size + r * rf::dca::record_size, rf::dca::record_size / 4U));
+            out.image_preview = views::render_record_profile("DCA  " + std::to_string(records.size()) + " STAGE RECORDS", records);
             out.detail = "DCA | " + std::to_string(scan.records.size()) + " records";
             return out;
         }
@@ -286,17 +303,20 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             property(root, "Samples (Smpl)", std::to_string(entries(smpl)));
             property(root, "Sounds (Vagi)", std::to_string(entries(vagi)));
             // Vagi: 16-byte entries from +0x10: body offset, bytes, a word, rate.
+            std::vector<views::SoundSpan> spans;
             InspectionNode sounds;
             sounds.id = "vagi";
             sounds.title = "Sounds in the body (Vagi)";
             sounds.kind = InspectionKind::Collection;
             const std::size_t vagi_end = std::min(size, vagi + static_cast<std::size_t>(u32(data, vagi + 4U)));
             for (std::size_t i = 0, at = vagi + 0x10U; i < entries(vagi) && at + 16U <= vagi_end; ++i, at += 16U) {
+                spans.push_back({u32(data, at), u32(data, at + 4U), u32(data, at + 12U)});
                 property(sounds, "sound " + std::to_string(i),
                          "at " + hex(u32(data, at)) + ", " + std::to_string(u32(data, at + 4U)) + " bytes, " +
                              std::to_string(u32(data, at + 12U)) + " Hz, word " + hex(u32(data, at + 8U)));
             }
             root.children.push_back(std::move(sounds));
+            if (!spans.empty()) out.image_preview = views::render_sound_bank_view(spans);
             out.detail = "Sound header | " + std::to_string(entries(vagi)) + " sounds, " +
                          std::to_string(entries(smpl)) + " samples, " + std::to_string(entries(prog)) + " programs";
             return out;
@@ -389,6 +409,9 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                      EvidenceLevel::StructuralConfirmed);
             property(root, "Header", words_text(data, 4U, 3U), EvidenceLevel::PreservedUndecoded);
             add_rows(root, "Rows (four floats)", data, 16U, 16U, rows);
+            views::NumberTable numbers{"FF&A  " + std::to_string(rows) + " ROWS OF FOUR NUMBERS", "THE FIELDS HAVE NO KNOWN NAMES", {"+0", "+4", "+8", "+C"}, {}};
+            for (std::size_t r = 0; r < rows; ++r) numbers.rows.push_back(floats_at(data, 16U + r * 16U, 4U));
+            out.image_preview = views::render_number_table(numbers);
             out.detail = "ff&A | " + std::to_string(rows) + " rows";
             return out;
         }
@@ -420,6 +443,10 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                 property(rows, "state " + std::to_string(i), line, EvidenceLevel::StructuralConfirmed);
             }
             root.children.push_back(std::move(rows));
+            views::NumberTable numbers{"COAT STATES  " + std::to_string(table->count()), "HOW THE COAT HANGS IN EACH STATE OF THE MOTION SCRIPT",
+                                       {"STIFFNESS", "GRAVITY Y", "WIND X", "WIND Y", "WIND Z"}, {}};
+            for (const auto& r : table->records()) numbers.rows.push_back({r.stiffness, r.gravity_y, r.wind[0], r.wind[1], r.wind[2]});
+            out.image_preview = views::render_number_table(numbers);
             out.detail = "COATST | " + std::to_string(table->count()) + " coat states";
             return out;
         }
@@ -433,6 +460,10 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                      "Gameplay only: nothing drawn depends on it.",
                      EvidenceLevel::ExeConfirmed);
             add_rows(root, "Values (four per row: floats, a few ints)", data, 0U, 16U, size / 16U);
+            views::NumberTable numbers{"PLAYER TUNING  " + std::to_string(size / 4U) + " VALUES", "TIMERS, SPEEDS AND RANGES OF THE PLAYER'S ACTIONS, FOUR A ROW",
+                                       {"+0", "+4", "+8", "+C"}, {}};
+            for (std::size_t r = 0; r < size / 16U; ++r) numbers.rows.push_back(floats_at(data, r * 16U, 4U));
+            out.image_preview = views::render_number_table(numbers);
             out.detail = "PLTUNE | " + std::to_string(size / 4U) + " values";
             return out;
         }

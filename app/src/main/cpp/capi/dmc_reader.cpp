@@ -1,5 +1,7 @@
 #include "dmc_reader.h"
 
+#include <filesystem>
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -33,6 +35,7 @@
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
 #include "dmcresource/spider/base_rooms.h"
+#include "dmcresource/spider/camera_files.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/tool_bar.h"
@@ -2046,6 +2049,19 @@ size_t dmc_cutscene_audio_read(const dmc_session* session, int64_t position, siz
         std::memcpy(out, samples.data(), n * sizeof(int16_t));
         return n;
     } catch (...) { return 0U; }
+}
+
+bool dmc_write_webp(const char* path, const uint8_t* rgba, int width, int height) {
+    if (path == nullptr || rgba == nullptr || width <= 0 || height <= 0) return false;
+    try {
+        const auto bytes = dmcresource::spider::encode_webp({rgba, static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U}, width, height);
+        if (bytes.empty()) return false;
+        std::ofstream out(std::filesystem::path(reinterpret_cast<const char8_t*>(path)), std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return out.flush().good();
+    } catch (...) {
+        return false;
+    }
 }
 
 struct dmc_film_sound {

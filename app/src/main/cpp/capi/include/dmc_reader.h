@@ -669,6 +669,10 @@ int64_t dmc_cutscene_audio_position(const dmc_session* session, float frame);
 size_t dmc_cutscene_audio_read(const dmc_session* session, int64_t position, size_t frames, int16_t* out,
                                size_t capacity);
 
+/* A lossless WebP file of a picture (RGBA, tight rows), for the shells whose
+ * system writes none. False: it could not be written, or a side is over 16383. */
+bool dmc_write_webp(const char* path, const uint8_t* rgba, int width, int height);
+
 /* The sound of a recorded film (spider/film_sound.h): 48 kHz, stereo, 16 bits.
  * `play`: a sound begins in the film; `read`: its next `frames` sample frames
  * into `out` (2 values each), the cutscene in step with `motion_frame`. */
