@@ -37,9 +37,45 @@ void put(std::vector<std::uint8_t>& b, int index, std::uint8_t flags, std::uint8
 
 std::string info(const Session* session) { return format_inspection_tree(inspect_session(session, InspectionTopic::Lights)); }
 
+// The stage's colours under its lights: each object by the lights its own node
+// chooses, a dark one below the ambient, a model by the directional ones.
+void stage_colours() {
+    auto table = std::make_shared<game_lights::LightTable>();
+    table->static_light_count = 3;
+    table->ambient = {100.0F, 100.0F, 100.0F};
+    table->ambient_mask2 = {32.0F, 32.0F, 32.0F};
+    const auto light = [&](std::uint8_t i, std::uint8_t flags, std::uint8_t dark, std::uint8_t type, float x, float y, std::array<std::uint16_t, 3> rgb) {
+        auto& l = table->records[i];
+        l = {.index = i, .active = true, .flags = flags, .colour_modifier = dark, .type = type, .position = {x, y, 0.0F}, .aux_w = 0.0F, .falloff = 1.0e-4F, .rgb = rgb};
+    };
+    light(0, 3, 0, 0, 0.0F, 50.0F, {255, 0, 0});     // red over the first object, chosen within 100
+    light(1, 3, 1, 0, 1000.0F, 50.0F, {255, 255, 255});  // dark over the second
+    light(2, 2, 0, 1, 0.0F, 500.0F, {0, 200, 0});    // the sun, for models
+    stage_room::Room room;
+    const auto object = [&](float x, bool model) {
+        room.lit_objects.push_back({room.mesh.vertices.size(), 1U, {x, 0.0F, 0.0F}, model});
+        room.mesh.vertices.push_back({x, 0.0F, 0.0F});
+        room.mesh.normal0.push_back({0.0F, 1.0F, 0.0F});
+        room.mesh.color0.push_back({128, 128, 128, 77});
+    };
+    object(0.0F, false);
+    object(1000.0F, false);
+    object(5000.0F, false);
+    object(0.0F, true);
+    const auto lit = stage_room::lit_colours(room, table);
+    assert(lit && lit->rgba.size() == 4U && stage_room::lit_colours(room, table) == lit);
+    // 256 * (128 / 255) * light / 255; the red one adds 50 units of facing.
+    assert(lit->rgba[0][0] == 76 && lit->rgba[0][1] == 50 && lit->rgba[0][3] == 77);
+    assert(lit->rgba[1][0] == 25 && lit->rgba[1][2] == 25);
+    assert(lit->rgba[2][0] == 50);
+    assert(lit->rgba[3][0] == 32 && lit->rgba[3][1] == 232);
+    assert(!stage_room::lit_colours(room, nullptr) && room.mesh.color0[0][0] == 128);
+}
+
 }  // namespace
 
 int main() {
+    stage_colours();
     std::vector<std::uint8_t> file(0x920);
     std::memcpy(file.data(), "LIG2", 4);
     put(file, 0, 2, 1, 10000.0F, 5000.0F, 1000.0F, 0.0F, 240, 144, 104);
@@ -81,7 +117,7 @@ int main() {
     const auto held = spider::actions::hold_view(session.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U, {}, 240.0F, 180.0F, false, false);
     assert(held.step == spider::actions::ShellStep::ShowMarkerCard && held.marker == light_scene::kFirstMarker + 3);
     const auto card = spider::actions::marker_card(held.marker);
-    assert(card.title == "Light 3" && card.rows.size() >= 6U && card.rows[1].second == "350, 350, 3000" && card.actions.size() == 2U);
+    assert(card.title == "Light 3" && card.rows.size() >= 6U && card.rows[3].second == "350, 350, 3000" && card.actions.size() == 2U);
     (void)light_scene::step(session.get(), 1);
     assert(spider::actions::run_marker_card_action(held.marker, card.actions.front().id, nullptr).ok && session->lights->selected == 3);
     assert(spider::actions::marker_card(light_scene::kFirstMarker + 5).title.empty());

@@ -30,5 +30,9 @@ For the specification side only; the implementers never read this file.
 - **Revision 4 (v128).** Gate 48 gave the stage packing (`0x1402FCED0`,
   K = 1/255) and the stage ambient rule. A new implementer, given only the
   specification, added `stage_rig` with its tests.
+- **Revision 5 (v2 branch).** Gate 49 (the research note) gave the colour
+  modifier, the vertex colour units and the meaning of `+0x1C`. A new
+  implementer, given only the specification and the module it updates, added
+  the negative colours, `lit_reach`, `stage_light` and `model_light`.
 - **The Reader's side.** Wiring the modules into the adapters, the frame and
   the GPU backend was then done against the modules' public interfaces.

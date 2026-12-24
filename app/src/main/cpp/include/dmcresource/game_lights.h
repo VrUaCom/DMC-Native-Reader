@@ -8,10 +8,11 @@
 #include <string>
 
 // The game's light table (LIG2): 48 point / directional light records, the
-// choice of the four lights that light a query point, and the colour and
-// vector matrices a renderer uploads for them, and a model's three-light rig
-// and the stage's four-light rig built from those matrices. Written clean-room from the
-// behaviour specification docs/cleanroom/specs-v124/game_lights.md.
+// choice of the four lights that light a query point, the colour and
+// vector matrices a renderer uploads for them, a model's three-light rig and
+// the stage's four-light rig built from those matrices, and the light each rig
+// casts on a vertex. Written clean-room from the behaviour specification
+// docs/cleanroom/specs-v124/game_lights.md.
 namespace dmcresource::game_lights {
 
 inline constexpr std::size_t kRecordCount = 48;
@@ -22,9 +23,10 @@ inline constexpr std::size_t kTableSize = kHeaderSize + kRecordCount * kRecordSi
 struct LightRecord {
     std::uint8_t index{};          // 0..47
     bool active{};                 // any of the record's 0x30 bytes is non-zero
-    std::uint8_t flags{}, colour_modifier{}, type{};
+    std::uint8_t flags{}, colour_modifier{}, type{};  // modifier != 0: a dark light
     std::array<float, 3> position{};
-    float aux_w{}, falloff{};
+    float aux_w{};                 // dims a chosen point light with distance
+    float falloff{};               // only ranks the lights (score)
     std::array<std::uint16_t, 3> rgb{};
 };
 
@@ -46,8 +48,8 @@ enum class ListKind : std::uint8_t { main, secondary };
 // The table at the first 4-aligned offset where read_light_table succeeds.
 [[nodiscard]] std::optional<LightTable> find_light_table(std::span<const std::uint8_t> bytes) noexcept;
 
-// Candidate: active, no colour modifier, type 0 or 1, the list's mask bit set,
-// and, with f = flags (secondary: bit 3 cleared), either f & 4 with mask & 0x10,
+// Candidate: active, type 0 or 1 (colour_modifier plays no part), the list's mask
+// bit set, and, with f = flags (secondary: bit 3 cleared), either f & 4 with mask & 0x10,
 // or low = f without bit 2 allowed: 1 needs mask & 3, 2 mask & 2, 3 mask & 1.
 [[nodiscard]] bool is_candidate(const LightRecord& record, unsigned mask, ListKind list) noexcept;
 // Type 0: max(0, 1 - |position - query|^2 * falloff); type 1: 1.
@@ -65,6 +67,7 @@ struct SelectedLights {
 // then rise past every slot scoring <= theirs (a later equal score goes above).
 // With single given and mask & 2, it is scored and put in slot 0, shifting the
 // others down (slot 3 dropped). lc row: (r, g, b, falloff | 1 for type 1);
+// r, g, b are multiplied by -1 when colour_modifier != 0 (single included).
 // lv row: (position - query, aux_w | 0 for type 1). Unused rows zero, index -1.
 [[nodiscard]] SelectedLights select_lights(const LightTable& table, std::array<float, 3> query,
                                            unsigned mask, ListKind list = ListKind::main,
@@ -99,11 +102,21 @@ struct StageRig {
 [[nodiscard]] StageRig stage_rig(const LightTable& table, const SelectedLights& lights,
                                  std::array<float, 3> query, unsigned mask, int limit = 4) noexcept;
 
+// Type 0 with aux_w > 0: 1 / sqrt(aux_w), where the light has faded to nothing;
+// otherwise 0 (the light does not fade).
+[[nodiscard]] float lit_reach(const LightRecord& record) noexcept;
+// Ambient plus, per light, colour * max(dot(d, normal) * a, 0), d = light position -
+// position (not normalised), a = clamp(1 - |d|^2 * falloff, 0, 1). Sum not clamped.
+[[nodiscard]] std::array<float, 3> stage_light(const StageRig& rig, std::array<float, 3> position,
+                                               std::array<float, 3> normal) noexcept;
+// Ambient plus, per light, colour * max(dot(direction, normal), 0). Sum not clamped.
+[[nodiscard]] std::array<float, 3> model_light(const ModelRig& rig, std::array<float, 3> normal) noexcept;
+
 // The number of records that pass the candidate rules (no score applied).
 [[nodiscard]] std::size_t candidate_count(const LightTable& table, unsigned mask, ListKind list) noexcept;
-// One line: "LIG2: 9 of 48 lights (6 point, 3 directional; 2 with a colour
-// modifier; 3 static kept)" (+0x04 is the static-light count, not a version;
-// counts are over active records). Empty on allocation failure.
+// One line: "LIG2: 9 of 48 lights (6 point, 3 directional; 2 dark; 3 static
+// kept)" (dark: colour_modifier != 0; +0x04 is the static-light count, not a
+// version; counts are over active records). Empty on allocation failure.
 [[nodiscard]] std::string describe(const LightTable& table) noexcept;
 
 }  // namespace dmcresource::game_lights

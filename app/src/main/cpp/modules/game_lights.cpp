@@ -1,5 +1,6 @@
 // Game light tables (LIG2): reading, candidate rules, top-four selection and
-// the light matrices, and the model and stage light rigs. See dmcresource/game_lights.h.
+// the light matrices, the model and stage light rigs, and the light they cast on a
+// vertex. See dmcresource/game_lights.h.
 #include "dmcresource/game_lights.h"
 
 #include <algorithm>
@@ -30,6 +31,10 @@ float read_f32(std::span<const std::uint8_t> bytes, std::size_t offset) noexcept
 
 std::array<float, 3> delta_of(const LightRecord& record, std::array<float, 3> query) noexcept {
     return {record.position[0] - query[0], record.position[1] - query[1], record.position[2] - query[2]};
+}
+
+float dot3(const std::array<float, 3>& a, const std::array<float, 3>& b) noexcept {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 // The stage rig's colour scale: the float with bits 0x3B808081 (about 1/255).
@@ -84,7 +89,6 @@ std::optional<LightTable> find_light_table(std::span<const std::uint8_t> bytes) 
 
 bool is_candidate(const LightRecord& record, unsigned mask, ListKind list) noexcept {
     if (!record.active) return false;
-    if (record.colour_modifier != 0) return false;
     if (record.type > 1) return false;
     const unsigned list_bit = list == ListKind::main ? 4u : 8u;
     if ((mask & list_bit) == 0) return false;
@@ -142,11 +146,12 @@ SelectedLights select_lights(const LightTable& table, std::array<float, 3> query
         ++out.count;
         const auto d = delta_of(*r, query);
         const std::size_t row = slot * 4;
+        const float sign = r->colour_modifier != 0 ? -1.0f : 1.0f;  // a dark light
         out.index[slot] = r->index;
         out.score[slot] = slot_score[slot];
-        out.lc[row + 0] = static_cast<float>(r->rgb[0]);
-        out.lc[row + 1] = static_cast<float>(r->rgb[1]);
-        out.lc[row + 2] = static_cast<float>(r->rgb[2]);
+        out.lc[row + 0] = static_cast<float>(r->rgb[0]) * sign;
+        out.lc[row + 1] = static_cast<float>(r->rgb[1]) * sign;
+        out.lc[row + 2] = static_cast<float>(r->rgb[2]) * sign;
         out.lc[row + 3] = r->type == 0 ? r->falloff : 1.0f;
         out.lv[row + 0] = d[0];
         out.lv[row + 1] = d[1];
@@ -195,24 +200,54 @@ StageRig stage_rig(const LightTable& table, const SelectedLights& lights, std::a
     return rig;
 }
 
+float lit_reach(const LightRecord& record) noexcept {
+    return record.type == 0 && record.aux_w > 0.0f ? 1.0f / std::sqrt(record.aux_w) : 0.0f;
+}
+
+std::array<float, 3> stage_light(const StageRig& rig, std::array<float, 3> position,
+                                 std::array<float, 3> normal) noexcept {
+    std::array<float, 3> out = rig.ambient;
+    const int n = std::clamp(rig.count, 0, 4);
+    for (int i = 0; i < n; ++i) {
+        const auto slot = static_cast<std::size_t>(i);
+        const auto& p = rig.position[slot];
+        const std::array<float, 3> d{p[0] - position[0], p[1] - position[1], p[2] - position[2]};
+        const float a = std::clamp(1.0f - dot3(d, d) * rig.falloff[slot], 0.0f, 1.0f);
+        const float w = std::max(dot3(d, normal) * a, 0.0f);
+        for (std::size_t c = 0; c < 3; ++c) out[c] += rig.colour[slot][c] * w;
+    }
+    return out;
+}
+
+std::array<float, 3> model_light(const ModelRig& rig, std::array<float, 3> normal) noexcept {
+    std::array<float, 3> out = rig.ambient;
+    const int n = std::clamp(rig.count, 0, 3);
+    for (int i = 0; i < n; ++i) {
+        const auto slot = static_cast<std::size_t>(i);
+        const float w = std::max(dot3(rig.direction[slot], normal), 0.0f);
+        for (std::size_t c = 0; c < 3; ++c) out[c] += rig.colour[slot][c] * w;
+    }
+    return out;
+}
+
 std::size_t candidate_count(const LightTable& table, unsigned mask, ListKind list) noexcept {
     return static_cast<std::size_t>(std::count_if(table.records.begin(), table.records.end(),
                                                   [&](const LightRecord& r) { return is_candidate(r, mask, list); }));
 }
 
 std::string describe(const LightTable& table) noexcept {
-    std::size_t active = 0, type0 = 0, type1 = 0, modified = 0;
+    std::size_t active = 0, type0 = 0, type1 = 0, dark = 0;
     for (const LightRecord& r : table.records) {
         if (!r.active) continue;
         ++active;
         if (r.type == 0) ++type0;
         if (r.type == 1) ++type1;
-        if (r.colour_modifier != 0) ++modified;
+        if (r.colour_modifier != 0) ++dark;
     }
     try {
         return "LIG2: " + std::to_string(active) + " of " + std::to_string(kRecordCount) + " lights (" +
                std::to_string(type0) + " point, " + std::to_string(type1) + " directional; " +
-               std::to_string(modified) + " with a colour modifier; " +
+               std::to_string(dark) + " dark; " +
                std::to_string(table.static_light_count) + " static kept)";
     } catch (...) {
         return {};

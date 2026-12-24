@@ -102,7 +102,7 @@ if [ -n "$LIGHTS" ]; then
     look lights; has "The next light"; has "The light before"; has_not "Wireframe"
     tap "The next light"; look light-first; tap "The next light"; look light-second
     if cmp -s "$SHOTS/light-first.png" "$SHOTS/light-second.png"; then echo "FAIL: the next light shows the same"; failures=$((failures + 1)); else echo "ok   another light"; fi
-    HOLD=900 tap "Lights: "; look light-list; has "Light 1 (chosen)"; has "Reach (the sphere"
+    HOLD=900 tap "Lights: "; look light-list; has "Light 1 (chosen)"; has "Fades out at (the sphere)"
     $ADB shell input keyevent BACK; sleep 2; look light-back; tap "Lights: "; look lights-alone
 fi
 
