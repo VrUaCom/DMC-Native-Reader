@@ -1,7 +1,6 @@
 // The game folder (Settings → Game folder). The shell walks it and the folder
 // of the opened file; what the files are, and which belong together, is the
 // core's (dmc_library_*, spider/game_library.h), the same on every platform.
-import AppKit
 import CDMCReader
 import Foundation
 
@@ -9,23 +8,34 @@ extension ViewerModel {
     private static let gameFolderKey = "game.folder"
 
     static func storedGameFolder() -> URL? {
-        UserDefaults.standard.string(forKey: gameFolderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        #if os(iOS)
+        // A folder outside the app needs the system's own note of it; without
+        // one the app's folder is the library (files put there with Files).
+        var stale = false
+        if let note = UserDefaults.standard.data(forKey: gameFolderKey + ".note"),
+           let url = try? URL(resolvingBookmarkData: note, bookmarkDataIsStale: &stale), url.startAccessingSecurityScopedResource() {
+            return url
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        #else
+        return UserDefaults.standard.string(forKey: gameFolderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        #endif
     }
 
     func chooseGameFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.message = "The game's files (the folder with stNNN.pac, static_effect.pac, snd_rNNN.pac)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        setGameFolder(url)
+        OpenPanel.chooseFolder(message: "The game's files (the folder with stNNN.pac, static_effect.pac, snd_rNNN.pac)") { [weak self] in
+            self?.setGameFolder($0)
+        }
     }
 
     func setGameFolder(_ url: URL?) {
         if let url {
             UserDefaults.standard.set(url.path, forKey: Self.gameFolderKey)
+            #if os(iOS)
+            UserDefaults.standard.set(try? url.bookmarkData(), forKey: Self.gameFolderKey + ".note")
+            #endif
         } else {
+            UserDefaults.standard.removeObject(forKey: Self.gameFolderKey + ".note")
             UserDefaults.standard.removeObject(forKey: Self.gameFolderKey)
         }
         gameFolder = url
@@ -38,7 +48,7 @@ extension ViewerModel {
     /// Walks the game folder again and rebuilds the library.
     func indexGameFolder() {
         gameFiles = gameFolder.map { Self.files(in: $0, depth: Int(DMC_LIBRARY_MAX_DEPTH)) } ?? []
-        if let folder = gameFolder, gameFiles.isEmpty {
+        if let folder = gameFolder, gameFiles.isEmpty, UserDefaults.standard.string(forKey: Self.gameFolderKey) != nil {
             message = "The game folder \(folder.path) has no files the Reader can read."
         }
         buildLibrary()

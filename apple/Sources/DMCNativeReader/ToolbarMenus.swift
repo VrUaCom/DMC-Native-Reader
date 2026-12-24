@@ -1,7 +1,6 @@
 // The window's toolbar, grouped: what belongs together sits in one menu, so
 // that everything stays visible in a narrow window. The same menus are in the
 // menu bar (DMCNativeReaderApp.commands).
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -35,10 +34,7 @@ extension ViewerModel {
 
     /// Asks where to write and hands the place over.
     func askSave(suffix: String, types: [UTType], _ done: (URL) -> Void) {
-        let panel = NSSavePanel()
-        if !types.isEmpty { panel.allowedContentTypes = types }
-        panel.nameFieldStringValue = (session?.title ?? "view") + suffix
-        if panel.runModal() == .OK, let url = panel.url { done(url) }
+        SavePanel.choose(name: (session?.title ?? "view") + suffix, types: types, done)
     }
 }
 
@@ -254,6 +250,48 @@ struct CameraMenuItems: View {
 }
 
 extension ContentView {
+    #if os(iOS)
+    /// Back, open and the files on the left; settings, Info and one menu with
+    /// the rest on the right (Android's ☰ and ⋮).
+    @ToolbarContentBuilder
+    var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigationBarLeading) {
+            if model.canGoBack {
+                Button { model.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
+            }
+            Button { OpenPanel.choose { model.open(url: $0) } } label: { Label("Open", systemImage: "folder") }
+            if !model.children.isEmpty {
+                Button { filesShown.toggle() } label: { Label("Files", systemImage: "line.3.horizontal") }
+            }
+        }
+        ToolbarItemGroup(placement: .navigationBarTrailing) {
+            Button { model.toggle(.info) } label: { Label("Info", systemImage: "info.circle") }
+                .disabled(model.session == nil)
+                .overlay(alignment: .topTrailing) {
+                    if model.healthLevel > 0 {
+                        Circle().fill(model.healthLevel >= 2 ? Color.red : Color.orange).frame(width: 7, height: 7)
+                    }
+                }
+            Button { model.toggle(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+            Menu {
+                if model.dualPreview {
+                    Toggle("Info picture", isOn: Binding(get: { model.infoPreviewShown }, set: { model.setInfoPreview($0) }))
+                }
+                Menu { LibraryMenuItems(model: model) } label: { Label("Library", systemImage: "books.vertical") }
+                Menu { ModelMenuItems(model: model) } label: { Label("Model", systemImage: "figure.stand") }
+                    .disabled(model.session == nil)
+                Menu { SceneMenuItems(model: model) } label: { Label("Scene", systemImage: "cube.transparent") }
+                Menu { InspectMenuItems(model: model) } label: { Label("Inspect", systemImage: "list.bullet.rectangle") }
+                    .disabled(model.session == nil)
+                Menu { CameraMenuItems(model: model) } label: { Label("Camera", systemImage: "camera") }
+                    .disabled(model.session == nil)
+                Button { model.toggle(.textures) } label: { Label("Textures", systemImage: "paintpalette") }
+                    .disabled(!model.has3D)
+                Button { AboutPanel.show() } label: { Label("About", systemImage: "questionmark.circle") }
+            } label: { Label("More", systemImage: "ellipsis.circle") }
+        }
+    }
+    #else
     @ToolbarContentBuilder
     var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
@@ -307,6 +345,8 @@ extension ContentView {
         }
     }
 
+    #endif
+
     /// A panel's button, lit while its panel is open.
     private func panelButton(_ tool: SideTool, _ title: String, _ image: String, _ help: String) -> some View {
         Toggle(isOn: Binding(get: { model.isShown(tool) }, set: { _ in model.toggle(tool) })) {
@@ -338,7 +378,7 @@ struct VariantBar: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.barBackground)
     }
 
     @ViewBuilder private func control(_ column: Int) -> some View {

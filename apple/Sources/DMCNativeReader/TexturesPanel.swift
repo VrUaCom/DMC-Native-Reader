@@ -4,7 +4,6 @@
 // the texture it draws with; nothing is written. Export gives the original
 // as a PNG to edit; Restore brings it back.
 
-import AppKit
 import CDMCReader
 import SwiftUI
 import UniformTypeIdentifiers
@@ -175,10 +174,7 @@ struct TexturesPanel: View {
                 }
                 HStack(spacing: 6) {
                     Button("Replace…") {
-                        let panel = NSOpenPanel()
-                        panel.allowedContentTypes = [.png, UTType(filenameExtension: "dds") ?? .data]
-                        panel.allowsOtherFileTypes = true
-                        if panel.runModal() == .OK, let url = panel.url { model.overrideTexture(slot: slot.id, url: url) }
+                        OpenPanel.chooseImage { model.overrideTexture(slot: slot.id, url: $0) }
                     }
                     Button("Export") { model.exportTexture(slot: slot.id, original: true) }
                     if slot.overrideName != nil {

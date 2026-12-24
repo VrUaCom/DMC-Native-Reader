@@ -97,6 +97,12 @@ struct ToolBar: View {
         let tools = model.tools
         // One row when the view is wide enough, two when it is not: every
         // button stays visible.
+        #if os(iOS)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 40), spacing: 6)], alignment: .leading, spacing: 6) { buttons(tools[...]) }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .background(Color.grey(0.12))
+        #else
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) { buttons(tools[...]) }
             VStack(alignment: .leading, spacing: 6) {
@@ -107,21 +113,28 @@ struct ToolBar: View {
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: NSColor(calibratedWhite: 0.12, alpha: 1)))
+        .background(Color.grey(0.12))
+        #endif
     }
+
+    #if os(iOS)
+    private static let side = CGSize(width: 40, height: 34)  // a thumb's
+    #else
+    private static let side = CGSize(width: 34, height: 28)
+    #endif
 
     private func buttons(_ tools: ArraySlice<ToolItem>) -> some View {
         ForEach(Array(tools)) { tool in
             Button { model.run(tool: tool.id) } label: {
                 picture(of: tool)
                     .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 28)
-                    .background(tool.on ? Color.accentColor.opacity(0.75) : Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1)),
+                    .frame(width: Self.side.width, height: Self.side.height)
+                    .background(tool.on ? Color.accentColor.opacity(0.75) : Color.grey(0.34),
                                 in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help(tool.detail.isEmpty ? tool.help : "\(tool.help) (right click: \(tool.detail))")
+            .help(tool.detail.isEmpty ? tool.help : "\(tool.help) (hold or right click: \(tool.detail))")
             .accessibilityLabel(tool.name)
             .contextMenu {
                 if tool.id == Int(DMC_TOOL_SOUND) {

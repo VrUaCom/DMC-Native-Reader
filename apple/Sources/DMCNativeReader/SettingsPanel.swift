@@ -4,7 +4,6 @@
 // photo camera's settings. The core writes the rows and says what the stored
 // values mean; the shell only draws and stores them.
 
-import AppKit
 import SwiftUI
 
 struct SettingsPanel: View {
@@ -283,7 +282,7 @@ struct RoomPresetSquares: View {
                     .foregroundStyle(Color.white.opacity(label.isEmpty ? 0.6 : 1))
                     .frame(width: 46, height: 38)
                     .background(model.roomPresetShown == preset ? Color.accentColor.opacity(0.8)
-                                                                : Color(nsColor: NSColor(calibratedWhite: 0.34, alpha: 1)),
+                                                                : Color.grey(0.34),
                                 in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(RoundedRectangle(cornerRadius: 6))
                 }

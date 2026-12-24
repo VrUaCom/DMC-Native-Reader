@@ -1,16 +1,16 @@
 // The companion menu's rows the core leaves to the shell (a file to pick or to
 // save, a format to choose, parts to place), as Android's MainActivity
 // runCompanion: the shell asks, the core does the work.
-import AppKit
 import CDMCReader
 import Foundation
 import UniformTypeIdentifiers
 
 /// Text (Info, a report) written to a file the user names.
+@MainActor
 enum TextFile {
     static func save(_ text: String, name: String) {
         SavePanel.choose(name: name + ".txt", type: .plainText) { url in
-            do { try (text + "\n").write(to: url, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
+            do { try (text + "\n").write(to: url, atomically: true, encoding: .utf8) } catch { Platform.alert("Could not save the file", error.localizedDescription) }
         }
     }
 }
@@ -161,16 +161,17 @@ extension ViewerModel {
         case CompanionID.settings, CompanionID.cameraSettings:
             settingsShown = true
         case CompanionID.gestures:
+            #if os(iOS)
+            message = "Drag turns, two fingers move, pinch zooms, two fingers turning turn the view, a long press asks about a place; Fly has two sticks."
+            #else
             message = "Drag turns, two-finger scroll or ⌥-drag pans, pinch or the wheel zooms, ⌃-scroll moves the camera, rotate twists; F flies (WASD, arrows)."
+            #endif
         default: run(action: row)
         }
     }
 
     private func pickFiles(_ done: @escaping ([URL]) -> Void) {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        if panel.runModal() == .OK { done(panel.urls) }
+        OpenPanel.chooseMany(done)
     }
 
     private func read(_ url: URL) -> Data? {
@@ -381,14 +382,5 @@ extension ViewerModel {
         message = "Part \(child): " + session.resetPart(child)
         partsShown = session.parts()
         requestFrame()
-    }
-}
-
-enum SavePanel {
-    static func choose(name: String, type: UTType, _ done: @escaping (URL) -> Void) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [type]
-        if panel.runModal() == .OK, let url = panel.url { done(url) }
     }
 }
