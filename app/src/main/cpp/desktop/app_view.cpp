@@ -446,6 +446,9 @@ void App::run_tool(int id) {
         case DMC_TOOL_FOCUS_LOCK: say(take(dmc_camera_focus_lock())); break;
         case DMC_TOOL_BOUNDS: bounds_ = !bounds_; say(bounds_ ? "Bounds shown" : "Bounds hidden"); break;
         case DMC_TOOL_NORMALS: normals_ = !normals_; say(normals_ ? "Normals shown" : "Normals hidden"); break;
+        case DMC_TOOL_LIGHTS: say(take(dmc_lights_view(session_.get()))); break;
+        case DMC_TOOL_LIGHT_BEFORE: say(take(dmc_lights_step(session_.get(), -1))); break;
+        case DMC_TOOL_LIGHT_NEXT: say(take(dmc_lights_step(session_.get(), 1))); break;
         case DMC_TOOL_TILT_LEFT: say(take(dmc_tilt_camera(-1))); break;
         case DMC_TOOL_TILT_RIGHT: say(take(dmc_tilt_camera(1))); break;
         case DMC_TOOL_POLARIZER: say(take(dmc_turn_filter())); break;
@@ -461,6 +464,7 @@ void App::show_tool_detail(int id) {
     switch (id) {
         case DMC_TOOL_WIREFRAME: return show_text("Meshes", take(dmc_inspect(session_.get(), 2)));
         case DMC_TOOL_BONES: return show_text("Hierarchy", take(dmc_inspect(session_.get(), 3)));
+        case DMC_TOOL_LIGHTS: return show_text("Lights", take(dmc_inspect(session_.get(), 4)));
         case DMC_TOOL_UV_MAPS: return show_text("UV", take(dmc_inspect(session_.get(), 1)));
         case DMC_TOOL_HITBOXES:
         case DMC_TOOL_BODY_COLLISION: return show_collision_report(true);

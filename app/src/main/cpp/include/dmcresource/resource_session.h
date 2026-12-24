@@ -29,6 +29,8 @@
 #include "dmcresource/view_renderer.h"
 #include "dmcresource/workspace_graph.h"
 
+#include "dmcresource/light_scene.h"
+
 namespace dmcresource {
 
 namespace motion {
@@ -106,6 +108,8 @@ struct Session {
     std::shared_ptr<const stage_room::Room> stage;
     // A HITS file opened on its own: the parsed records, for the kind colours.
     std::shared_ptr<const environment_collision::Source> hits;
+    // Its lights and how they are shown (light_scene.h); never null.
+    std::shared_ptr<light_scene::State> lights{std::make_shared<light_scene::State>()};
 
     // Motions discovered while assembling a PAC (read-only copies of the
     // retained payloads). Played through motion::load_motion.

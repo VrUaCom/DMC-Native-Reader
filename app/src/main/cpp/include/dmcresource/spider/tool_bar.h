@@ -42,6 +42,9 @@ enum class Tool : int {
     tilt_left = 27,       // tilt_camera(-1)
     tilt_right = 28,      // tilt_camera(+1)
     polarizer = 29,       // turn_filter
+    lights = 30,          // light_scene::next_view
+    light_before = 31,    // light_scene::step(-1)
+    light_next = 32,      // light_scene::step(+1)
 };
 
 // What only the shell knows: what its view shows now.

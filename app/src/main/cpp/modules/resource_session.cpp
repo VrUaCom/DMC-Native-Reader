@@ -478,7 +478,7 @@ std::unique_ptr<Session> session_from_child(const ChildResource& child) {
         .authored_source_available = session->authored && session->source_bytes != nullptr,
         .reencode_rebuilds_container = session->container_source != nullptr,
         .stage_drawn = session->renderable &&
-                       (session->stage != nullptr || room != nullptr),
+                       (session->stage != nullptr || (room != nullptr && session->lights->file == nullptr)),
         .stage_uv = session->stage != nullptr && !demo::is_demo(session) && session->stage->mesh.has_uv0() &&
                     !session->stage->textures.empty(),
         .stage_config_loaded = stage_markers::current(slot) != nullptr,
@@ -491,13 +491,14 @@ std::unique_ptr<Session> session_from_child(const ChildResource& child) {
         .stage_collision = session->stage != nullptr && !session->stage->collision_sources.empty(),
         .fly_space = session->renderable &&
                      (session->stage != nullptr || stage_room::is_stage_session(*session) ||
-                      session->hits != nullptr || room != nullptr),
+                      session->hits != nullptr || session->lights->file != nullptr || room != nullptr),
         .breakable = session->stage != nullptr ? session->stage->broken != nullptr
-                                               : (room != nullptr && room->broken != nullptr),
+                                               : (room != nullptr && session->lights->file == nullptr && room->broken != nullptr),
         .broken = stage_room::broken(),
         .game_camera = session->stage != nullptr && !demo::is_demo(session) &&
                        stage_markers::current_matches(session->stage->name) &&
                        spider::actions::game_camera_count() > 0,
+        .lights = session->renderable && light_scene::lights(session) != nullptr,
     });
 }
 
@@ -719,6 +720,11 @@ std::unique_ptr<Session> open_session_unchecked(std::string_view name, const std
         if (auto parsed = environment_collision::parse(name, 0U, std::span<const std::uint8_t>{bytes, size})) {
             session->hits = std::make_shared<const environment_collision::Source>(std::move(*parsed));
         }
+    }
+    // A light file is a scene of its lamps (light_scene.h).
+    if (session && session->probe.format == Format::Lig2 && session->renderable && bytes != nullptr) {
+        if (const auto table = game_lights::read_light_table(std::span<const std::uint8_t>{bytes, size}))
+            session->lights->file = std::make_shared<const game_lights::LightTable>(*table);
     }
     retain_lazy_child_sources(session.get(), bytes, size);
     // A cutscene opens as its scene (stage, models, camera); its files stay
@@ -1091,6 +1097,7 @@ struct PreparedView final {
     // The stage configuration drawn over the room or stage scene, and its lines.
     std::shared_ptr<const stage_markers::StageConfig> stage_config;
     stage_markers::Overlay marker_overlay;
+    std::shared_ptr<const game_lights::LightTable> lights;  // the lamps drawn
 };
 
 [[nodiscard]] const Session::EffectBank* find_effect_bank(
@@ -2436,7 +2443,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
 
     // SHW footprint on a floor under the feet (lowest rest vertex).
     // A collision view (.hits) stands on nothing: no floor under it.
-    const bool collision_view = session.hits != nullptr && session.shadow_bindings.empty();
+    const bool collision_view = (session.hits != nullptr || session.lights->file != nullptr) && session.shadow_bindings.empty();
     if (!view.uv_layout && session.stage == nullptr && !collision_view &&
         has_render_flag(flags, RenderFlag::Shadows)) {
         float floor_y = std::numeric_limits<float>::infinity();
@@ -2456,7 +2463,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     // (or the point placed by a double tap) under the model's feet, turned
     // about that spot by the twist gesture; a stage itself has no room.
     if (!view.uv_layout && has_render_flag(flags, RenderFlag::Room) &&
-        !stage_room::is_stage_session(session)) {
+        !stage_room::is_stage_session(session) && session.lights->file == nullptr) {
         out->room = stage_room::shown(stage_room::current());
     }
     if (out->room && !rest.empty()) {
@@ -2579,9 +2586,28 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
         out->stage_config = stage_markers::current();
         if (out->stage_config != nullptr) {
             out->marker_overlay = stage_markers::build_overlay(*out->stage_config, stage_markers::selected());
-            view.marker_lines = out->marker_overlay.lines;
-            view.marker_labels = out->marker_overlay.labels;
         }
+    }
+    // The lights where they stand (light_scene.h); the chosen one is what the
+    // view turns about, unless the user put the pivot elsewhere.
+    if (!view.uv_layout) {
+        const auto table = light_scene::lights(&session);
+        const auto shown = light_scene::view(&session);
+        if (table != nullptr && shown != light_scene::View::hidden) {
+            const int selected = session.lights->selected;
+            auto lamps = light_scene::overlay(*table, shown, selected, session.lights->file != nullptr);
+            out->marker_overlay.lines.insert(out->marker_overlay.lines.end(), lamps.lines.begin(), lamps.lines.end());
+            out->marker_overlay.labels.insert(out->marker_overlay.labels.end(), std::make_move_iterator(lamps.labels.begin()),
+                                              std::make_move_iterator(lamps.labels.end()));
+            out->lights = table;
+            if (!view.fly && !view.has_orbit_pivot && selected >= 0 && static_cast<std::size_t>(selected) < table->records.size()) {
+                const stage_room::Placement turn{view.room_pivot, view.room_yaw, view.room_offset};
+                view.has_orbit_pivot = true;
+                view.orbit_pivot = stage_room::room_to_model(turn, light_scene::drawn_at(*table, table->records[static_cast<std::size_t>(selected)]));
+            }
+        }
+        view.marker_lines = out->marker_overlay.lines;
+        view.marker_labels = out->marker_overlay.labels;
     }
 }
 
@@ -2781,6 +2807,22 @@ SessionPick pick_session(const Session* session, int requested_width, int reques
         const float reach = std::max(24.0F, 0.06F * static_cast<float>(std::min(prepared.width, prepared.height)));
         out.marker = stage_markers::nearest_marker(projected, owners, x, y, reach);
         if (out.marker >= 0) out.marker_title = config.markers[static_cast<std::size_t>(out.marker)].title;
+    }
+    if (out.marker < 0 && prepared.lights != nullptr) {
+        std::vector<Vec3> lamps;
+        std::vector<std::size_t> owners;
+        for (const auto& light : prepared.lights->records) {
+            if (!light.active) continue;
+            lamps.push_back(light_scene::drawn_at(*prepared.lights, light));
+            owners.push_back(light.index);
+        }
+        const auto projected = project_room_points(session->render_mesh, prepared.width, prepared.height, prepared.view, lamps);
+        const float finger = std::max(24.0F, 0.06F * static_cast<float>(std::min(prepared.width, prepared.height)));
+        if (const int lamp = stage_markers::nearest_marker(projected, owners, x, y, finger); lamp >= 0) {
+            out.marker = light_scene::kFirstMarker + lamp;
+            out.marker_title = "Light " + std::to_string(lamp);
+            light_scene::hold(*session);
+        }
     }
     if (pick.joint >= 0 && static_cast<std::size_t>(pick.joint) < session->scene.nodes.size()) {
         // Composite scenes list their parts' nodes one part after another.

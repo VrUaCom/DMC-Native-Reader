@@ -1754,6 +1754,18 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_turnFilter(JNIEnv* env, jclass) {
     try { return utf(env, dmcresource::spider::turn_filter()); } catch (...) { return nullptr; }
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_lightsView(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::light_scene::next_view(from_handle(handle))); } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_lightsStep(JNIEnv* env, jclass, jlong handle, jint way) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::light_scene::step(from_handle(handle), way)); } catch (...) { return nullptr; }
+}
+
 // {the view after the step, the message}.
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_nextHitboxes(JNIEnv* env, jclass, jlong handle, jint view, jboolean body) {

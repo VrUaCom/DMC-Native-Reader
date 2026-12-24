@@ -252,6 +252,10 @@ public final class NativeBridge {
     public static native String tiltCamera(int way);
     /** An eighth of a turn of the polarizer's ring; the line to show. */
     public static native String turnFilter();
+    /** The light button's step (light_scene.h): with how far each shines, the lamps alone, hidden; the line to show. */
+    public static native String lightsView(long handle);
+    /** The next light (way 1) or the one before (-1), which the view turns about; the line to show. */
+    public static native String lightsStep(long handle, int way);
     public static final int HITBOXES_HIDDEN = -2;
     /** The next step of the hitbox button (or the body one) from `view`: {the view after it, the message}. */
     public static native String[] nextHitboxes(long handle, int view, boolean body);

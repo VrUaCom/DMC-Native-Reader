@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "dmcresource/collision_debug.h"
+#include "dmcresource/light_scene.h"
 #include "dmcresource/spider/black_widow.h"
 #include "dmcresource/spider/camera.h"
 
@@ -74,6 +75,12 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
     }
     if (view && has(Flag::CanShowStageCollision))
         add(Tool::stage_collision, "\xE2\x96\xA6", "Stage", "Stage collision (HITS)", "Stage collision report", facts.stage_collision);
+    if (view && has(Flag::CanShowLights)) {
+        const bool shown = light_scene::view(session) != light_scene::View::hidden;
+        add(Tool::lights, "\xF0\x9F\x92\xA1", "Lights", "Lights: with how far each shines, the lamps alone, off", "Lights", shown);
+        add(Tool::light_before, "\xE2\x97\x80", "Light -", "The light before");
+        add(Tool::light_next, "\xE2\x96\xB6", "Light +", "The next light");
+    }
     if (has(Flag::CanPlaySound))
         add(Tool::sound, facts.sound_playing ? "\xE2\x96\xA0" : "\xE2\x96\xB6", "Sound", facts.sound_playing ? "Stop the sound" : "Play the sound",
             "Sounds", facts.sound_playing);

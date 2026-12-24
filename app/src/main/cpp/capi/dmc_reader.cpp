@@ -386,6 +386,18 @@ char* hitbox_step(dmc_session* session, int* view, dmcresource::spider::HitboxSt
 }
 }  // namespace
 
+char* dmc_lights_view(dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::light_scene::next_view(core(session)));
+    } catch (...) { return copy_string(""); }
+}
+char* dmc_lights_step(dmc_session* session, int way) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::light_scene::step(core(session), way));
+    } catch (...) { return copy_string(""); }
+}
 char* dmc_next_hitboxes(dmc_session* session, int* view) { return hitbox_step(session, view, dmcresource::spider::next_hitboxes); }
 char* dmc_toggle_body_collision(dmc_session* session, int* view) { return hitbox_step(session, view, dmcresource::spider::toggle_body_collision); }
 
@@ -2368,7 +2380,7 @@ char* dmc_diagnostics(const dmc_session* session) {
 
 char* dmc_inspect(const dmc_session* session, int topic) {
     try {
-        if (topic < 1 || topic > 3) return copy_string("Information unavailable");
+        if (topic < 1 || topic > 4) return copy_string("Information unavailable");
         const std::lock_guard lock{api_mutex()};
         const auto document =
             dmcresource::inspect_session(core(session), static_cast<dmcresource::InspectionTopic>(topic));
