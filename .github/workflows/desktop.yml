@@ -286,7 +286,7 @@ jobs:
       - name: Simulator build
         run: apple/build-ios.sh simulator
       - name: Run on simulators
-        run: apple/ios-check.sh ios-pictures
+        run: DMC_PRINT_PICTURES=1 apple/ios-check.sh ios-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
