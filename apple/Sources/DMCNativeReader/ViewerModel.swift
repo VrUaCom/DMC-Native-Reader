@@ -4,6 +4,7 @@
 import CDMCReader
 import CoreGraphics
 import Foundation
+import ImageIO
 import QuartzCore
 
 @MainActor
