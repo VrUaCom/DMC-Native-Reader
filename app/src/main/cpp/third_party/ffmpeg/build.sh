@@ -12,5 +12,8 @@ prefix="$(unix_path "$2")"
 shift 2
 cd "$source_dir"
 ./configure --prefix="$prefix" "$@" || { tail -30 ffbuild/config.log; exit 1; }
+# The header lists make keeps for rebuilding come from an awk line that loses a
+# backslash on the way through MSYS2; this builds once and needs none.
+case " $* " in *" --toolchain=msvc "*) sed -i -E 's/^(CC|CXX|AS|HOSTCC|X86ASM)DEP=.*/\1DEP=/' ffbuild/config.mak ;; esac
 make -j"${NUMBER_OF_PROCESSORS:-4}"
 make install
