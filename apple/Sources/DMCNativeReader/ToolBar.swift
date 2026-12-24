@@ -66,6 +66,9 @@ extension ViewerModel {
         case Int(DMC_TOOL_LEVEL): levelCamera()
         case Int(DMC_TOOL_BOUNDS): toggleBounds()
         case Int(DMC_TOOL_NORMALS): toggleNormals()
+        case Int(DMC_TOOL_LIGHTS): cameraStep(session.flatMap { dmc_lights_view($0.handle) })
+        case Int(DMC_TOOL_LIGHT_BEFORE): cameraStep(session.flatMap { dmc_lights_step($0.handle, -1) })
+        case Int(DMC_TOOL_LIGHT_NEXT): cameraStep(session.flatMap { dmc_lights_step($0.handle, 1) })
         case Int(DMC_TOOL_TILT_LEFT): cameraStep(dmc_tilt_camera(-1))
         case Int(DMC_TOOL_TILT_RIGHT): cameraStep(dmc_tilt_camera(1))
         case Int(DMC_TOOL_POLARIZER): cameraStep(dmc_turn_filter())
@@ -78,6 +81,7 @@ extension ViewerModel {
         switch id {
         case Int(DMC_TOOL_WIREFRAME): showInspection(2, title: "Meshes")
         case Int(DMC_TOOL_BONES): showInspection(3, title: "Hierarchy")
+        case Int(DMC_TOOL_LIGHTS): showInspection(4, title: "Lights")
         case Int(DMC_TOOL_UV_MAPS): showInspection(1, title: "UV")
         case Int(DMC_TOOL_HITBOXES), Int(DMC_TOOL_BODY_COLLISION): showCollisionReport(attack: true)
         case Int(DMC_TOOL_STAGE_COLLISION): showCollisionReport(attack: false)
@@ -146,6 +150,7 @@ struct ToolBar: View {
         Int(DMC_TOOL_GAME_CAMERA): "video", Int(DMC_TOOL_INFO): "info.circle",
         Int(DMC_TOOL_CAMERA_MODE): "camera.viewfinder", Int(DMC_TOOL_PICTURE): "camera", Int(DMC_TOOL_FOCUS_NEAR): "minus.magnifyingglass",
         Int(DMC_TOOL_FOCUS_FAR): "plus.magnifyingglass", Int(DMC_TOOL_FOCUS_LOCK): "lock",
+        Int(DMC_TOOL_LIGHTS): "lightbulb", Int(DMC_TOOL_LIGHT_BEFORE): "chevron.left", Int(DMC_TOOL_LIGHT_NEXT): "chevron.right",
         Int(DMC_TOOL_CAMERA_SETTINGS): "slider.horizontal.3",
     ]
 }

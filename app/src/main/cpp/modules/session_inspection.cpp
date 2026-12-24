@@ -118,6 +118,22 @@ InspectionDocument inspect_session(const Session* session, InspectionTopic topic
     case InspectionTopic::Hierarchy:
         append_hierarchy(*session, doc.root);
         break;
+    case InspectionTopic::Lights: {
+        doc.root.title = "Lights";
+        const auto table = light_scene::lights(session);
+        if (table == nullptr) break;
+        doc.root.properties.push_back({"Table", game_lights::describe(*table), EvidenceLevel::DataConfirmed});
+        for (const auto& light : table->records) {
+            if (!light.active) continue;
+            InspectionNode node;
+            node.id = "light-" + std::to_string(light.index);
+            node.title = "Light " + std::to_string(light.index) + (session->lights->selected == light.index ? " (chosen)" : "");
+            node.kind = InspectionKind::Collection;
+            for (auto& [key, value] : light_scene::fields(light)) node.properties.push_back({key, std::move(value), EvidenceLevel::DataConfirmed});
+            doc.root.children.push_back(std::move(node));
+        }
+        break;
+    }
     default:
         return {};
     }

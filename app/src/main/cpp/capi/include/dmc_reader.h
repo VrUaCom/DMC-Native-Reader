@@ -791,7 +791,7 @@ bool dmc_capture_dng(dmc_session* session, int view_width, int view_height, cons
 char* dmc_build_identity(void);
 /* The settings line a benchmark report carries, from the stored values. */
 char* dmc_benchmark_settings(const char* const* keys, const float* values, size_t count);
-/* The session's diagnostics text, and one inspection topic (1 UV, 2 meshes, 3 hierarchy). */
+/* The session's diagnostics text, and one inspection topic (1 UV, 2 meshes, 3 hierarchy, 4 lights). */
 char* dmc_diagnostics(const dmc_session* session);
 char* dmc_inspect(const dmc_session* session, int topic);
 /* The native crash note: where it is written, and what the app is doing now
@@ -1105,7 +1105,10 @@ enum {
     DMC_TOOL_NORMALS = 26,
     DMC_TOOL_TILT_LEFT = 27,
     DMC_TOOL_TILT_RIGHT = 28,
-    DMC_TOOL_POLARIZER = 29
+    DMC_TOOL_POLARIZER = 29,
+    DMC_TOOL_LIGHTS = 30,
+    DMC_TOOL_LIGHT_BEFORE = 31,
+    DMC_TOOL_LIGHT_NEXT = 32
 };
 /* The character's collision on the view: an attack's id, or one of these. */
 #define DMC_HITBOXES_ALL (-1)
@@ -1134,6 +1137,11 @@ dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* fact
  * turn of the polarizer; the line to show. */
 char* dmc_tilt_camera(int way);
 char* dmc_turn_filter(void);
+/* The light buttons, with the line to show: the lamps with how far each
+ * shines, alone, hidden; and the next light (way 1) or the one before (-1),
+ * which the view then turns about. Draw a new frame after either. */
+char* dmc_lights_view(dmc_session* session);
+char* dmc_lights_step(dmc_session* session, int way);
 /* The next step of the hitbox button and of the body one from *view, selected
  * in the session; the message to show. Draw the collision unless *view
  * becomes DMC_HITBOXES_HIDDEN. */

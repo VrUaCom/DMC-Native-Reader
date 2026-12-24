@@ -10,7 +10,6 @@
 
 #include "dmcresource/collision_shapes.h"
 #include "dmcresource/effect_bank.h"
-#include "dmcresource/game_lights.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/inspection_document.h"
 #include "dmcresource/motion/cloth_chain.h"
@@ -79,11 +78,6 @@ struct EffectLinkedVisual final {
 
 // Pictures of number files (modules/format_charts.cpp); every value also
 // stands in Info as text.
-// LIG2: each point light on a plan (X / Z) and from the side (X / Y) in its
-// colour, with the circle where its light ends (1 / sqrt(falloff)); the
-// directional lights as arrows, the ambients as swatches.
-[[nodiscard]] ImagePreview render_light_view(const game_lights::LightTable& table);
-
 // Rows of numbers, a bar per value within its column; NaN: no number there.
 struct NumberTable final {
     std::string title;

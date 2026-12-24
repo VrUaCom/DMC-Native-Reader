@@ -17,6 +17,7 @@
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/format_views.h"
 #include "dmcresource/game_lights.h"
+#include "dmcresource/light_scene.h"
 #include "dmcresource/messages.h"
 #include "dmcresource/motion/coat_states.h"
 #include "dmcresource/module_support.h"
@@ -179,16 +180,12 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                 lights.kind = InspectionKind::Collection;
                 for (const auto& r : table->records) {
                     if (!r.active) continue;
-                    std::string text = std::string{r.type == 0 ? "point" : r.type == 1 ? "directional" : "type " +
-                                                                                          std::to_string(r.type)} +
-                                       "  flags " + std::to_string(r.flags) + "  rgb " + std::to_string(r.rgb[0]) +
-                                       " " + std::to_string(r.rgb[1]) + " " + std::to_string(r.rgb[2]) + "  at " +
-                                       number(r.position[0]) + " " + number(r.position[1]) + " " +
-                                       number(r.position[2]);
-                    if (r.type == 0) text += "  reach " + number(r.falloff) + "  aux " + number(r.aux_w);
-                    if (r.colour_modifier != 0) text += "  colour modifier " + std::to_string(r.colour_modifier);
-                    if ((r.flags & 4U) != 0 && r.rgb[0] == 0 && r.rgb[1] == 0 && r.rgb[2] == 0) text += "  (black: a shadow direction?)";
-                    property(lights, "#" + std::to_string(r.index), text, EvidenceLevel::DataConfirmed);
+                    InspectionNode light;
+                    light.id = "light-" + std::to_string(r.index);
+                    light.title = "Light " + std::to_string(r.index) + " (" + light_scene::type_name(r) + ")";
+                    light.kind = InspectionKind::Collection;
+                    for (auto& [key, value] : light_scene::fields(r)) property(light, key, std::move(value), EvidenceLevel::DataConfirmed);
+                    lights.children.push_back(std::move(light));
                 }
                 root.children.push_back(std::move(lights));
             } else {
@@ -197,7 +194,14 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             add_rows(root, "Records (raw words)", data, rf::lig2::header_size, rf::lig2::record_size,
                      scan.records.size());
             add_diagnostics(root, scan.diagnostics);
-            if (table) out.image_preview = views::render_light_view(*table);
+            // The lamps in space; a table without lights stays a card.
+            if (table) {
+                MeshPrimitive lamps;
+                lamps.name = "Lights";
+                lamps.mesh = light_scene::lamps(*table);
+                out.renderable = !lamps.mesh.vertices.empty();
+                if (out.renderable) out.scene.meshes.push_back(std::move(lamps));
+            }
             out.detail = table ? game_lights::describe(*table)
                                : "LIG2 | " + std::to_string(scan.records.size()) + " records";
             return out;
@@ -597,7 +601,8 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
 
 std::vector<NativeModule> family_modules() noexcept {
     return {
-        make("formats.lig2.records", "LIG2", Format::Lig2),
+        {"formats.lig2.records", "LIG2", Format::Lig2, ModuleKind::Mesh, true, run_family,
+         capability(ResourceCapability::Inspection) | ResourceCapability::Geometry},
         make("formats.dca.records", "DCA", Format::Dca),
         make("formats.stage-txt.lexer", "TXT", Format::StageText),
         make("formats.messages.table", "MSG", Format::MessageTable),

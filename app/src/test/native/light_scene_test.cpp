@@ -1,0 +1,102 @@
+// A light file as a scene of its lamps: what it shows, the bar's light
+// buttons, the held lamp's card.
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "dmcresource/inspection_format.h"
+#include "dmcresource/light_scene.h"
+#include "dmcresource/resource_session.h"
+#include "dmcresource/session_inspection.h"
+#include "dmcresource/spider/black_widow.h"
+#include "dmcresource/spider/stage_actions.h"
+#include "dmcresource/spider/tool_bar.h"
+
+#undef NDEBUG
+#include <cassert>
+
+using namespace dmcresource;
+
+namespace {
+
+void put(std::vector<std::uint8_t>& b, int index, std::uint8_t flags, std::uint8_t type, float x, float y, float z, float falloff,
+         std::uint16_t r, std::uint16_t g, std::uint16_t blue) {
+    auto* at = b.data() + 0x20 + index * 0x30;
+    at[0] = flags;
+    at[2] = type;
+    const float floats[]{x, y, z, 0.0F, falloff};
+    std::memcpy(at + 0x10, floats, sizeof floats);
+    const std::uint16_t rgb[]{r, g, blue};
+    std::memcpy(at + 0x24, rgb, sizeof rgb);
+}
+
+std::string info(const Session* session) { return format_inspection_tree(inspect_session(session, InspectionTopic::Lights)); }
+
+}  // namespace
+
+int main() {
+    std::vector<std::uint8_t> file(0x920);
+    std::memcpy(file.data(), "LIG2", 4);
+    put(file, 0, 2, 1, 10000.0F, 5000.0F, 1000.0F, 0.0F, 240, 144, 104);
+    put(file, 3, 3, 0, 350.0F, 350.0F, 3000.0F, 1.0e-6F, 29, 19, 0);
+    put(file, 7, 1, 0, 3000.0F, 400.0F, 2000.0F, 4.0e-6F, 84, 76, 67);
+
+    const auto session = open_session("slot1.lig", file.data(), file.size());
+    assert(session && session->renderable && session->lights->file);
+    const auto table = light_scene::lights(session.get());
+    const auto& records = table->records;
+    assert(std::lround(light_scene::reach(records[3])) == 1000 && std::lround(light_scene::reach(records[7])) == 500);
+    assert(light_scene::reach(records[0]) == 0.0F);
+    // Point lights stand in their own place; the far directional one is drawn nearer, on its side.
+    const Vec3 lamp = light_scene::drawn_at(*table, records[7]), sun = light_scene::drawn_at(*table, records[0]);
+    assert(lamp.x == 3000.0F && lamp.y == 400.0F && lamp.z == 2000.0F && sun.x > 3000.0F && sun.x < 9000.0F && sun.y > 400.0F);
+
+    // The bar: three buttons, and no others that make no sense here.
+    using spider::Tool;
+    const auto button = [&](Tool id) -> const spider::ToolButton* {
+        static std::vector<spider::ToolButton> bar;
+        bar = spider::tool_bar(session.get(), {});
+        for (const auto& b : bar) if (b.id == id) return &b;
+        return nullptr;
+    };
+    assert(button(Tool::lights) && button(Tool::lights)->on && button(Tool::light_before) && button(Tool::light_next));
+    assert(button(Tool::reset) && button(Tool::fly) && button(Tool::info) && !button(Tool::export_png) && !button(Tool::break_room));
+
+    const auto draw = [&] { return render_session(session.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U).pixels; };
+    const auto everything = draw();
+    // Through the lights by record order, past the last back to all of them.
+    assert(light_scene::step(session.get(), 1).starts_with("Light 0 (1 of 3): directional at 10000, 5000, 1000"));
+    assert(light_scene::step(session.get(), 1) == "Light 3 (2 of 3): point at 350, 350, 3000, reach 1000, RGB 29 19 0");
+    assert(session->lights->selected == 3 && draw() != everything && info(session.get()).find("Light 3 (chosen)") != std::string::npos);
+    assert(light_scene::step(session.get(), 1).starts_with("Light 7 (3 of 3)"));
+    assert(light_scene::step(session.get(), 1).starts_with("All lights") && session->lights->selected == -1 && draw() == everything);
+    assert(light_scene::step(session.get(), -1).starts_with("Light 7") && light_scene::step(session.get(), -1).starts_with("Light 3"));
+
+    // The chosen lamp is in the middle of the view: a finger there holds it.
+    const auto held = spider::actions::hold_view(session.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U, {}, 240.0F, 180.0F, false, false);
+    assert(held.step == spider::actions::ShellStep::ShowMarkerCard && held.marker == light_scene::kFirstMarker + 3);
+    const auto card = spider::actions::marker_card(held.marker);
+    assert(card.title == "Light 3" && card.rows.size() >= 6U && card.rows[1].second == "350, 350, 3000" && card.actions.size() == 2U);
+    (void)light_scene::step(session.get(), 1);
+    assert(spider::actions::run_marker_card_action(held.marker, card.actions.front().id, nullptr).ok && session->lights->selected == 3);
+    assert(spider::actions::marker_card(light_scene::kFirstMarker + 5).title.empty());
+
+    // Lamps with their reach, alone, hidden.
+    assert(light_scene::view(session.get()) == light_scene::View::reach);
+    assert(light_scene::next_view(session.get()) == "Lights" && button(Tool::lights)->on);
+    assert(light_scene::next_view(session.get()) == "Lights hidden" && !button(Tool::lights)->on && session->lights->selected == -1);
+    assert(light_scene::next_view(session.get()).starts_with("Lights and how far"));
+    assert(info(session.get()).find("Position (x, y, z): 350, 350, 3000") != std::string::npos);
+
+    // No light on: the file stays a card, without the buttons.
+    std::vector<std::uint8_t> dark(0x920);
+    std::memcpy(dark.data(), "LIG2", 4);
+    const auto none = open_session("dark.lig", dark.data(), dark.size());
+    assert(none && !none->renderable && light_scene::next_view(none.get()) == "This file has no lights");
+    assert(light_scene::step(nullptr, 1) == "This file has no lights");
+
+    std::cout << "light scene: ok\n";
+}

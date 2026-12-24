@@ -92,6 +92,7 @@ constexpr int kMenuRemove = 3;
 constexpr int kCardOpenFile = 1;
 constexpr int kCardClose = 2;
 constexpr int kCardGameCamera = 3;
+constexpr int kCardGoTo = 4;
 
 // The spawn point (POS record) the stage's view starts at; -1 the first.
 std::atomic<int> g_start_spawn{-1};
@@ -212,7 +213,7 @@ ActionOutcome hold_view(const Session* session, int width, int height, float yaw
         if (session == nullptr) return {};
         const auto pick = pick_session(session, width, height, yaw, pitch, zoom, render_flags, controls, x, y);
         if (pick.marker >= 0) {
-            stage_markers::set_selected(pick.marker);
+            if (pick.marker < light_scene::kFirstMarker) stage_markers::set_selected(pick.marker);
             return outcome(true, ShellStep::ShowMarkerCard, {}, pick.marker);
         }
         auto out = outcome(true);
@@ -229,6 +230,14 @@ ActionOutcome hold_view(const Session* session, int width, int height, float yaw
 
 MarkerCard marker_card(int marker) {
     MarkerCard card;
+    if (marker >= light_scene::kFirstMarker) {
+        auto light = light_scene::card(marker);
+        if (light.title.empty()) return card;
+        card.title = std::move(light.title);
+        card.rows = std::move(light.rows);
+        card.actions = {{kCardGoTo, "Turn about it"}, {kCardClose, "Close"}};
+        return card;
+    }
     const auto config = stage_markers::current();
     if (config == nullptr || marker < 0 || static_cast<std::size_t>(marker) >= config->markers.size()) return card;
     const auto& m = config->markers[static_cast<std::size_t>(marker)];
@@ -245,6 +254,8 @@ MarkerCard marker_card(int marker) {
 
 ActionOutcome run_marker_card_action(int marker, int id, std::unique_ptr<Session>* opened) noexcept {
     try {
+        if (marker >= light_scene::kFirstMarker)
+            return outcome(true, ShellStep::None, id == kCardGoTo ? light_scene::choose(marker) : std::string{});
         if (id == kCardGameCamera) {
             const auto config = stage_markers::current();
             stage_markers::set_selected(-1);

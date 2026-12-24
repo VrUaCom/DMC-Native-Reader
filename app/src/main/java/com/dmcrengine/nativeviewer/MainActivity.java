@@ -179,6 +179,9 @@ public final class MainActivity extends Activity {
     private Button infoButton;
     private Button boundsButton;
     private Button normalsButton;
+    private Button lightsButton;
+    private Button lightBeforeButton;
+    private Button lightNextButton;
     private Button gameCameraButton;
     private HorizontalScrollView effectModeScroll;
     private LinearLayout effectModeBar;
@@ -504,6 +507,15 @@ public final class MainActivity extends Activity {
         applyResourceUiState();
     }
 
+    /** The light buttons (light_scene.h): way 0 how the lights show, -1 / 1 another light. */
+    private void stepLights(int way) {
+        if (session == 0) return;
+        final String line = way == 0 ? NativeBridge.lightsView(session) : NativeBridge.lightsStep(session, way);
+        if (line != null && !line.isEmpty()) notice(line, Toast.LENGTH_LONG);
+        applyResourceUiState();
+        renderView.renderNow();
+    }
+
     /** Shows the buttons the core's bar has for this file, in its order. */
     private void applyToolBar() {
         if (!renderView.isCollisionVisible()) hitboxView = NativeBridge.HITBOXES_HIDDEN;
@@ -553,6 +565,9 @@ public final class MainActivity extends Activity {
             case 15: return infoButton;
             case 25: return boundsButton;
             case 26: return normalsButton;
+            case 30: return lightsButton;
+            case 31: return lightBeforeButton;
+            case 32: return lightNextButton;
             default: return null;
         }
     }
@@ -912,6 +927,14 @@ public final class MainActivity extends Activity {
             renderView.toggleNormals();
             applyResourceUiState();
         });
+
+        lightsButton = makeSquareButton("\ud83d\udca1", "Lights", 18f);
+        lightsButton.setOnClickListener(v -> stepLights(0));
+        bindInspectionHold(lightsButton, 4);
+        lightBeforeButton = makeSquareButton("\u25C0", "The light before", 18f);
+        lightBeforeButton.setOnClickListener(v -> stepLights(-1));
+        lightNextButton = makeSquareButton("\u25B6", "The next light", 18f);
+        lightNextButton.setOnClickListener(v -> stepLights(1));
 
         shadowButton = makeSquareButton("\u25D0", "Shadows (SHW)", 20f);
         shadowButton.setOnClickListener(v -> {
