@@ -131,7 +131,6 @@ jobs:
             app/src/main/cpp/decode_hits.cpp \
             app/src/main/cpp/decode_text.cpp \
             app/src/main/cpp/decode_status.cpp \
-            app/src/main/cpp/modules/module_hits.cpp \
             app/src/main/cpp/modules/module_text.cpp \
             app/src/main/cpp/modules/module_structural.cpp \
             app/src/main/cpp/modules/module_catalog.cpp \
