@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace dmcresource {
-class Session;
+struct Session;
 }
 
 namespace dmcresource::spider {
