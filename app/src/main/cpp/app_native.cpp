@@ -1185,109 +1185,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_hasMotion(
     return dmcresource::motion::has_motion(from_handle(handle)) ? JNI_TRUE : JNI_FALSE;
 }
 
-// The five base rooms (spider/base_rooms.h). The shell calls these from one
-// worker; what it shows it reads there too.
-namespace {
-using dmcresource::spider::BaseRooms;
-using dmcresource::spider::RoomPart;
-BaseRooms* rooms_of(jlong handle) noexcept { return reinterpret_cast<BaseRooms*>(static_cast<std::intptr_t>(handle)); }
-bool is_room_part(jint part) noexcept { return part >= 0 && part < static_cast<jint>(RoomPart::count); }
-void push_steps(std::vector<std::string>& out, const std::vector<BaseRooms::Step>& steps) {
-    for (const auto& step : steps) out.insert(out.end(), {std::to_string(static_cast<int>(step.part)), step.file, step.handle});
-}
-}  // namespace
-
-extern "C" JNIEXPORT jlong JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsNew(JNIEnv* env, jclass, jstring text) {
-    try {
-        auto rooms = std::make_unique<BaseRooms>();
-        rooms->restore(to_utf8(env, text));
-        return static_cast<jlong>(reinterpret_cast<std::intptr_t>(rooms.release()));
-    } catch (...) { return 0; }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsFree(JNIEnv*, jclass, jlong rooms) { delete rooms_of(rooms); }
-
-// What the shell shows: the text to store, the chosen number, its spawn point,
-// the rooms' handles 1..5, the archives loaded now (room, effects, config, sounds).
-extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsState(JNIEnv* env, jclass, jlong rooms) {
-    try {
-        if (rooms == 0) return nullptr;
-        const BaseRooms& all = *rooms_of(rooms);
-        std::vector<std::string> out{all.text(), std::to_string(all.chosen()), std::to_string(all.spawn())};
-        for (int number = 1; number <= BaseRooms::count; ++number) out.push_back(all.room(number));
-        for (jint part = 0; is_room_part(part); ++part) out.push_back(dmcresource::spider::loaded_room_part(static_cast<RoomPart>(part)));
-        return utf_array(env, out);
-    } catch (...) { return nullptr; }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsChoose(JNIEnv*, jclass, jlong rooms, jint number) {
-    if (rooms != 0) (void)rooms_of(rooms)->choose(number);
-}
-
-// Clears what is drawn; {part, "", handle} for each archive the number keeps.
-extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsStart(JNIEnv* env, jclass, jlong rooms) {
-    try {
-        std::vector<std::string> out;
-        if (rooms != 0) {
-            const SessionLock jni_lock{session_mutex()};
-            push_steps(out, rooms_of(rooms)->start());
-        }
-        return utf_array(env, out);
-    } catch (...) { return nullptr; }
-}
-
-// {"1" = loaded, message, then part, file, handle of each archive that comes with it}.
-extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsLoad(JNIEnv* env, jclass, jlong rooms, jlong library, jint part, jstring name,
-                                                            jstring handle, jstring folder, jint fd, jboolean keep) {
-    try {
-        if (rooms == 0 || !is_room_part(part) || fd < 0) return nullptr;
-        const ReadOnlyMap mapped(fd);
-        const std::string file = to_utf8(env, name), kept = to_utf8(env, handle), near = to_utf8(env, folder);
-        const auto load = [&] {
-            return rooms_of(rooms)->load(static_cast<RoomPart>(part), file, kept, near, mapped.valid() ? mapped.data() : nullptr,
-                                         mapped.valid() ? mapped.size() : 0U, keep == JNI_TRUE,
-                                         library != 0 ? reinterpret_cast<dmcresource::spider::GameLibrary*>(static_cast<std::intptr_t>(library)) : nullptr);
-        };
-        BaseRooms::Loaded done;
-        if (static_cast<RoomPart>(part) == RoomPart::config) {
-            const SessionLock jni_lock{session_mutex()};
-            done = load();
-        } else {
-            done = load();  // a big room takes a while: the view goes on
-        }
-        std::vector<std::string> out{done.ok ? "1" : "0", done.message};
-        push_steps(out, done.next);
-        return utf_array(env, out);
-    } catch (...) { return nullptr; }
-}
-
-// Part -1: the room and all of its archives.
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsRemove(JNIEnv*, jclass, jlong rooms, jint part) {
-    if (rooms == 0) return;
-    const SessionLock jni_lock{session_mutex()};
-    if (part < 0) rooms_of(rooms)->clear();
-    else if (is_room_part(part)) rooms_of(rooms)->remove(static_cast<RoomPart>(part));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsSetSpawn(JNIEnv*, jclass, jlong rooms, jint index) {
-    if (rooms != 0) rooms_of(rooms)->set_spawn(index);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsStand(JNIEnv*, jclass, jlong rooms) {
-    if (rooms == 0) return;
-    const SessionLock jni_lock{session_mutex()};
-    rooms_of(rooms)->stand();
-}
-
 // The stage's effect bank (st*_effect.pac): the layout's effects play from it.
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_loadRoomEffects(
@@ -2861,6 +2758,109 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_filmSoundRead(JNIEnv* env, jclass,
         if (out != nullptr) env->SetShortArrayRegion(out, 0, static_cast<jsize>(pcm.size()), pcm.data());
         return out;
     } catch (...) { return nullptr; }
+}
+
+// The five base rooms (spider/base_rooms.h). The shell calls these from one
+// worker; what it shows it reads there too.
+namespace {
+using dmcresource::spider::BaseRooms;
+using dmcresource::spider::RoomPart;
+BaseRooms* rooms_of(jlong handle) noexcept { return reinterpret_cast<BaseRooms*>(static_cast<std::intptr_t>(handle)); }
+bool is_room_part(jint part) noexcept { return part >= 0 && part < static_cast<jint>(RoomPart::count); }
+void push_steps(std::vector<std::string>& out, const std::vector<BaseRooms::Step>& steps) {
+    for (const auto& step : steps) out.insert(out.end(), {std::to_string(static_cast<int>(step.part)), step.file, step.handle});
+}
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsNew(JNIEnv* env, jclass, jstring text) {
+    try {
+        auto rooms = std::make_unique<BaseRooms>();
+        rooms->restore(to_utf8(env, text));
+        return static_cast<jlong>(reinterpret_cast<std::intptr_t>(rooms.release()));
+    } catch (...) { return 0; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsFree(JNIEnv*, jclass, jlong rooms) { delete rooms_of(rooms); }
+
+// What the shell shows: the text to store, the chosen number, its spawn point,
+// the rooms' handles 1..5, the archives loaded now (room, effects, config, sounds).
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsState(JNIEnv* env, jclass, jlong rooms) {
+    try {
+        if (rooms == 0) return nullptr;
+        const BaseRooms& all = *rooms_of(rooms);
+        std::vector<std::string> out{all.text(), std::to_string(all.chosen()), std::to_string(all.spawn())};
+        for (int number = 1; number <= BaseRooms::count; ++number) out.push_back(all.room(number));
+        for (jint part = 0; is_room_part(part); ++part) out.push_back(dmcresource::spider::loaded_room_part(static_cast<RoomPart>(part)));
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsChoose(JNIEnv*, jclass, jlong rooms, jint number) {
+    if (rooms != 0) (void)rooms_of(rooms)->choose(number);
+}
+
+// Clears what is drawn; {part, "", handle} for each archive the number keeps.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsStart(JNIEnv* env, jclass, jlong rooms) {
+    try {
+        std::vector<std::string> out;
+        if (rooms != 0) {
+            const SessionLock jni_lock{session_mutex()};
+            push_steps(out, rooms_of(rooms)->start());
+        }
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// {"1" = loaded, message, then part, file, handle of each archive that comes with it}.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsLoad(JNIEnv* env, jclass, jlong rooms, jlong library, jint part, jstring name,
+                                                            jstring handle, jstring folder, jint fd, jboolean keep) {
+    try {
+        if (rooms == 0 || !is_room_part(part) || fd < 0) return nullptr;
+        const ReadOnlyMap mapped(fd);
+        const std::string file = to_utf8(env, name), kept = to_utf8(env, handle), near = to_utf8(env, folder);
+        const auto load = [&] {
+            return rooms_of(rooms)->load(static_cast<RoomPart>(part), file, kept, near, mapped.valid() ? mapped.data() : nullptr,
+                                         mapped.valid() ? mapped.size() : 0U, keep == JNI_TRUE,
+                                         library != 0 ? reinterpret_cast<dmcresource::spider::GameLibrary*>(static_cast<std::intptr_t>(library)) : nullptr);
+        };
+        BaseRooms::Loaded done;
+        if (static_cast<RoomPart>(part) == RoomPart::config) {
+            const SessionLock jni_lock{session_mutex()};
+            done = load();
+        } else {
+            done = load();  // a big room takes a while: the view goes on
+        }
+        std::vector<std::string> out{done.ok ? "1" : "0", done.message};
+        push_steps(out, done.next);
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// Part -1: the room and all of its archives.
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsRemove(JNIEnv*, jclass, jlong rooms, jint part) {
+    if (rooms == 0) return;
+    const SessionLock jni_lock{session_mutex()};
+    if (part < 0) rooms_of(rooms)->clear();
+    else if (is_room_part(part)) rooms_of(rooms)->remove(static_cast<RoomPart>(part));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsSetSpawn(JNIEnv*, jclass, jlong rooms, jint index) {
+    if (rooms != 0) rooms_of(rooms)->set_spawn(index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_baseRoomsStand(JNIEnv*, jclass, jlong rooms) {
+    if (rooms == 0) return;
+    const SessionLock jni_lock{session_mutex()};
+    rooms_of(rooms)->stand();
 }
 
 // Where the HUD draws a stick's knob for a finger offset (px): {dx, dy}.
