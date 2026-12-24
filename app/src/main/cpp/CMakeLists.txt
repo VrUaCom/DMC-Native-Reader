@@ -261,13 +261,25 @@ endif()
 # the Windows Media decoders and linked statically. third_party/ffmpeg.
 option(DMC_NATIVE_READER_FFMPEG "Decode WMV movies with a minimal FFmpeg" ON)
 set(DMC_NATIVE_READER_FFMPEG_LIBS "")
-if(DMC_NATIVE_READER_FFMPEG AND NOT MSVC)
+if(DMC_NATIVE_READER_FFMPEG AND WIN32)
+    # configure is a shell script: MSYS2's bash runs it (with its make), never
+    # the bash of WSL that Windows keeps in System32.
+    if(MSVC)
+        find_program(DMC_BASH NAMES bash PATHS C:/msys64/usr/bin $ENV{MSYS2_ROOT}/usr/bin NO_DEFAULT_PATH)
+    else()
+        find_program(DMC_BASH NAMES bash)
+    endif()
+    if(NOT DMC_BASH)
+        message(WARNING "MSYS2's bash was not found: WMV movies will not play in this build")
+        set(DMC_NATIVE_READER_FFMPEG OFF)
+    endif()
+endif()
+if(DMC_NATIVE_READER_FFMPEG)
     include(ExternalProject)
     set(DMC_FFMPEG_VERSION 7.1.1)
     set(DMC_FFMPEG_SHA256 733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1)
     set(DMC_FFMPEG_INSTALL ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-install)
     set(DMC_FFMPEG_CONFIGURE
-        --prefix=${DMC_FFMPEG_INSTALL}
         --disable-everything --disable-programs --disable-doc --disable-network
         --disable-autodetect --disable-avdevice --disable-swscale --disable-swresample
         --disable-postproc --disable-avfilter --disable-debug
@@ -275,8 +287,19 @@ if(DMC_NATIVE_READER_FFMPEG AND NOT MSVC)
         --enable-demuxer=asf
         --enable-decoder=wmv1,wmv2,wmv3,vc1,msmpeg4v3,wmav1,wmav2,wmapro
         --enable-parser=vc1
-        --cc=${CMAKE_C_COMPILER}
     )
+    if(MSVC)
+        list(APPEND DMC_FFMPEG_CONFIGURE --toolchain=msvc --target-os=win64 --arch=x86_64)
+        # The same C runtime as the core.
+        if(NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL")
+            list(APPEND DMC_FFMPEG_CONFIGURE --extra-cflags=-MD)
+        endif()
+    else()
+        list(APPEND DMC_FFMPEG_CONFIGURE --cc=${CMAKE_C_COMPILER})
+        if(WIN32)
+            list(APPEND DMC_FFMPEG_CONFIGURE --target-os=mingw32 --arch=x86_64)
+        endif()
+    endif()
     if(ANDROID)
         if(ANDROID_ABI STREQUAL "arm64-v8a")
             set(_dmc_ffmpeg_arch aarch64)
@@ -298,7 +321,9 @@ if(DMC_NATIVE_READER_FFMPEG AND NOT MSVC)
     else()
         list(APPEND DMC_FFMPEG_CONFIGURE --disable-x86asm)
     endif()
-    find_program(DMC_MAKE NAMES gmake make REQUIRED)
+    if(NOT WIN32)
+        find_program(DMC_MAKE NAMES gmake make REQUIRED)
+    endif()
     if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
         # The same minimum macOS as the core, or the linker warns on every object.
         list(APPEND DMC_FFMPEG_CONFIGURE
@@ -309,14 +334,25 @@ if(DMC_NATIVE_READER_FFMPEG AND NOT MSVC)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
         list(APPEND _dmc_ffmpeg_download_options DOWNLOAD_EXTRACT_TIMESTAMP ON)
     endif()
+    if(WIN32)
+        set(_dmc_ffmpeg_steps
+            BUILD_IN_SOURCE ON
+            CONFIGURE_COMMAND ""
+            BUILD_COMMAND ${DMC_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/build.sh
+                <SOURCE_DIR> ${DMC_FFMPEG_INSTALL} ${DMC_FFMPEG_CONFIGURE}
+            INSTALL_COMMAND "")
+    else()
+        set(_dmc_ffmpeg_steps
+            CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=${DMC_FFMPEG_INSTALL} ${DMC_FFMPEG_CONFIGURE}
+            BUILD_COMMAND ${DMC_MAKE} -j8
+            INSTALL_COMMAND ${DMC_MAKE} install)
+    endif()
     ExternalProject_Add(dmc_ffmpeg
         URL https://ffmpeg.org/releases/ffmpeg-${DMC_FFMPEG_VERSION}.tar.xz
         URL_HASH SHA256=${DMC_FFMPEG_SHA256}
         ${_dmc_ffmpeg_download_options}
         PREFIX ${CMAKE_CURRENT_BINARY_DIR}/ffmpeg
-        CONFIGURE_COMMAND <SOURCE_DIR>/configure ${DMC_FFMPEG_CONFIGURE}
-        BUILD_COMMAND ${DMC_MAKE} -j8
-        INSTALL_COMMAND ${DMC_MAKE} install
+        ${_dmc_ffmpeg_steps}
         BUILD_BYPRODUCTS
             ${DMC_FFMPEG_INSTALL}/lib/libavformat.a
             ${DMC_FFMPEG_INSTALL}/lib/libavcodec.a
@@ -338,7 +374,12 @@ add_library(dmc_native_reader_core STATIC
 )
 if(DMC_NATIVE_READER_FFMPEG_LIBS)
     target_compile_definitions(dmc_native_reader_core PRIVATE DMC_NATIVE_READER_FFMPEG=1)
-    target_link_libraries(dmc_native_reader_core PRIVATE ${DMC_NATIVE_READER_FFMPEG_LIBS} m)
+    target_link_libraries(dmc_native_reader_core PRIVATE ${DMC_NATIVE_READER_FFMPEG_LIBS})
+    if(WIN32)
+        target_link_libraries(dmc_native_reader_core PRIVATE bcrypt)
+    else()
+        target_link_libraries(dmc_native_reader_core PRIVATE m)
+    endif()
 endif()
 add_library(DMCNativeReader::Core ALIAS dmc_native_reader_core)
 

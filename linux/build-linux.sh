@@ -37,7 +37,7 @@ fi
 
 cmake -S "$repo/app/src/main/cpp" -B "$build" \
     -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}" \
-    -DDMC_NATIVE_READER_FFMPEG="${DMC_FFMPEG:-OFF}" \
+    -DDMC_NATIVE_READER_FFMPEG="${DMC_FFMPEG:-ON}" \
     -DDMC_NATIVE_READER_BUILD_TESTS="$BUILD_TESTS"
 
 echo "== Building binaries (-j $jobs)"

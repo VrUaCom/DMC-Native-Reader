@@ -125,8 +125,6 @@ public final class NativeBridge {
     public static native String fileHealth(long handle, String filename);
     /** The archives that come with the stage of a file name: {effect bank, configuration}, or empty. */
     public static native String[] stageArchives(String filename);
-    /** After a new base room: {"1" keep effects, "1" keep config, effects to find, config to find}. */
-    public static native String[] roomChange(String room, String effects, String config);
     /** The stage a base room preset holds ("st001"; "" none). */
     public static native String presetLabel(String room);
     /** The spawn points (POS) of the base room's configuration, by title. */
@@ -299,9 +297,21 @@ public final class NativeBridge {
     public static native String[] collisionReport(long handle, boolean attack);
     /** {framing distance at dolly 0 (model units), largest dolly} of the session. */
     public static native float[] cameraMetrics(long handle);
-    /** Builds the viewer room from a stage archive; its summary, or null. */
-    public static native String loadRoom(int fd, String filename);
-    public static native void clearRoom();
+    /** The five base rooms and what each keeps, from the text stored before. One worker calls these. */
+    public static native long baseRoomsNew(String text);
+    public static native void baseRoomsFree(long rooms);
+    /** {text to store, chosen number, its spawn point, the rooms' handles 1..5, the four archives loaded now}. */
+    public static native String[] baseRoomsState(long rooms);
+    public static native void baseRoomsChoose(long rooms, int number);
+    /** Clears what is drawn; part, "", handle of each archive the chosen number keeps. */
+    public static native String[] baseRoomsStart(long rooms);
+    /** {"1" = loaded, message, then part, file, handle of each archive that comes with it}. */
+    public static native String[] baseRoomsLoad(long rooms, long library, int part, String name, String handle, String folder,
+                                                int fd, boolean keep);
+    public static native void baseRoomsRemove(long rooms, int part);
+    public static native void baseRoomsSetSpawn(long rooms, int index);
+    /** The model onto the kept spawn point. */
+    public static native void baseRoomsStand(long rooms);
     public static native int roomSpotCount();
     /** The base room's next place: "<spawn|floor>\t<index>\t<count>\t<title>", empty when none. */
     public static native String nextBaseSpot();

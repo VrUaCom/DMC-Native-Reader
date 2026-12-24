@@ -53,7 +53,7 @@ public:
     // first. After the last one is loaded: stand().
     [[nodiscard]] std::vector<Step> start();
     // One archive. `keep`: the user picked it, so the number keeps it (a new
-    // room starts over: its spawn point and parts go). A room's own effects,
+    // room starts over: its spawn point goes, and the parts that do not stay). A room's own effects,
     // configuration and sounds come back in `next`, but for those that stay,
     // were picked by hand or were removed.
     [[nodiscard]] Loaded load(RoomPart part, std::string_view name, std::string_view handle, std::string_view folder,

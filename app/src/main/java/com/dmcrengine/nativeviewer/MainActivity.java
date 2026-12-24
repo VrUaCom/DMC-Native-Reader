@@ -54,10 +54,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_ADD_PAC = 1011;
     private static final int REQUEST_ROOM = 1012;
     private static final int REQUEST_ROOM_EFFECTS = 1014;
-    private static final String PREF_EFFECTS_NAME = "room.effects.name";
     private static final String EFFECTS_FILE = "room_effects.bin";
     /** The base room's stage configuration (stNNNcfg.pac), kept like the room and its effects. */
-    private static final String PREF_CONFIG_NAME = "room.config.name";
     private static final String CONFIG_FILE = "room_config.bin";
     /**
      * Which set a picked effect bank or configuration goes to: 0 the base
@@ -72,21 +70,17 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_GAME_FOLDER = 1018;
     /**
      * Five base rooms to switch between (Settings → Base room 1-5). Each keeps
-     * its own room, effect bank, configuration and spawn point; base room 1
-     * keeps the names the single base room had before.
+     * its own room, effect bank, configuration, sounds and spawn point.
      */
-    private static final String PREF_ROOM_PRESET = "room.preset";
-    private static final int ROOM_PRESETS = 5;
-    /** The spawn point (POS index) the model stands on in the base room; -1 the room's own spot. */
-    private static final String PREF_SPAWN = "room.spawn";
+    /** What the five rooms keep, as the core's text (NativeBridge.baseRooms*). */
+    private static final String PREF_BASE_ROOMS = "base.rooms";
+    private static final int ROOM_PRESETS = RoomCopies.ROOMS;
     /** The game folder (a document tree): where the archives of a picked stage are looked for. */
     private static final String PREF_GAME_FOLDER = "game.folder";
     /** What ☰ opens: the panel on the left, or the files full screen. */
     private static final String PREF_FILES_FULL_SCREEN = "files.fullScreen";
     private static final String PREFS = "viewer";
-    private static final String PREF_ROOM_NAME = "room.name";
     private static final String PREF_ROOM_SHOWN = "room.shown";
-    private static final String ROOM_FILE = "room.bin";
     private static final int REQUEST_STAGE_MOTION = 1006;
     private static final int REQUEST_STAGE_TEXTURE = 1007;
     private static final int REQUEST_STAGE_PHYSICS = 1008;
@@ -97,7 +91,6 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_COMMON_EFFECTS = 1021;
     private static final int REQUEST_TEXTURE_OVER = 1022;
     private static final int REQUEST_TEXTURE_EXPORT = 1023;
-    private static final String PREF_SOUNDS_NAME = "room.sounds.name";
     private static final String SOUNDS_FILE = "room_sounds.bin";
     private static final String PREF_COMMON_NAME = "effects.common.name";
     private static final String COMMON_FILE = "common_effects.bin";
@@ -293,7 +286,7 @@ public final class MainActivity extends Activity {
         final String closedReport = CrashReports.collect(this,
                 BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")", nativeBuildIdentity(),
                 recentDiagnostics(8));
-        loadRoomPreset(null);
+        openBaseRooms();
         restoreCommonEffects();
         testCrashKind = testCrashKind(getIntent());
         // One window for both: the report and, if the file of this start is
@@ -1046,92 +1039,161 @@ public final class MainActivity extends Activity {
     private boolean roomLoaded;
     private String roomName = "";
 
-    private String effectsName = "";
-    private String effectsDetail = "";
-
-    private File effectsFile() {
-        return new File(getFilesDir(), presetFile(EFFECTS_FILE));
-    }
-
-    // ---- Base room presets 1-5: each keeps its files and names apart.
-
-    private int roomPreset() {
-        return Math.max(1, Math.min(ROOM_PRESETS, prefs().getInt(PREF_ROOM_PRESET, 1)));
-    }
-
-    /** A base room setting of the chosen preset ("room.name" → "room.p2.name"; base room 1 as before). */
-    private String presetPref(String key) {
-        return presetPref(key, roomPreset());
-    }
-
-    private static String presetPref(String key, int preset) {
-        return preset == 1 ? key : "room.p" + preset + key.substring("room".length());
-    }
-
-    /** A base room file of the chosen preset ("room.bin" → "room_p2.bin"). */
-    private String presetFile(String file) {
-        final int preset = roomPreset();
-        return preset == 1 ? file : "room_p" + preset + file.substring("room".length());
-    }
+    // ---- Base rooms 1-5. What each keeps, what comes and goes with a room is
+    // the core's (NativeBridge.baseRooms*); here are the copies of the files.
 
     /**
-     * Single worker for the base room's loads and clears, so a switch of
-     * preset never interleaves with the one before it.
+     * The one worker that touches the base rooms, so a switch of room never
+     * interleaves with the one before it.
      */
     private final java.util.concurrent.ExecutorService roomWork =
             java.util.concurrent.Executors.newSingleThreadExecutor();
+    private long baseRooms;  // the worker's
+    private int roomChosen = 1;
+    private int roomSpawn = -1;
+    private final String[] roomHandles = {"", "", "", "", ""};
 
-    /**
-     * Loads the chosen preset's room, effect bank and configuration (what
-     * is kept of them), then puts the model on its spawn point.
-     */
-    private void loadRoomPreset(Runnable then) {
-        final int preset = roomPreset();
-        final File room = roomFile(), effects = effectsFile(), config = stageConfigFile();
-        final String roomKey = prefs().getString(presetPref(PREF_ROOM_NAME), null);
-        final String effectsKey = prefs().getString(presetPref(PREF_EFFECTS_NAME), null);
-        final String configKey = prefs().getString(presetPref(PREF_CONFIG_NAME), null);
-        final File sounds = soundsFile();
-        final String soundsKey = prefs().getString(presetPref(PREF_SOUNDS_NAME), null);
+    private int roomPreset() {
+        return roomChosen;
+    }
+
+    /** The archive a base room keeps, "" none. */
+    private String roomKept(int room) {
+        return RoomCopies.nameOf(roomHandles[room - 1]);
+    }
+
+    /** At start: the chosen room comes back. */
+    private void openBaseRooms() {
+        final String stored = prefs().getString(PREF_BASE_ROOMS, null);
+        final java.util.Map<String, ?> old = prefs().getAll();
+        roomStep(() -> {
+            baseRooms = NativeBridge.baseRoomsNew(stored != null ? stored : RoomCopies.oldText(old::get, getFilesDir()));
+            loadKeptRoom();
+            return null;
+        }, null);
+    }
+
+    /** Work on the base rooms, off the UI thread; then what they are now is stored and shown. */
+    private void roomStep(java.util.function.Supplier<String> work, Runnable then) {
         roomWork.execute(() -> {
-            NativeBridge.clearRoomSounds(0);
-            if (soundsKey != null && sounds.isFile()) loadSoundsFile(sounds, soundsKey, 0);
-            NativeBridge.clearRoom();
-            NativeBridge.clearRoomEffects(0);
-            NativeBridge.clearStageConfig(0);
-            final String roomDone = roomKey != null && room.isFile() ? loadRoomFile(room, roomKey) : null;
-            final String effectsDone = effectsKey != null && effects.isFile()
-                    ? loadEffectsFile(effects, effectsKey, 0) : null;
-            if (configKey != null && config.isFile()) loadStageConfigFile(config, configKey, 0);
+            final String message = work.get();
+            final String[] state = NativeBridge.baseRoomsState(baseRooms);
+            if (state == null || state.length < 12) return;
+            prefs().edit().putString(PREF_BASE_ROOMS, state[0]).apply();
+            RoomCopies.dropUnused(state[0], getFilesDir());
             runOnUiThread(() -> {
-                if (preset != roomPreset()) return;  // switched again meanwhile
-                roomLoaded = roomDone != null;
-                roomName = roomLoaded ? roomKey : "";
-                roomDetail = roomLoaded ? roomDone : "";
-                effectsName = effectsDone != null ? effectsKey : "";
-                effectsDetail = effectsDone != null ? effectsDone : "";
-                applySpawn();
+                roomChosen = Integer.parseInt(state[1]);
+                roomSpawn = Integer.parseInt(state[2]);
+                System.arraycopy(state, 3, roomHandles, 0, ROOM_PRESETS);
+                roomName = state[8];
+                roomLoaded = !roomName.isEmpty();
                 renderView.setRoomVisible(roomLoaded && roomShown());
                 renderView.refreshRoom();
+                refreshBlackWidowState();
                 applyResourceUiState();
+                if (message != null && !message.isEmpty()) notice(message, Toast.LENGTH_LONG);
                 if (then != null) then.run();
             });
         });
     }
 
+    /** Worker: everything the chosen room keeps, then the model on its spawn point. */
+    private void loadKeptRoom() {
+        final String[] steps = NativeBridge.baseRoomsStart(baseRooms);
+        for (int i = 0; steps != null && i + 2 < steps.length; i += 3) {
+            final String handle = steps[i + 2];
+            final File copy = new File(getFilesDir(), RoomCopies.fileOf(handle));
+            loadRoomFile(copy, Integer.parseInt(steps[i]), RoomCopies.nameOf(handle), handle, "", 0L, false);
+        }
+        NativeBridge.baseRoomsStand(baseRooms);
+    }
+
+    private String[] loadRoomFile(File file, int part, String name, String handle, String folder, long library, boolean keep) {
+        try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            return NativeBridge.baseRoomsLoad(baseRooms, library, part, name, handle, folder, pfd.getFd(), keep);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** An archive picked for the base room, and those that come with a room. */
+    private void pickRoomPart(int part, Uri uri) {
+        final String name = displayName(uri);
+        final boolean folder = gameFolder() != null;
+        if (part == RoomCopies.ROOM) {
+            notice("Room: loading " + name + "\u2026", Toast.LENGTH_SHORT);
+            prefs().edit().putBoolean(PREF_ROOM_SHOWN, true).apply();
+        }
+        roomStep(() -> {
+            final StringBuilder found = new StringBuilder(), missing = new StringBuilder();
+            final long library;
+            synchronized (gameIndexLock) {
+                library = part == RoomCopies.ROOM && folder ? gameLibrary() : 0L;
+            }
+            String text = copyRoomPart(part, uri, name, library, found, missing);
+            NativeBridge.baseRoomsStand(baseRooms);
+            if (found.length() > 0) text += "\nLoaded with it: " + found.substring(2);
+            if (missing.length() > 0) text += "\nNot in the game folder: " + missing.substring(2);
+            if (part == RoomCopies.ROOM && !folder) text += "\nSettings \u2192 Game folder finds its effects, configuration and sounds";
+            return text;
+        }, null);
+    }
+
+    /** Worker: the file is copied, loaded and kept; the core's line about it. */
+    @SuppressWarnings("ResultOfMethodCallIgnored")
+    private String copyRoomPart(int part, Uri uri, String name, long library, StringBuilder found, StringBuilder missing) {
+        final int room = Integer.parseInt(NativeBridge.baseRoomsState(baseRooms)[1]);
+        final File partial = new File(getFilesDir(), "room_part" + part + ".part");
+        if (!copyDocument(uri, partial)) {
+            partial.delete();
+            return "Could not read " + name + ".";
+        }
+        final String[] done = loadRoomFile(partial, part, name, RoomCopies.handle(room, part, name), folderOf(uri), library, true);
+        if (done == null || done.length < 2 || !"1".equals(done[0])) {
+            partial.delete();
+            return done == null || done.length < 2 ? "Could not read " + name + "." : done[1];
+        }
+        final File copy = new File(getFilesDir(), RoomCopies.file(room, part));
+        copy.delete();
+        partial.renameTo(copy);
+        for (int i = 2; i + 2 < done.length; i += 3) {
+            final int next = Integer.parseInt(done[i]);
+            if (done[i + 2].isEmpty()) {
+                missing.append(", ").append(done[i + 1]);
+            } else {
+                copyRoomPart(next, Uri.parse(done[i + 2]), done[i + 1], 0L, found, missing);
+                found.append(", ").append(done[i + 1]);
+            }
+        }
+        return done[1];
+    }
+
+    private void removeRoomPart(int part, String message) {
+        roomStep(() -> {
+            NativeBridge.baseRoomsRemove(baseRooms, part);
+            return message;
+        }, null);
+    }
+
     private void switchRoomPreset(int preset, Runnable then) {
         if (preset == roomPreset()) return;
-        prefs().edit().putInt(PREF_ROOM_PRESET, preset).apply();
-        loadRoomPreset(() -> {
+        roomStep(() -> {
+            NativeBridge.baseRoomsChoose(baseRooms, preset);
+            loadKeptRoom();
+            return null;
+        }, () -> {
             notice("Base room " + preset + ": " + (roomLoaded ? roomName : "empty"), Toast.LENGTH_SHORT);
             if (then != null) then.run();
         });
     }
 
-    /** The model stands on the preset's chosen spawn point (if its configuration has it). */
-    private void applySpawn() {
-        final int index = prefs().getInt(presetPref(PREF_SPAWN), -1);
-        if (roomLoaded && index >= 0) NativeBridge.placeAtSpawn(index);
+    /** The spawn point the model stands on whenever this base room is loaded; -1: the room's own spot. */
+    private void keepSpawn(int index) {
+        roomSpawn = index;
+        roomStep(() -> {
+            NativeBridge.baseRoomsSetSpawn(baseRooms, index);
+            return null;
+        }, null);
     }
 
     /** Spawn point list of the base room's configuration; the pick is kept with the preset. */
@@ -1144,8 +1206,8 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Spawn point")
                 .setItems(items, (d, which) -> {
-                    prefs().edit().putInt(presetPref(PREF_SPAWN), which - 1).apply();
-                    if (which == 0) NativeBridge.placeAtSpawn(-1); else applySpawn();
+                    keepSpawn(which - 1);
+                    NativeBridge.placeAtSpawn(which - 1);
                     // The view's reset is the game's camera for a spawn point
                     // (the core's stage_start_view), the usual one otherwise.
                     renderView.resetView();
@@ -1362,10 +1424,6 @@ public final class MainActivity extends Activity {
         final String[] wanted = NativeBridge.stageArchives(name);
         if (wanted == null || wanted.length < 3 || (!wantEffects && !wantConfig && !wantSounds)) return;
         if (gameFolder() == null) {
-            if (slot == 0) {
-                notice("Set Settings → Game folder to find " + wanted[0] + ", " + wanted[1] + " and " + wanted[2]
-                        + " automatically", Toast.LENGTH_LONG);
-            }
             return;
         }
         final long handle = session;
@@ -1414,16 +1472,6 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_ROOM_EFFECTS);
     }
 
-    /** The base room's effect bank is gone, also for the next start. */
-    private void forgetRoomEffects() {
-        NativeBridge.clearRoomEffects(0);
-        effectsName = "";
-        effectsDetail = "";
-        //noinspection ResultOfMethodCallIgnored
-        effectsFile().delete();
-        prefs().edit().remove(presetPref(PREF_EFFECTS_NAME)).apply();
-    }
-
     /** The opened stage's effect bank is gone, also when it opens again. */
     private void forgetStageEffects() {
         NativeBridge.clearRoomEffects(1);
@@ -1441,20 +1489,31 @@ public final class MainActivity extends Activity {
                 if (slot == 0) roomRemove();
                 break;
             case CompanionMenu.STAGE_EFFECTS:
-                if (slot == 0) forgetRoomEffects(); else forgetStageEffects();
+                if (slot == 0) {
+                    removeRoomPart(RoomCopies.EFFECTS, "Stage effects removed");
+                    break;
+                }
+                forgetStageEffects();
                 renderView.refreshRoom();
                 notice("Stage effects removed", Toast.LENGTH_SHORT);
                 break;
             case CompanionMenu.STAGE_CONFIG_LOAD:
+                if (slot == 0) {
+                    removeRoomPart(RoomCopies.CONFIG, "Stage config removed");
+                    break;
+                }
                 NativeBridge.clearStageConfig(slot);
                 forgetStageConfig(slot);
-                if (slot == 0) prefs().edit().remove(presetPref(PREF_SPAWN)).apply();
                 renderView.refreshRoom();
                 refreshBlackWidowState();
                 notice("Stage config removed", Toast.LENGTH_SHORT);
                 break;
             case CompanionMenu.STAGE_OPS_SOUND:
                 stopSound();
+                if (slot == 0) {
+                    removeRoomPart(RoomCopies.SOUNDS, "Stage sounds removed");
+                    break;
+                }
                 forgetRoomSounds(slot);
                 applyResourceUiState();
                 notice("Stage sounds removed", Toast.LENGTH_SHORT);
@@ -1483,13 +1542,14 @@ public final class MainActivity extends Activity {
      * and loads it into the base room's set, or the opened stage's.
      */
     private void chooseRoomEffects(Uri uri, int slot) {
+        if (slot == 0) {
+            pickRoomPart(RoomCopies.EFFECTS, uri);
+            return;
+        }
         final String name = displayName(uri);
-        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
-        final File baseTarget = effectsFile();
-        final String basePref = presetPref(PREF_EFFECTS_NAME);
+        final String stem = session != 0 ? NativeBridge.stageStem(session) : "";
         new Thread(() -> {
-            final File target = slot == 0 ? baseTarget
-                    : (stem.isEmpty() ? null : stageOpsFile(stem, "effect"));
+            final File target = stem.isEmpty() ? null : stageOpsFile(stem, "effect");
             final File partial = new File(getFilesDir(), EFFECTS_FILE + ".part");
             boolean copied = false;
             try (java.io.InputStream in = getContentResolver().openInputStream(uri);
@@ -1515,28 +1575,20 @@ public final class MainActivity extends Activity {
                 target.delete();
                 //noinspection ResultOfMethodCallIgnored
                 partial.renameTo(target);
-                prefs().edit().putString(slot == 0 ? basePref : stageOpsPref(stem, "effect"), name).apply();
+                prefs().edit().putString(stageOpsPref(stem, "effect"), name).apply();
             } else {
                 //noinspection ResultOfMethodCallIgnored
                 partial.delete();
             }
             runOnUiThread(() -> {
-                if (slot == 0) {
-                    effectsName = name;
-                    effectsDetail = detail;
-                }
                 renderView.refreshRoom();
-                notice((slot == 0 ? "Base room effects: " : "Stage effects: ") + name + " (" + detail + ")",
+                notice("Stage effects: " + name + " (" + detail + ")",
                         Toast.LENGTH_LONG);
             });
         }).start();
     }
 
     // ---- The stage's sound bank (snd_rNNN.pac), the common effects.
-
-    private File soundsFile() {
-        return new File(getFilesDir(), presetFile(SOUNDS_FILE));
-    }
 
     private static String loadSoundsFile(File file, String name, int slot) {
         try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
@@ -1575,10 +1627,14 @@ public final class MainActivity extends Activity {
 
     /** A sound bank for the base room's set or the opened stage's, kept for the next start. */
     private void chooseRoomSounds(Uri uri, int slot) {
+        if (slot == 0) {
+            pickRoomPart(RoomCopies.SOUNDS, uri);
+            return;
+        }
         final String name = displayName(uri);
-        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
-        final File target = slot == 0 ? soundsFile() : stem.isEmpty() ? null : stageOpsFile(stem, "snd");
-        final String key = slot == 0 ? presetPref(PREF_SOUNDS_NAME) : stageOpsPref(stem, "snd");
+        final String stem = session != 0 ? NativeBridge.stageStem(session) : "";
+        final File target = stem.isEmpty() ? null : stageOpsFile(stem, "snd");
+        final String key = stageOpsPref(stem, "snd");
         new Thread(() -> {
             final File partial = new File(getFilesDir(), SOUNDS_FILE + ".part");
             final String detail = copyDocument(uri, partial) ? loadSoundsFile(partial, name, slot) : null;
@@ -1589,17 +1645,17 @@ public final class MainActivity extends Activity {
                 prefs().edit().putString(key, name).apply();
             }
             runOnUiThread(() -> notice(detail == null ? "Stage sounds: " + name + " is not a sound bank"
-                    : (slot == 0 ? "Base room sounds: " : "Stage sounds: ") + name + " (" + detail + ")", Toast.LENGTH_LONG));
+                    : "Stage sounds: " + name + " (" + detail + ")", Toast.LENGTH_LONG));
         }).start();
     }
 
     private void forgetRoomSounds(int slot) {
         NativeBridge.clearRoomSounds(slot);
-        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
-        if (slot == 1 && stem.isEmpty()) return;
+        final String stem = session != 0 ? NativeBridge.stageStem(session) : "";
+        if (stem.isEmpty()) return;
         //noinspection ResultOfMethodCallIgnored
-        (slot == 0 ? soundsFile() : stageOpsFile(stem, "snd")).delete();
-        prefs().edit().remove(slot == 0 ? presetPref(PREF_SOUNDS_NAME) : stageOpsPref(stem, "snd")).apply();
+        stageOpsFile(stem, "snd").delete();
+        prefs().edit().remove(stageOpsPref(stem, "snd")).apply();
     }
 
     /** The sounds of a slot's bank; the picked one plays. */
@@ -1843,15 +1899,9 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private File roomFile() {
-        return new File(getFilesDir(), presetFile(ROOM_FILE));
-    }
-
     private boolean roomShown() {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_ROOM_SHOWN, true);
     }
-
-    private String roomDetail = "";
 
     private android.content.SharedPreferences prefs() {
         return getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -1954,11 +2004,11 @@ public final class MainActivity extends Activity {
         if (parts.length < 4) return;
         final int index = Integer.parseInt(parts[1]);
         if ("spawn".equals(parts[0])) {
-            prefs().edit().putInt(presetPref(PREF_SPAWN), index).apply();
+            keepSpawn(index);
             renderView.resetView();
             notice(parts[3] + " (" + (index + 1) + " / " + parts[2] + ") \u00b7 the game's camera", Toast.LENGTH_SHORT);
         } else {
-            prefs().edit().putInt(presetPref(PREF_SPAWN), -1).apply();
+            keepSpawn(-1);
             notice(parts[3] + " / " + parts[2], Toast.LENGTH_SHORT);
         }
         renderView.refreshRoom();
@@ -1972,16 +2022,7 @@ public final class MainActivity extends Activity {
     }
 
     private void roomRemove() {
-        NativeBridge.clearRoom();
-        roomLoaded = false;
-        roomName = "";
-        roomDetail = "";
-        //noinspection ResultOfMethodCallIgnored
-        roomFile().delete();
-        prefs().edit().remove(presetPref(PREF_ROOM_NAME)).apply();
-        renderView.setRoomVisible(false);
-        applyResourceUiState();
-        notice("Room removed: plain floor", Toast.LENGTH_SHORT);
+        removeRoomPart(RoomCopies.ROOM, "Room removed: plain floor");
     }
 
     /** One setting: a label and a row of choices, the stored one highlighted. */
@@ -2299,7 +2340,7 @@ public final class MainActivity extends Activity {
         presets.setPadding(0, dp(8), 0, dp(4));
         for (int preset = 1; preset <= ROOM_PRESETS; ++preset) {
             final int number = preset;
-            final String held = prefs().getString(presetPref(PREF_ROOM_NAME, preset), null);
+            final String held = roomKept(preset).isEmpty() ? null : roomKept(preset);
             final String heldStage = held == null ? null : NativeBridge.presetLabel(held);
             final String stem = heldStage == null ? "" : heldStage;
             final SpannableStringBuilder label = new SpannableStringBuilder(String.valueOf(preset));
@@ -2364,7 +2405,7 @@ public final class MainActivity extends Activity {
             // Where the model stands: a spawn point (POS) of the configuration.
             final String[] spawns = NativeBridge.baseSpawnPoints();
             if (spawns != null && spawns.length > 0) {
-                final int chosen = prefs().getInt(presetPref(PREF_SPAWN), -1);
+                final int chosen = roomSpawn;
                 addAction.accept("\ud83d\udccd Spawn point: "
                                 + (chosen >= 0 && chosen < spawns.length ? spawns[chosen] : "the room's own spot") + "  \u25b8",
                         () -> chooseSpawnPoint(() -> { dialog.dismiss(); showSettingsDialog(); }));
@@ -2643,10 +2684,12 @@ public final class MainActivity extends Activity {
      * action as a descriptor.
      */
     private void loadStageConfig(Uri uri, int slot) {
+        if (slot == 0) {
+            pickRoomPart(RoomCopies.CONFIG, uri);
+            return;
+        }
         final String name = displayName(uri);
-        final String stem = slot == 1 && session != 0 ? NativeBridge.stageStem(session) : "";
-        final File baseTarget = stageConfigFile();
-        final String basePref = presetPref(PREF_CONFIG_NAME);
+        final String stem = session != 0 ? NativeBridge.stageStem(session) : "";
         new Thread(() -> {
             // Read through the same descriptor the picker hands out (file:// or
             // content://), as every other file the Reader opens.
@@ -2667,12 +2710,11 @@ public final class MainActivity extends Activity {
             }
             ActionOutcome outcome = copied ? loadStageConfigFile(partial, name, slot) : null;
             if (outcome != null && outcome.ok) {
-                final File target = slot == 0 ? baseTarget
-                        : (stem.isEmpty() ? null : stageOpsFile(stem, "cfg"));
+                final File target = stem.isEmpty() ? null : stageOpsFile(stem, "cfg");
                 if (target != null) {
                     //noinspection ResultOfMethodCallIgnored
                     partial.renameTo(target);
-                    prefs().edit().putString(slot == 0 ? basePref : stageOpsPref(stem, "cfg"), name).apply();
+                    prefs().edit().putString(stageOpsPref(stem, "cfg"), name).apply();
                 } else {
                     //noinspection ResultOfMethodCallIgnored
                     partial.delete();
@@ -2691,14 +2733,9 @@ public final class MainActivity extends Activity {
             final ActionOutcome shown = outcome;
             runOnUiThread(() -> {
                 handleOutcome(shown);
-                if (slot == 0) applySpawn();
                 renderView.refreshRoom();
             });
         }).start();
-    }
-
-    private File stageConfigFile() {
-        return new File(getFilesDir(), presetFile(CONFIG_FILE));
     }
 
     private static ActionOutcome loadStageConfigFile(File file, String name, int slot) {
@@ -2711,12 +2748,6 @@ public final class MainActivity extends Activity {
 
     /** The configuration was removed from a set: it no longer comes back. */
     private void forgetStageConfig(int slot) {
-        if (slot == 0) {
-            //noinspection ResultOfMethodCallIgnored
-            stageConfigFile().delete();
-            prefs().edit().remove(presetPref(PREF_CONFIG_NAME)).apply();
-            return;
-        }
         final String stem = session != 0 ? NativeBridge.stageStem(session) : "";
         if (stem.isEmpty()) return;
         //noinspection ResultOfMethodCallIgnored
@@ -4222,81 +4253,9 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Copies the picked stage into app storage (it is reloaded on start). */
+    /** The picked stage as the base room. */
     private void chooseRoom(Uri uri) {
-        final String name = displayName(uri);
-        notice("Room: loading " + name + "\u2026", Toast.LENGTH_SHORT);
-        final File target = roomFile();
-        final String roomPref = presetPref(PREF_ROOM_NAME);
-        new Thread(() -> {
-            final File partial = new File(getFilesDir(), ROOM_FILE + ".part");
-            boolean copied = false;
-            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
-                 OutputStream out = new java.io.FileOutputStream(partial)) {
-                if (in != null) {
-                    byte[] buffer = new byte[1 << 16];
-                    int read;
-                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
-                    copied = true;
-                }
-            } catch (Exception ignored) {
-                copied = false;
-            }
-            if (!copied) {
-                //noinspection ResultOfMethodCallIgnored
-                partial.delete();
-                runOnUiThread(() -> notice("Room: could not read " + name, Toast.LENGTH_LONG));
-                return;
-            }
-            final String detail = loadRoomFile(partial, name);
-            if (detail == null) {
-                //noinspection ResultOfMethodCallIgnored
-                partial.delete();
-                runOnUiThread(() -> notice("Room: nothing to draw in " + name, Toast.LENGTH_LONG));
-                return;
-            }
-            //noinspection ResultOfMethodCallIgnored
-            target.delete();
-            //noinspection ResultOfMethodCallIgnored
-            partial.renameTo(target);
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString(roomPref, name).putBoolean(PREF_ROOM_SHOWN, true).apply();
-            runOnUiThread(() -> {
-                roomLoaded = true;
-                roomName = name;
-                roomDetail = detail;
-                // A new stage: the previous one's effects and configuration
-                // do not stay with it; its own are looked for.
-                final String[] change = NativeBridge.roomChange(name, effectsName,
-                        prefs().getString(presetPref(PREF_CONFIG_NAME), ""));
-                final boolean keepEffects = change != null && change.length == 4 && !change[0].isEmpty();
-                final boolean keepConfig = change != null && change.length == 4 && !change[1].isEmpty();
-                if (!keepEffects) forgetRoomEffects();
-                if (!keepConfig) {
-                    NativeBridge.clearStageConfig(0);
-                    forgetStageConfig(0);
-                    prefs().edit().remove(presetPref(PREF_SPAWN)).apply();
-                }
-                final String[] archives = NativeBridge.stageArchives(name);
-                final boolean keepSounds = archives != null && archives.length > 2 && !archives[2].isEmpty()
-                        && archives[2].equalsIgnoreCase(prefs().getString(presetPref(PREF_SOUNDS_NAME), ""));
-                if (!keepSounds) forgetRoomSounds(0);
-                renderView.setRoomVisible(true);
-                renderView.refreshRoom();
-                applyResourceUiState();
-                notice("Room: " + detail, Toast.LENGTH_LONG);
-                autoFindStageArchives(uri, name, 0, !keepEffects, !keepConfig, !keepSounds);
-            });
-        }).start();
-    }
-
-    /** Native room build (stage_room.h) from a local file; its summary or null. */
-    private static String loadRoomFile(File file, String name) {
-        try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
-            return NativeBridge.loadRoom(pfd.getFd(), name);
-        } catch (Exception e) {
-            return null;
-        }
+        pickRoomPart(RoomCopies.ROOM, uri);
     }
 
 
@@ -6552,6 +6511,11 @@ public final class MainActivity extends Activity {
         stopRecording();
         stopSound();
         closeAllSessions();
+        roomWork.execute(() -> {
+            NativeBridge.baseRoomsFree(baseRooms);
+            baseRooms = 0L;
+        });
+        roomWork.shutdown();
         super.onDestroy();
     }
 }

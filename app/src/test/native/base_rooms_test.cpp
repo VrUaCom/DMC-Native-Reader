@@ -23,6 +23,9 @@ int main() {
     assert(again.text() == rooms.text());
 
     assert(!rooms.choose(3) && !rooms.choose(0) && !rooms.choose(6) && rooms.choose(1) && rooms.spawn() == 2);
+    rooms.remove(RoomPart::config);
+    assert(rooms.spawn() == -1);
+    rooms.set_spawn(2);
     rooms.remove(RoomPart::sounds);
     assert(rooms.text().find("1\tsounds\t\n") != std::string::npos);
     rooms.remove(RoomPart::room);
