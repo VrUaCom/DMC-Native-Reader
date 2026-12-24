@@ -31,3 +31,7 @@ For naming consistency in project documentation:
   2.1 or later, fetched from ffmpeg.org at build time and linked statically
   in a minimal configuration (ASF demuxer, Windows Media decoders). Movie
   decoding. Its source is the unmodified release tarball named there.
+- **Noto Sans CJK** glyph pictures
+  (`app/src/main/cpp/third_party/noto_text/README.md`): (c) 2014-2021 Adobe,
+  SIL Open Font License 1.1. Japanese, Chinese and accented texts on the
+  picture cards and in the desktop shell.

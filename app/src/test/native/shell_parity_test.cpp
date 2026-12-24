@@ -151,6 +151,7 @@ constexpr Feature kFeatures[] = {
 const std::map<std::string, std::string_view> kNotForShells{
     {"angle_delta", "view arithmetic; Android has the same steps in its gesture code"},
     {"write_webp", "for macOS, whose system writes none; Android has its own encoder, the desktop shell takes the core's directly"},
+    {"text_glyph", "for the desktop shell, which draws its text itself; Android and macOS have the system's fonts"},
     {"api_version", "asked by adapters built against another header"},
     {"base_room_menu", "the older form of base_room_menu_facts"},
     {"after_new_room", "base_rooms_load does it"},

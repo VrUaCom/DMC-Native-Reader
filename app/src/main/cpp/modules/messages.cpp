@@ -4,51 +4,13 @@
 #include <cstdlib>
 #include <string>
 
+#include "dmcresource/text_glyphs.h"
+#include "dmcresource/text_utf8.h"
+
 namespace dmcresource::messages {
 namespace {
 
 constexpr std::string_view kBom{"\xEF\xBB\xBF"};
-
-// Whether the bytes are well-formed UTF-8.
-[[nodiscard]] bool valid_utf8(std::string_view s) noexcept {
-    for (std::size_t i = 0; i < s.size();) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        std::size_t n = c < 0x80U ? 1U : (c >> 5U) == 6U ? 2U : (c >> 4U) == 14U ? 3U : (c >> 3U) == 30U ? 4U : 0U;
-        if (n == 0U || i + n > s.size()) return false;
-        for (std::size_t k = 1; k < n; ++k) {
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0U) != 0x80U) return false;
-        }
-        i += n;
-    }
-    return true;
-}
-
-void append_utf8(std::string* out, std::uint32_t cp) {
-    if (cp < 0x80U) {
-        out->push_back(static_cast<char>(cp));
-    } else if (cp < 0x800U) {
-        out->push_back(static_cast<char>(0xC0U | (cp >> 6U)));
-        out->push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    } else {
-        out->push_back(static_cast<char>(0xE0U | (cp >> 12U)));
-        out->push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
-        out->push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
-    }
-}
-
-// Windows-1252 to UTF-8 (0x80..0x9F as the code page has them).
-[[nodiscard]] std::string from_1252(std::string_view s) {
-    static constexpr std::uint16_t kHigh[32] = {
-        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
-        0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
-        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
-    std::string out;
-    for (const char ch : s) {
-        const auto c = static_cast<unsigned char>(ch);
-        append_utf8(&out, c >= 0x80U && c < 0xA0U ? kHigh[c - 0x80U] : c);
-    }
-    return out;
-}
 
 // The length of the UTF-8 code point starting at s[i].
 [[nodiscard]] std::size_t point_length(std::string_view s, std::size_t i) noexcept {
@@ -187,6 +149,15 @@ std::optional<Table> parse_table(std::string_view name, std::span<const std::uin
         language = language.substr(0, language.find('.'));
         table.language = std::string{language};
     }
+    // A Japanese table is Shift-JIS throughout; one short message may not show it.
+    std::string spoken;
+    for (std::size_t at = 0; at < text.size();) {
+        const auto end = std::min(text.find('\n', at), text.size());
+        const auto line = text.substr(at, end - at);
+        if (const auto first = line.find_first_not_of(" \t"); first != std::string_view::npos && line[first] == '"') spoken.append(line);
+        at = end + 1U;
+    }
+    const bool japanese = !text::is_utf8(spoken) && text::looks_like_shift_jis(spoken);
     std::map<int, Built> built;
     int current = -1;
     std::string body;
@@ -206,7 +177,7 @@ std::optional<Table> parse_table(std::string_view name, std::span<const std::uin
         }
         if (line.starts_with("# End")) {
             if (current >= 0) {
-                const std::string utf8 = valid_utf8(body) ? body : from_1252(body);
+                const std::string utf8 = text::is_utf8(body) ? body : japanese ? text::from_shift_jis(body) : text::from_1252(body);
                 built[current] = build(current, utf8);
             }
             current = -1;

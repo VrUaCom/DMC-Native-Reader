@@ -144,6 +144,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/motion/motion_script.cpp
     modules/motion/motion_chart.cpp
     modules/raster_card.cpp
+    modules/text_glyphs.cpp
     modules/format_views.cpp
     modules/format_charts.cpp
     modules/light_scene.cpp

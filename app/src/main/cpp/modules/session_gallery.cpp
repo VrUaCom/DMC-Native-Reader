@@ -1,3 +1,5 @@
+#include "dmcresource/demo.h"
+#include "dmcresource/demo_session.h"
 #include "dmcresource/resource_session.h"
 
 #include <algorithm>
@@ -358,6 +360,20 @@ std::unique_ptr<Session> open_session_child(const Session* parent, int index) {
     if (!valid_child(parent, index)) return nullptr;
     if (!parent->uv_gallery) {
         const auto& child = parent->children[static_cast<std::size_t>(index)];
+        // A cutscene's effect records after their id list: the bank the two
+        // make, whose records open with their views.
+        if (index > 0 && child.probe.format == Format::Pnst && !child.source_bytes.empty()) {
+            const auto& list = parent->children[static_cast<std::size_t>(index) - 1U].source_bytes;
+            if (demo::looks_like_effect_list({reinterpret_cast<const char*>(list.data()), list.size()})) {
+                const auto bank = std::make_shared<const std::vector<std::uint8_t>>(demo::make_pnst({list, child.source_bytes}));
+                auto session = open_session(child.suggested_filename.empty() ? child.title : child.suggested_filename, bank->data(), bank->size());
+                if (session && session->probe.format == Format::EffectBank && !session->children.empty()) {
+                    // Its files lie in the bank put together, not in the parent.
+                    if (parent->span_source.available()) session->span_source = {bank, 0U, bank->size()};
+                    return session;
+                }
+            }
+        }
         auto session = session_from_child(child);
         // A slot is checked as the file it would be on its own (its name only
         // when the archive's name list gives one).

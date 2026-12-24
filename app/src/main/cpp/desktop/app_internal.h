@@ -125,8 +125,9 @@ constexpr std::uint32_t kBodyRoles = DMC_COLLISION_HURT | DMC_COLLISION_PUSH;
             std::size_t at = 0, count = 0, space = 0;
             while (at < line.size() && count < std::max<std::size_t>(columns, 4U)) {
                 if (line[at] == ' ' && at > word) space = at;
+                const std::size_t from = at;
                 next_char(line, &at);
-                ++count;
+                count += std::max<std::size_t>(1U, glyphs_of(std::string_view{line}.substr(from, at - from)).size());
             }
             if (at >= line.size()) break;
             const std::size_t cut = space > 0 ? space : at;

@@ -1490,7 +1490,7 @@ struct OverlayPen final {
             return;
         }
         GpuViewFrame::Overlay::Label out;
-        const int w = static_cast<int>(text.size()) * 6 * scale + 2 * scale;
+        const int w = raster::Canvas::text_width(text, scale) + 2 * scale;
         const int h = 9 * scale;
         if (w <= 2 * scale || x + w < -scale || y + h < -scale || x - scale > image.width || y - scale > image.height) {
             return;

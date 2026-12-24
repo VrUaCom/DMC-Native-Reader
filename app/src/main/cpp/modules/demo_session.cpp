@@ -43,13 +43,8 @@ struct StageMotion final {
     float last_local{-1.0F};
 };
 
-namespace {
-
-constexpr float kHalfFovRadians = 0.5F;  // the viewer's framing at zoom 1 (view_renderer.cpp)
-constexpr float kDegrees = 3.14159265358979323846F / 180.0F;
-
 // A PNST of the given slots, every slot 16-byte aligned.
-[[nodiscard]] std::vector<std::uint8_t> make_pnst(const std::vector<std::span<const std::uint8_t>>& slots) {
+std::vector<std::uint8_t> make_pnst(const std::vector<std::span<const std::uint8_t>>& slots) {
     const auto align = [](std::size_t v) { return (v + 15U) & ~std::size_t{15U}; };
     std::size_t at = align(8U + slots.size() * 4U);
     std::vector<std::uint32_t> offsets;
@@ -67,6 +62,11 @@ constexpr float kDegrees = 3.14159265358979323846F / 180.0F;
     }
     return out;
 }
+
+namespace {
+
+constexpr float kHalfFovRadians = 0.5F;  // the viewer's framing at zoom 1 (view_renderer.cpp)
+constexpr float kDegrees = 3.14159265358979323846F / 180.0F;
 
 [[nodiscard]] Player* player(const Session* session) noexcept {
     return session != nullptr ? session->demo.get() : nullptr;

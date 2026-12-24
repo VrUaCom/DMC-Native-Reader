@@ -29,8 +29,8 @@
 //   <FI n> / <FO n>  fade the whole message in / out over n frames
 //   <AL a>    the whole message's alpha (128 = 1.0)
 //   <WI>      wait for the player (not waited here);  <MCN> <MCR>  (unused)
-// The text is UTF-8 in the HD files (Chinese with a BOM); other bytes are
-// read as Windows-1252. The comments (`;`) are Shift-JIS and skipped.
+// The text is UTF-8 in the HD files (Chinese with a BOM), Shift-JIS in
+// the Japanese ones; other bytes are read as Windows-1252. The comments (`;`) are Shift-JIS and skipped.
 namespace dmcresource::messages {
 
 struct Page final {

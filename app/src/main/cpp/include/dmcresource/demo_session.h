@@ -271,6 +271,11 @@ struct Fade final {
 // The fade laid over a picture of the scene.
 void apply_fade(const Session& session, RgbaImage* image) noexcept;
 
+// A PNST of the given slots, every slot 16-byte aligned: a stage's effect
+// bank is one of its id list and its records, which a cutscene keeps as two
+// files side by side.
+[[nodiscard]] std::vector<std::uint8_t> make_pnst(const std::vector<std::span<const std::uint8_t>>& slots);
+
 // ---- movie ---------------------------------------------------------------
 
 // A movie file (.wmv) opened as a cutscene of its own: no scene, the
