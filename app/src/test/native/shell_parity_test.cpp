@@ -92,7 +92,8 @@ constexpr Feature kFeatures[] = {
      "base_rooms_new base_rooms_text base_rooms_chosen base_rooms_choose base_rooms_room base_rooms_start "
      "base_rooms_load base_rooms_remove base_rooms_set_spawn base_rooms_stand base_room_loaded "
      "base_room_menu_facts preset_label",
-     "loadRoom clearRoom baseRoomMenu roomChange presetLabel"},
+     "baseRoomsNew baseRoomsState baseRoomsChoose baseRoomsStart baseRoomsLoad baseRoomsRemove baseRoomsSetSpawn "
+     "baseRoomsStand baseRoomMenu presetLabel"},
     {"Stage archives: effects, configuration",
      "room_effects_load room_effects_clear stage_config_load stage_config_clear stage_slot",
      "loadRoomEffects clearRoomEffects loadStageConfig clearStageConfig stageSlot"},
@@ -148,7 +149,7 @@ const std::map<std::string, std::string_view> kNotForShells{
     {"angle_delta", "view arithmetic; Android has the same steps in its gesture code"},
     {"api_version", "asked by adapters built against another header"},
     {"base_room_menu", "the older form of base_room_menu_facts"},
-    {"after_new_room", "base_rooms_load does it; Android keeps copies of the files and calls it itself"},
+    {"after_new_room", "base_rooms_load does it"},
     {"base_rooms_free", "freeing"},
     {"film_sound_free", "freeing"},
     {"benchmark_settings", "helper: a line of the report"},

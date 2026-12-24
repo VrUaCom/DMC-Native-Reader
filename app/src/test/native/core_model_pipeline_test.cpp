@@ -12,6 +12,7 @@
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/spider/collision_report.h"
 
+#include <fstream>
 #include <algorithm>
 #include <bit>
 #include <cassert>
@@ -257,7 +258,8 @@ void assert_unit_uv_triangle(const dmcresource::Mesh& mesh) {
 
 }  // namespace
 
-int main() {
+// A folder: the made stage goes there too, for tools/emulator_ui.sh.
+int main(int argc, char** argv) {
     using dmcresource::Format;
     using dmcresource::ResourceCapability;
     using dmcresource::has_capability;
@@ -574,6 +576,10 @@ int main() {
         assert(built && built->pieces == 1U && built->mesh.indices.size() == 3U);
         assert(built->triangle_texture_slots.size() == 1U && !built->spots.empty());
         const auto stage_pac = make_stage_pac(scm, hits);
+        if (argc > 1) {
+            std::ofstream(std::string{argv[1]} + "/st001.pac", std::ios::binary)
+                .write(reinterpret_cast<const char*>(stage_pac.data()), static_cast<std::streamsize>(stage_pac.size()));
+        }
         const auto built_stage = room::build_room("stage.pac", stage_pac.data(), stage_pac.size());
         assert(built_stage && built_stage->pieces == 1U);
         assert(built_stage->collision_sources.size() == 1U);

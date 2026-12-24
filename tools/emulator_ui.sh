@@ -3,9 +3,9 @@
 # on the screen (uiautomator): the files panel (☰) with its two views, and the
 # bar of view tools. Run it after emulator_smoke.sh, which installs the app.
 #
-#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial]
+#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac]
 set -uo pipefail
-ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"
+ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"
 ADB="adb -s ${SERIAL}"
 PACKAGE=com.dmcrengine.nativereader
 failures=0
@@ -95,6 +95,29 @@ tap "Level the camera"
 $ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2
 look camera-end; has "Back to the scene"
 tap "Back to the scene"; look after-camera; has "Wireframe"; has_not "Take a picture"
+
+# A base room kept by a version before (its own file and names) comes back, and
+# the five rooms switch.
+if [ -n "$ROOM" ]; then
+    $ADB shell am force-stop "$PACKAGE"
+    cat > /tmp/viewer.xml <<'P'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map><int name="room.preset" value="2" /><string name="room.p2.name">st001.pac</string><int name="room.p2.spawn" value="3" /></map>
+P
+    $ADB push "$ROOM" /data/local/tmp/room.bin >/dev/null; $ADB push /tmp/viewer.xml /data/local/tmp/viewer.xml >/dev/null
+    $ADB shell chmod 644 /data/local/tmp/room.bin /data/local/tmp/viewer.xml
+    $ADB shell "run-as $PACKAGE cp /data/local/tmp/room.bin files/room_p2.bin"
+    $ADB shell "run-as $PACKAGE cp /data/local/tmp/viewer.xml shared_prefs/viewer.xml"
+    kept() { $ADB shell "run-as $PACKAGE cat shared_prefs/viewer.xml" | tr -d '\r' | sed 's/&#9;/\t/g; s/&#10;/\n/g'; }
+    settings() { tap "Add or attach DMC resource"; look room-menu; tap "Settings"; look "$1"; }
+    open_file "$MODEL" application/vnd.dmc.mod; look room-model
+    settings room-kept; has "Base room 2: st001.pac"
+    if kept | grep -q "room_p2.bin/st001.pac" && kept | grep -qP "2\tspawn\t3"; then echo "ok   the room before is kept in the core's text"; else echo "FAIL: the kept rooms"; kept; failures=$((failures + 1)); fi
+    tap "Base room 1"; sleep 2; look room-empty; has "Base room 1: empty"
+    tap "Base room 2"; sleep 3; look room-again; has "Base room 2: st001.pac"
+    open_file "$MODEL" application/vnd.dmc.mod; look room-restarted
+    settings room-second-start; has "Base room 2: st001.pac"
+fi
 
 if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
 echo "== result: $failures failure(s)"

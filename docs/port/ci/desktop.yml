@@ -93,9 +93,10 @@ jobs:
       - name: Test files
         run: |
           cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
-          cmake --build build -j 4 --target desktop_shell_test
+          cmake --build build -j 4 --target desktop_shell_test core_model_pipeline_test
           build/desktop_shell_test
-          mkdir -p files shots
+          mkdir -p files shots room
+          build/core_model_pipeline_test room
           cp "$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)" files/model.mod
           cp /tmp/dmc_desktop_shell_test/made/outer.pac files/outer.pac
       - name: Start the emulator
@@ -118,7 +119,7 @@ jobs:
         run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
       - name: Buttons and panels
         if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        run: tools/emulator_ui.sh outer.pac model.mod shots
+        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -139,6 +140,7 @@ jobs:
       - name: Build and test
         run: |
           linux/build-linux.sh --test
+          ctest --test-dir linux/.build -R "^video$" -V | grep -E "wmv|WMV|FFmpeg|Passed|skipped" || true
       - name: Verify binaries
         run: |
           test -x linux/.build/bin/dmc_native_reader_linux
@@ -166,11 +168,12 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
+            make
+            diffutils
       - name: Configure
         run: >-
           cmake -S app/src/main/cpp -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
-          -DDMC_NATIVE_READER_FFMPEG=OFF
           -DDMC_NATIVE_READER_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build -j 4
@@ -218,11 +221,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Tools for FFmpeg's configure
+        run: C:/msys64/usr/bin/bash.exe -lc "pacman -S --noconfirm --needed make diffutils"
       - name: Configure
         run: >-
           cmake -S app/src/main/cpp -B build
           -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          -DDMC_NATIVE_READER_FFMPEG=OFF
           -DDMC_NATIVE_READER_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --config Release -j 4
@@ -252,12 +256,12 @@ jobs:
           submodules: recursive
       - name: Host tests
         run: |
-          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_BUILD_TESTS=ON -DDMC_NATIVE_READER_FFMPEG=OFF
+          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_BUILD_TESTS=ON
           cmake --build build -j 4
           ctest --test-dir build --output-on-failure -j 2
       - name: macOS app
         run: |
-          DMC_FFMPEG=OFF apple/build-mac.sh
+          apple/build-mac.sh
           ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" DMC-Native-Reader-macos.zip
       - uses: actions/upload-artifact@v4
         with:

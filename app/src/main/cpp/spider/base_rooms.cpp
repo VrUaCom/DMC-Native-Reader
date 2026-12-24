@@ -193,10 +193,6 @@ BaseRooms::Loaded BaseRooms::load(RoomPart part, std::string_view name, std::str
         return out;
     }
     out.message = "Base room " + std::to_string(chosen()) + ": " + file + " - " + detail;
-    if (keep) {
-        slot = {};
-        slot.parts[at(RoomPart::room)] = {true, std::string{handle}};
-    }
     // Of the stage before, only what belongs to this one stays.
     const auto change = actions::after_new_room(name, loaded_room_part(RoomPart::effects), loaded_room_part(RoomPart::config));
     const auto archives = stage_markers::stage_archives(name);
@@ -204,6 +200,13 @@ BaseRooms::Loaded BaseRooms::load(RoomPart part, std::string_view name, std::str
     const auto stays = [&](RoomPart p) {
         return p == RoomPart::effects ? change.keep_effects : p == RoomPart::config ? change.keep_config : own_sounds;
     };
+    if (keep) {
+        Slot fresh;
+        fresh.parts[at(RoomPart::room)] = {true, std::string{handle}};
+        for (const RoomPart p : {RoomPart::effects, RoomPart::config, RoomPart::sounds})
+            if (stays(p) && !slot.parts[at(p)].handle.empty()) fresh.parts[at(p)] = slot.parts[at(p)];
+        slot = std::move(fresh);
+    }
     std::vector<LibraryCompanion> with;
     if (library != nullptr) with = library->companions(name, folder);
     for (const RoomPart p : {RoomPart::effects, RoomPart::config, RoomPart::sounds}) {
@@ -225,6 +228,7 @@ void BaseRooms::remove(RoomPart part) {
         slot.spawn = -1;
     } else {
         slot.parts[at(part)] = {true, {}};
+        if (part == RoomPart::config) slot.spawn = -1;  // the points were its own
     }
 }
 
