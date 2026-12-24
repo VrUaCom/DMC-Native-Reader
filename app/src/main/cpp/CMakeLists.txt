@@ -199,6 +199,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     spider/tool_bar.cpp
     spider/base_rooms.cpp
     spider/camera_files.cpp
+    spider/film_sound.cpp
     view_renderer.cpp
 )
 

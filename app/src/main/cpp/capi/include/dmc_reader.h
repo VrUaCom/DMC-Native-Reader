@@ -669,6 +669,19 @@ int64_t dmc_cutscene_audio_position(const dmc_session* session, float frame);
 size_t dmc_cutscene_audio_read(const dmc_session* session, int64_t position, size_t frames, int16_t* out,
                                size_t capacity);
 
+/* The sound of a recorded film (spider/film_sound.h): 48 kHz, stereo, 16 bits.
+ * `play`: a sound begins in the film; `read`: its next `frames` sample frames
+ * into `out` (2 values each), the cutscene in step with `motion_frame`. */
+#define DMC_FILM_SOUND_RATE 48000
+#define DMC_FILM_SOUND_CHANNELS 2
+typedef struct dmc_film_sound dmc_film_sound;
+dmc_film_sound* dmc_film_sound_new(void);
+void dmc_film_sound_free(dmc_film_sound* sound);
+void dmc_film_sound_play(dmc_film_sound* sound, const int16_t* samples, size_t count, uint32_t sample_rate);
+void dmc_film_sound_stop(dmc_film_sound* sound);
+void dmc_film_sound_read(dmc_film_sound* sound, const dmc_session* session, float motion_frame, bool playing,
+                         size_t frames, int16_t* out);
+
 /* The subtitle shown now and how it is drawn (fractions of the view). */
 typedef struct dmc_subtitle {
     char* text;                  /* lines joined by '\n' */

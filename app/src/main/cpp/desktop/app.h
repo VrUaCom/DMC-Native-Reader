@@ -340,6 +340,8 @@ private:
     std::vector<int> camera_choices_;
     bool recording_{};
     std::unique_ptr<dmcresource::spider::JpegFilm> video_;
+    struct FilmSoundFree { void operator()(dmc_film_sound* sound) const { dmc_film_sound_free(sound); } };
+    std::unique_ptr<dmc_film_sound, FilmSoundFree> film_sound_;
     // A picture under way: the self-timer, then the shots of a burst.
     struct Photo { fs::path path; int format{}, quality{}, shots{1}, taken{}; float wait{}; };
     std::optional<Photo> photo_;

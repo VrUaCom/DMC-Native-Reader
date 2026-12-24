@@ -33,6 +33,7 @@
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
 #include "dmcresource/spider/base_rooms.h"
+#include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
@@ -2045,6 +2046,24 @@ size_t dmc_cutscene_audio_read(const dmc_session* session, int64_t position, siz
         std::memcpy(out, samples.data(), n * sizeof(int16_t));
         return n;
     } catch (...) { return 0U; }
+}
+
+struct dmc_film_sound {
+    dmcresource::spider::FilmSound sound;
+};
+dmc_film_sound* dmc_film_sound_new(void) { return new (std::nothrow) dmc_film_sound; }
+void dmc_film_sound_free(dmc_film_sound* sound) { delete sound; }
+void dmc_film_sound_play(dmc_film_sound* sound, const int16_t* samples, size_t count, uint32_t sample_rate) {
+    try { if (sound != nullptr && samples != nullptr) sound->sound.play({samples, count}, sample_rate); } catch (...) {}
+}
+void dmc_film_sound_stop(dmc_film_sound* sound) { if (sound != nullptr) sound->sound.stop(); }
+void dmc_film_sound_read(dmc_film_sound* sound, const dmc_session* session, float motion_frame, bool playing, size_t frames,
+                         int16_t* out) {
+    if (sound == nullptr || out == nullptr) return;
+    try {
+        const std::lock_guard lock{api_mutex()};
+        sound->sound.read(core(session), motion_frame, playing, {out, frames * DMC_FILM_SOUND_CHANNELS});
+    } catch (...) { std::fill_n(out, frames * DMC_FILM_SOUND_CHANNELS, int16_t{0}); }
 }
 
 bool dmc_cutscene_subtitle(const dmc_session* session, dmc_subtitle* out) {

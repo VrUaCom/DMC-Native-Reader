@@ -24,7 +24,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * Records the view's camera into an MP4 (no sound) as the core's camera plans
+ * Records the view's camera into an MP4 with its sound as the core's camera plans
  * it (size, codec, bit rate, frame rate, key frames): Movies/DMC Native
  * Reader on Android 10+, else the app's movie folder. The frames are drawn on
  * the main thread at the frame rate; a worker thread writes them out.
@@ -33,8 +33,13 @@ final class ViewRecorder {
     /** Draws one frame of the view at the given size. */
     interface Source {
         void drawCapture(Canvas canvas, int width, int height);
+
+        /** The film's next `frames` sample frames (48 kHz, stereo, interleaved). */
+        short[] readSound(int frames);
     }
 
+
+    private static final int SOUND_RATE = 48000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ContentResolver resolver;
@@ -49,8 +54,16 @@ final class ViewRecorder {
     private final int height;
     private final int frameMs;
     private Thread drain;
-    private boolean running;
+    private volatile boolean running;
     private volatile int samples;
+    // The sound: read with each frame as far as the clock went, encoded on the worker.
+    private MediaCodec audio;
+    private final java.util.ArrayDeque<short[]> pending = new java.util.ArrayDeque<>();
+    private long startNs;
+    private long soundRead;
+    private int soundOffset;
+    private long soundSent;
+    private boolean soundEnded;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -132,6 +145,7 @@ final class ViewRecorder {
             codec.start();
             final ViewRecorder recorder = new ViewRecorder(resolver, source, codec, surface, muxer, descriptor, uri,
                     where, width, height, plan[4]);
+            recorder.audio = soundEncoder();
             recorder.begin();
             return recorder;
         } catch (IOException | RuntimeException error) {
@@ -143,8 +157,26 @@ final class ViewRecorder {
         }
     }
 
+    /** An AAC encoder, or null: the video is then written without sound. */
+    private static MediaCodec soundEncoder() {
+        final MediaFormat format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SOUND_RATE, 2);
+        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 160_000);
+        MediaCodec codec = null;
+        try {
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            codec.start();
+            return codec;
+        } catch (IOException | RuntimeException error) {
+            if (codec != null) codec.release();
+            return null;
+        }
+    }
+
     private void begin() {
         running = true;
+        startNs = System.nanoTime();
         drain = new Thread(this::drainLoop, "view-recorder");
         drain.start();
         main.post(tick);
@@ -162,6 +194,15 @@ final class ViewRecorder {
             }
         } catch (RuntimeException ignored) {
             // A frame the encoder could not take: the next one follows.
+        }
+        if (audio == null) return;
+        final long due = (System.nanoTime() - startNs) * SOUND_RATE / 1_000_000_000L - soundRead;
+        if (due <= 0L) return;
+        final int frames = (int) Math.min(due, SOUND_RATE);
+        final short[] sound = source.readSound(frames);
+        soundRead += frames;
+        synchronized (pending) {
+            pending.add(sound != null ? sound : new short[frames * 2]);
         }
     }
 
@@ -186,48 +227,119 @@ final class ViewRecorder {
         }, "view-recorder-stop").start();
     }
 
-    private void drainLoop() {
-        final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        int track = -1;
+    /** Hands the encoder what sound is waiting, and its end after the last. */
+    private void feedSound() {
+        while (!soundEnded) {
+            final short[] next;
+            synchronized (pending) {
+                next = pending.peek();
+            }
+            if (next == null && running) return;
+            final int index = audio.dequeueInputBuffer(0);
+            if (index < 0) return;
+            final long timeUs = soundSent * 1_000_000L / SOUND_RATE;
+            if (next == null) {
+                audio.queueInputBuffer(index, 0, 0, timeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                soundEnded = true;
+                return;
+            }
+            final ByteBuffer room = audio.getInputBuffer(index);
+            room.clear();
+            final int count = Math.min(room.remaining() / 4 * 2, next.length - soundOffset);
+            room.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer().put(next, soundOffset, count);
+            audio.queueInputBuffer(index, 0, count * 2, timeUs, 0);
+            soundSent += count / 2;
+            soundOffset += count;
+            if (soundOffset >= next.length) {
+                soundOffset = 0;
+                synchronized (pending) {
+                    pending.poll();
+                }
+            }
+        }
+    }
+
+    /** One encoder's way into the file. */
+    private static final class Track {
+        final MediaCodec codec;
+        final boolean video;
+        int id = -1;
         long first = -1L;
+        long last = -1L;
+        boolean ended;
+
+        Track(MediaCodec codec, boolean video) {
+            this.codec = codec;
+            this.video = video;
+        }
+    }
+
+    private void drainLoop() {
+        final Track video = new Track(codec, true);
+        Track sound = audio == null ? null : new Track(audio, false);
+        boolean started = false;
         long idleSince = 0L;
+        final long begun = System.currentTimeMillis();
         while (true) {
-            final int index;
+            boolean moved = false;
+            if (sound != null) {
+                try {
+                    feedSound();
+                    // Before the file starts only the format is taken, never a sample.
+                    if (!sound.ended && (started || sound.id < 0)) moved = drain(sound, started, 0L);
+                } catch (RuntimeException error) {
+                    if (!started) sound = null;  // no sound then, but the video
+                    else sound.ended = true;
+                }
+                if (sound != null && sound.id < 0 && System.currentTimeMillis() - begun > 3000L) sound = null;
+            }
             try {
-                index = codec.dequeueOutputBuffer(info, 10_000);
+                if (!video.ended && (started || video.id < 0)) moved |= drain(video, started, 5_000L);
             } catch (RuntimeException error) {
                 return;
             }
-            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                // After the end was asked for, give the encoder two seconds at most.
-                if (!running) {
-                    if (idleSince == 0L) idleSince = System.currentTimeMillis();
-                    else if (System.currentTimeMillis() - idleSince > 2000L) return;
-                }
+            if (!started && video.id >= 0 && (sound == null || sound.id >= 0)) {
+                muxer.start();
+                started = true;
+                moved = true;
+            }
+            if (video.ended && (sound == null || sound.ended)) return;
+            if (moved) {
+                idleSince = 0L;
                 continue;
             }
-            idleSince = 0L;
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                if (track < 0) {
-                    track = muxer.addTrack(codec.getOutputFormat());
-                    muxer.start();
-                }
-                continue;
+            // After the end was asked for, give the encoders two seconds at most.
+            if (!running) {
+                if (idleSince == 0L) idleSince = System.currentTimeMillis();
+                else if (System.currentTimeMillis() - idleSince > 2000L) return;
             }
-            if (index < 0) continue;
-            final ByteBuffer data = codec.getOutputBuffer(index);
-            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
-            if (data != null && info.size > 0 && track >= 0) {
-                if (first < 0L) first = info.presentationTimeUs;
-                info.presentationTimeUs = Math.max(0L, info.presentationTimeUs - first);
-                data.position(info.offset);
-                data.limit(info.offset + info.size);
-                muxer.writeSampleData(track, data, info);
-                samples++;
-            }
-            codec.releaseOutputBuffer(index, false);
-            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
+            if (!started) android.os.SystemClock.sleep(2L);
         }
+    }
+
+    /** Takes one step of an encoder's output; false: there was none. */
+    private boolean drain(Track track, boolean started, long waitUs) {
+        final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        final int index = track.codec.dequeueOutputBuffer(info, waitUs);
+        if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            if (track.id < 0) track.id = muxer.addTrack(track.codec.getOutputFormat());
+            return true;
+        }
+        if (index < 0) return false;
+        final ByteBuffer data = track.codec.getOutputBuffer(index);
+        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
+        if (data != null && info.size > 0 && started && track.id >= 0) {
+            if (track.first < 0L) track.first = track.video ? info.presentationTimeUs : 0L;
+            info.presentationTimeUs = Math.max(track.last + 1L, info.presentationTimeUs - track.first);
+            track.last = info.presentationTimeUs;
+            data.position(info.offset);
+            data.limit(info.offset + info.size);
+            muxer.writeSampleData(track.id, data, info);
+            if (track.video) samples++;
+        }
+        track.codec.releaseOutputBuffer(index, false);
+        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) track.ended = true;
+        return true;
     }
 
     private String finish() {
@@ -238,6 +350,14 @@ final class ViewRecorder {
             // Already stopped by an error.
         }
         codec.release();
+        if (audio != null) {
+            try {
+                audio.stop();
+            } catch (RuntimeException ignored) {
+                // Already stopped by an error.
+            }
+            audio.release();
+        }
         surface.release();
         try {
             if (written) muxer.stop();

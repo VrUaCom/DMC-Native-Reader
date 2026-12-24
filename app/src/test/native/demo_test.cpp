@@ -16,6 +16,7 @@
 
 #include "dmcresource/demo.h"
 #include "dmcresource/demo_session.h"
+#include "dmcresource/spider/film_sound.h"
 #include "dmcresource/messages.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/dmc_resource.h"
@@ -383,6 +384,37 @@ int main() {
         assert(playing.size() == 1000U && std::any_of(playing.begin(), playing.end(), [](std::int16_t v) { return v != 0; }));
         const auto end = demo::audio_position(&scene, 260.0F);
         assert(demo::audio_read(&scene, end, 100).empty() && demo::audio_read(&scene, end - 10, 100).size() == 10U);
+        {   // The same sound in a film: 48 kHz stereo, in step with the picture.
+            spider::FilmSound film;
+            const auto loud = [](const std::vector<std::int16_t>& pcm) { return std::ranges::count_if(pcm, [](std::int16_t v) { return v != 0; }); };
+            std::vector<std::int16_t> out(1600), whole;
+            film.read(&scene, 30.0F, false, out);
+            assert(loud(out) == 0);  // it stands still
+            for (int i = 0; i < 30; ++i) {
+                film.read(&scene, 30.0F + static_cast<float>(i), true, out);
+                whole.insert(whole.end(), out.begin(), out.end());
+            }
+            const auto source = demo::audio_read(&scene, demo::audio_position(&scene, 30.0F), 4100);
+            const double step = static_cast<double>(format->sample_rate) / spider::FilmSound::rate;
+            for (std::size_t i = 0; i < whole.size() / 2U; ++i) {  // no seam between the shares
+                const double at = static_cast<double>(i) * step;
+                const auto k = static_cast<std::size_t>(at);
+                const double a = source[k * format->channels], b = source[(k + 1U) * format->channels];
+                assert(std::abs(whole[i * 2U] - (a + (b - a) * (at - static_cast<double>(k)))) <= 1.0);
+            }
+            assert(loud(whole) > 1000);
+            // Another place of the scene: the sound goes there at once.
+            film.read(&scene, 90.0F, true, out);
+            const auto there = demo::audio_read(&scene, demo::audio_position(&scene, 90.0F), 1);
+            assert(out[0] == there[0]);
+            // A sound of its own over nothing, at another rate, to its end.
+            const std::vector<std::int16_t> steady(2400, 1000);
+            film.play(steady, 24000);
+            film.read(nullptr, 0.0F, true, out);
+            assert(out[0] == 1000 && out[1599] == 1000);
+            for (int i = 0; i < 6; ++i) film.read(nullptr, 0.0F, true, out);
+            assert(loud(out) == 0);
+        }
         assert(!demo::attach_audio(&scene, "camera.cam", cam_bytes, &line));
     }
     return 0;

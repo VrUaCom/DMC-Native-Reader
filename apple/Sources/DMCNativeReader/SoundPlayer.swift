@@ -1,6 +1,7 @@
 // One of a file's sounds (a VAG's chunks): the core decodes it to 16-bit mono
 // PCM (dmc_sound_pcm); the shell only plays the samples, as Android does.
 @preconcurrency import AVFoundation
+import CDMCReader
 
 @MainActor
 final class SoundPlayer {
@@ -46,5 +47,22 @@ final class SoundPlayer {
     func stop() {
         turn += 1
         if player.engine != nil { player.stop() }
+    }
+}
+
+/// A recorded film's sound, mixed by the core (spider/film_sound.h).
+@MainActor
+final class FilmSound {
+    private let handle = dmc_film_sound_new()
+    deinit { dmc_film_sound_free(handle) }
+
+    func play(_ samples: [Int16], rate: UInt32) { dmc_film_sound_play(handle, samples, samples.count, rate) }
+    func stop() { dmc_film_sound_stop(handle) }
+
+    /// The film's next `frames` sample frames, interleaved.
+    func read(_ session: ReaderSession, frame: Float, playing: Bool, frames: Int) -> [Int16] {
+        var out = [Int16](repeating: 0, count: frames * Int(DMC_FILM_SOUND_CHANNELS))
+        dmc_film_sound_read(handle, session.handle, frame, playing, frames, &out)
+        return out
     }
 }

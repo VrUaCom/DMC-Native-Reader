@@ -283,6 +283,7 @@ void App::toggle_recording() {
         recording_ = false;
         const bool ok = video_ && video_->finish();
         video_.reset();
+        film_sound_.reset();
         say(ok ? "Recorded " + std::to_string(video_frames_) + " frames." : "The video could not be written to its end (disk full?).");
         return;
     }
@@ -296,12 +297,13 @@ void App::toggle_recording() {
         video_limit_ = plan.limit_seconds > 0 ? plan.limit_seconds * video_fps_ : 0;
         video_frames_ = 0;
         auto film = std::make_unique<dmcresource::spider::JpegFilm>();
-        if (!film->begin(path, video_width_, video_height_, video_fps_)) return say("Could not write " + utf8(path) + ".");
+        if (!film->begin(path, video_width_, video_height_, video_fps_, true)) return say("Could not write " + utf8(path) + ".");
         host_.stop_audio();
         video_ = std::move(film);
+        film_sound_.reset(dmc_film_sound_new());
         dmc_video_begin();
         recording_ = true;
-        say("Recording " + utf8(path.filename()) + ": Motion JPEG, without sound.");
+        say("Recording " + utf8(path.filename()) + ": Motion JPEG with sound.");
     });
 }
 
@@ -316,7 +318,15 @@ void App::record_frame() {
         return say("The view stopped drawing: the video ends here.");
     }
     const bool written = video_->add(rgba, quality);
-    if (written) ++video_frames_;
+    if (written) {
+        // This frame's share of the sound; the shares add up to 48000 a second.
+        const auto until = [this](std::int64_t frame) { return frame * DMC_FILM_SOUND_RATE / video_fps_; };
+        const auto share = static_cast<std::size_t>(until(video_frames_ + 1) - until(video_frames_));
+        std::vector<std::int16_t> sound(share * DMC_FILM_SOUND_CHANNELS);
+        dmc_film_sound_read(film_sound_.get(), session_.get(), view_.motion_frame, playing_, share, sound.data());
+        (void)video_->add_sound(sound);
+        ++video_frames_;
+    }
     // The recorded frame is also what the window shows.
     frame_ = {video_width_, video_height_, std::move(rgba)};
     frame_result_ = 1;
