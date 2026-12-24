@@ -61,11 +61,13 @@ struct Member final {
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> fields(const game_lights::LightRecord& light);
 
 // Where a lamp is drawn: its own place, but a directional light far outside
-// the point lights is drawn at their edge on the same side.
+// the point lights, or a point light far outside the others, is drawn at
+// their edge on the same side (its label and card give the real place).
 [[nodiscard]] Vec3 drawn_at(const game_lights::LightTable& table, const game_lights::LightRecord& light) noexcept;
 // A light file's scene: a ball for each lamp, in its colour, and what the
 // lights do by the game's rule: a floor of plain stage colour and a white ball
-// lit as a character is (neither is in the file). `selected`: that light alone.
+// lit as a character is (neither is in the file). A table without lamps shows
+// what its ambient light alone gives. `selected`: that light alone.
 [[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected);
 [[nodiscard]] RenderScene scene(const game_lights::LightTable& table);
 [[nodiscard]] ImagePreview white();  // the scene's one texture

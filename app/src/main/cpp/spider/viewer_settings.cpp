@@ -130,7 +130,7 @@ std::vector<Setting> viewer_settings(const Capabilities& caps) {
     lights.hint =
         "On: the light table of the stage's configuration (stNNNcfg.pac, LIG2) lights the stage and the models "
         "as the game does: each stage object under the point lights its own place chooses, dark lights "
-        "included, the models under the directional ones, with the table's ambient colours. The lights the "
+        "included, the models under those marked for characters, with the table's ambient colours. The lights the "
         "game makes while it runs (effects, weapons) are not in the file. Off: the Reader's own even light. "
         "Needs the configuration loaded (⋮ → Stage config (stNNNcfg.pac)).";
     rows.push_back(std::move(lights));

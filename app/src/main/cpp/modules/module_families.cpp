@@ -168,11 +168,11 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                          EvidenceLevel::DataConfirmed);
                 property(root, "Stage objects can pick",
                          std::to_string(gl::candidate_count(*table, 1U | 4U, gl::ListKind::main)) +
-                             " lights (mask 1: point lights)",
+                             " lights (mask 1: flags 1 and 3)",
                          EvidenceLevel::DataConfirmed);
                 property(root, "Models can pick",
                          std::to_string(gl::candidate_count(*table, 2U | 4U, gl::ListKind::main)) +
-                             " lights (mask 2: directional lights)",
+                             " lights (mask 2: flags 1 and 2)",
                          EvidenceLevel::DataConfirmed);
                 InspectionNode lights;
                 lights.id = "lights";
@@ -194,7 +194,7 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             add_rows(root, "Records (raw words)", data, rf::lig2::header_size, rf::lig2::record_size,
                      scan.records.size());
             add_diagnostics(root, scan.diagnostics);
-            // The lamps in space; a table without lights stays a card.
+            // The lamps in space.
             if (table) {
                 out.scene = light_scene::scene(*table);
                 out.renderable = out.scene.has_geometry();
