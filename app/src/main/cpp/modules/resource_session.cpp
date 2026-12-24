@@ -726,6 +726,21 @@ std::unique_ptr<Session> open_session_unchecked(std::string_view name, const std
         if (const auto table = game_lights::read_light_table(std::span<const std::uint8_t>{bytes, size}))
             session->lights->file = std::make_shared<const game_lights::LightTable>(*table);
     }
+    // An archive with no model that holds a stage's lights (stNNNcfg.pac) is
+    // their scene too; its files stay browsable.
+    if (session && !session->renderable && bytes != nullptr && !session->image_preview.available() &&
+        has_capability(session->capabilities, ResourceCapability::Container)) {
+        if (auto found = light_scene::find_member(name, std::span<const std::uint8_t>{bytes, size})) {
+            if (auto lamps = light_scene::lamps(*found->table); !lamps.vertices.empty()) {
+                session->render_mesh = std::move(lamps);
+                session->renderable = true;
+                session->capabilities = session->capabilities | ResourceCapability::Geometry;
+                session->lights->file = std::move(found->table);
+                session->lights->member = std::move(found->name);
+                session->lights->bytes = std::move(found->bytes);
+            }
+        }
+    }
     retain_lazy_child_sources(session.get(), bytes, size);
     // A cutscene opens as its scene (stage, models, camera); its files stay
     // browsable as the scene's children.
@@ -2593,7 +2608,9 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     if (!view.uv_layout) {
         const auto table = light_scene::lights(&session);
         const auto shown = light_scene::view(&session);
-        if (table != nullptr && shown != light_scene::View::hidden) {
+        // Those of the base room only while it is drawn.
+        const bool placed = session.lights->file != nullptr || session.stage != nullptr || out->room != nullptr;
+        if (placed && table != nullptr && shown != light_scene::View::hidden) {
             const int selected = session.lights->selected;
             auto lamps = light_scene::overlay(*table, shown, selected, session.lights->file != nullptr);
             out->marker_overlay.lines.insert(out->marker_overlay.lines.end(), lamps.lines.begin(), lamps.lines.end());

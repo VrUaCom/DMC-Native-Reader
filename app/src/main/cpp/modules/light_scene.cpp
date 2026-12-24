@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <numbers>
@@ -11,6 +12,7 @@
 #include "dmcresource/demo_session.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/stage_room.h"
+#include "dmcresource/texture_reencode.h"
 
 namespace dmcresource::light_scene {
 namespace {
@@ -86,25 +88,64 @@ std::string line(const LightTable& table, const LightRecord& light) {
 std::mutex g_mutex;
 std::shared_ptr<const LightTable> g_held;
 std::weak_ptr<State> g_held_state;
+std::string g_held_name;
+std::shared_ptr<const std::vector<std::uint8_t>> g_held_bytes;
+
+// The configuration whose lights a session without its own shows.
+std::shared_ptr<const stage_markers::StageConfig> config_of(const Session& session) {
+    const auto config = stage_markers::current(slot_for(&session));
+    if (config == nullptr || config->lights == nullptr) return nullptr;
+    std::string stage;
+    if (session.stage != nullptr) {
+        stage = session.stage->name;
+    } else {
+        // A model in the base room; a file that is a room itself stands in none.
+        const auto room = stage_room::current();
+        if (room == nullptr || !session.renderable || session.hits != nullptr || stage_room::is_stage_session(session)) return nullptr;
+        stage = room->name;
+    }
+    const int ours = stage_markers::stage_number(stage), theirs = stage_markers::stage_number(config->name);
+    if (ours >= 0 && theirs >= 0 && ours != theirs) return nullptr;
+    return std::ranges::any_of(config->lights->records, &LightRecord::active) ? config : nullptr;
+}
+
+void collect(const std::string& name, std::span<const std::uint8_t> bytes, int depth, std::vector<Member>& out) {
+    if (bytes.size() >= 4U && std::memcmp(bytes.data(), "LIG2", 4U) == 0) {
+        if (const auto table = game_lights::read_light_table(bytes))
+            out.push_back({name, std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(), bytes.end()), std::make_shared<const LightTable>(*table)});
+        return;
+    }
+    if (depth >= 3) return;
+    const auto slots = texture_reencode::read_pac_slots(std::as_bytes(bytes));
+    if (!slots) return;
+    for (std::size_t slot = 0; slot < slots->size() && out.size() < 2U; ++slot) {
+        const auto& extent = (*slots)[slot];
+        if (extent.offset == 0U || extent.size == 0U) continue;
+        collect(name + " / slot " + std::to_string(slot), bytes.subspan(static_cast<std::size_t>(extent.offset), static_cast<std::size_t>(extent.size)), depth + 1, out);
+    }
+}
 
 }  // namespace
+
+std::optional<Member> find_member(std::string_view name, std::span<const std::uint8_t> archive) {
+    std::vector<Member> found;
+    collect(std::string{name}, archive, 0, found);
+    if (found.size() != 1U) return std::nullopt;
+    return std::move(found.front());
+}
 
 std::shared_ptr<const LightTable> lights(const Session* session) {
     if (session == nullptr) return nullptr;
     if (session->lights->file != nullptr) return session->lights->file;
-    if (session->stage == nullptr) return nullptr;
-    const auto config = stage_markers::current(slot_for(session));
-    if (config == nullptr || config->lights == nullptr) return nullptr;
-    const int ours = stage_markers::stage_number(session->stage->name), theirs = stage_markers::stage_number(config->name);
-    if (ours >= 0 && theirs >= 0 && ours != theirs) return nullptr;
-    return std::ranges::any_of(config->lights->records, &LightRecord::active) ? config->lights : nullptr;
+    const auto config = config_of(*session);
+    return config != nullptr ? config->lights : nullptr;
 }
 
 View view(const Session* session) noexcept {
     if (session == nullptr) return View::hidden;
     if (session->lights->view) return *session->lights->view;
     if (session->lights->file != nullptr) return View::reach;
-    return demo::is_demo(session) ? View::hidden : View::lamps;
+    return demo::is_demo(session) || session->stage == nullptr ? View::hidden : View::lamps;
 }
 
 float reach(const LightRecord& light) noexcept {
@@ -277,8 +318,11 @@ std::string step(Session* session, int way) {
 
 void hold(const Session& session) {
     const auto table = lights(&session);
+    const auto config = session.lights->file == nullptr ? config_of(session) : nullptr;
     const std::lock_guard lock{g_mutex};
     g_held = table;
+    g_held_name = config != nullptr ? config->light_member : session.lights->member;
+    g_held_bytes = config != nullptr ? config->light_bytes : session.lights->bytes;
     g_held_state = session.lights;
 }
 
@@ -286,7 +330,23 @@ Card card(int marker) {
     const std::lock_guard lock{g_mutex};
     const auto* light = g_held == nullptr || marker < kFirstMarker ? nullptr : record(*g_held, marker - kFirstMarker);
     if (light == nullptr) return {};
-    return {name(*light), fields(*light)};
+    return {name(*light), fields(*light), g_held_bytes != nullptr};
+}
+
+std::unique_ptr<Session> open_file(int marker) {
+    std::string member;
+    std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+    {
+        const std::lock_guard lock{g_mutex};
+        member = g_held_name;
+        bytes = g_held_bytes;
+    }
+    if (bytes == nullptr) return nullptr;
+    auto session = open_session(member, bytes->data(), bytes->size());
+    // The lamp held is the one chosen there.
+    if (session != nullptr && session->lights->file != nullptr && record(*session->lights->file, marker - kFirstMarker) != nullptr)
+        session->lights->selected = marker - kFirstMarker;
+    return session;
 }
 
 std::string choose(int marker) {

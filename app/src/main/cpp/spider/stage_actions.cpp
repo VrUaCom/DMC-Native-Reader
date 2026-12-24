@@ -235,7 +235,9 @@ MarkerCard marker_card(int marker) {
         if (light.title.empty()) return card;
         card.title = std::move(light.title);
         card.rows = std::move(light.rows);
-        card.actions = {{kCardGoTo, "Turn about it"}, {kCardClose, "Close"}};
+        card.actions = {{kCardGoTo, "Turn about it"}};
+        if (light.file) card.actions.push_back({kCardOpenFile, "Open file"});
+        card.actions.push_back({kCardClose, "Close"});
         return card;
     }
     const auto config = stage_markers::current();
@@ -254,8 +256,15 @@ MarkerCard marker_card(int marker) {
 
 ActionOutcome run_marker_card_action(int marker, int id, std::unique_ptr<Session>* opened) noexcept {
     try {
-        if (marker >= light_scene::kFirstMarker)
+        if (marker >= light_scene::kFirstMarker) {
+            if (id == kCardOpenFile) {
+                auto file = light_scene::open_file(marker);
+                if (file == nullptr || opened == nullptr) return outcome(false, ShellStep::None, "Could not open the file");
+                *opened = std::move(file);
+                return outcome(true, ShellStep::OpenSession, {}, -1, "Lights \xC2\xB7 file");
+            }
             return outcome(true, ShellStep::None, id == kCardGoTo ? light_scene::choose(marker) : std::string{});
+        }
         if (id == kCardGameCamera) {
             const auto config = stage_markers::current();
             stage_markers::set_selected(-1);

@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,12 +28,24 @@ enum class View : std::uint8_t { hidden, lamps, reach };  // reach: with the sph
 // What a session keeps of its lights view.
 struct State final {
     std::shared_ptr<const game_lights::LightTable> file;  // a light file's own table
-    std::optional<View> view;  // none: a light file its reach, a stage its lamps, a cutscene nothing
+    // The table's own bytes and name when it is a member of an opened archive.
+    std::string member;
+    std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+    std::optional<View> view;  // none: a light file its reach, a stage its lamps, a cutscene or a model in its room nothing
     int selected{-1};          // the record's index; -1: all
 };
 
-// The lights a session has: its own file's, or those its stage's configuration
-// holds. Null: none.
+// The one light table of an archive (nested PACs to depth 3) with its member's
+// name; none when it holds none, or more than one.
+struct Member final {
+    std::string name;
+    std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+    std::shared_ptr<const game_lights::LightTable> table;
+};
+[[nodiscard]] std::optional<Member> find_member(std::string_view name, std::span<const std::uint8_t> archive);
+
+// The lights a session has: its own file's or archive's, those its stage's
+// configuration holds, or those of the base room a model stands in. Null: none.
 [[nodiscard]] std::shared_ptr<const game_lights::LightTable> lights(const Session* session);
 [[nodiscard]] View view(const Session* session) noexcept;
 
@@ -67,8 +80,11 @@ void hold(const Session& session);
 struct Card final {
     std::string title;
     std::vector<std::pair<std::string, std::string>> rows;
+    bool file{};  // its light file can be opened (open_file)
 };
 [[nodiscard]] Card card(int marker);
+// The held lamp's light file as a scene of its own; null: it is that file.
+[[nodiscard]] std::unique_ptr<Session> open_file(int marker);
 // Chooses the held lamp; the line to show.
 [[nodiscard]] std::string choose(int marker);
 

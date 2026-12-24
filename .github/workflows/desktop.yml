@@ -99,6 +99,7 @@ jobs:
           build/core_model_pipeline_test room
           cp "$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)" files/model.mod
           cp /tmp/dmc_desktop_shell_test/made/outer.pac files/outer.pac
+          cp /tmp/dmc_desktop_shell_test/made/lights.lig files/lights.lig
       - name: Start the emulator
         run: |
           sudo chmod 666 /dev/kvm
@@ -119,7 +120,7 @@ jobs:
         run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
       - name: Buttons and panels
         if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac
+        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac lights.lig
       - uses: actions/upload-artifact@v4
         if: always()
         with:

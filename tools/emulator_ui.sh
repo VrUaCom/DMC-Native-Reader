@@ -3,9 +3,9 @@
 # on the screen (uiautomator): the files panel (☰) with its two views, and the
 # bar of view tools. Run it after emulator_smoke.sh, which installs the app.
 #
-#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac]
+#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac] [lights.lig]
 set -uo pipefail
-ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"
+ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"; LIGHTS="${6:-}"
 ADB="adb -s ${SERIAL}"
 PACKAGE=com.dmcrengine.nativereader
 failures=0
@@ -42,7 +42,7 @@ P
 )"
     [ -n "$at" ] || { echo "FAIL: nothing to press for \"$1\""; failures=$((failures + 1)); return; }
     # shellcheck disable=SC2086
-    $ADB shell input tap $at
+    if [ -n "${HOLD:-}" ]; then $ADB shell input swipe $at $at "$HOLD"; else $ADB shell input tap $at; fi
     sleep 3
 }
 open_file() {
@@ -95,6 +95,16 @@ tap "Level the camera"
 $ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2
 look camera-end; has "Back to the scene"
 tap "Back to the scene"; look after-camera; has "Wireframe"; has_not "Take a picture"
+
+# A light file: its lamps in space, the three light buttons, the list of its lights.
+if [ -n "$LIGHTS" ]; then
+    open_file "$LIGHTS" application/octet-stream
+    look lights; has "The next light"; has "The light before"; has_not "Wireframe"
+    tap "The next light"; look light-first; tap "The next light"; look light-second
+    if cmp -s "$SHOTS/light-first.png" "$SHOTS/light-second.png"; then echo "FAIL: the next light shows the same"; failures=$((failures + 1)); else echo "ok   another light"; fi
+    HOLD=900 tap "Lights: "; look light-list; has "Light 1 (chosen)"; has "Reach (the sphere"
+    $ADB shell input keyevent BACK; sleep 2; look light-back; tap "Lights: "; look lights-alone
+fi
 
 # A base room kept by a version before (its own file and names) comes back, and
 # the five rooms switch.

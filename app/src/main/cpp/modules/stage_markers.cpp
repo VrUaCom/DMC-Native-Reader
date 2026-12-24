@@ -337,6 +337,8 @@ void collect(std::string_view name, std::span<const std::uint8_t> bytes, int dep
     if (config.lights == nullptr && bytes.size() >= 4U && std::memcmp(bytes.data(), "LIG2", 4U) == 0) {
         if (auto table = game_lights::read_light_table(bytes)) {
             config.lights = std::make_shared<const game_lights::LightTable>(*table);
+            config.light_member = std::string{name};
+            config.light_bytes = std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(), bytes.end());
             return;
         }
     }
