@@ -273,7 +273,11 @@ jobs:
   ios:
     # The macOS app's sources for iPhone and iPad: run on a simulator, and an
     # unsigned .ipa for a device.
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -286,13 +290,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: DMC-Native-Reader-ios-pictures
+          name: DMC-Native-Reader-ios-pictures-${{ matrix.os }}
           path: ios-pictures
           if-no-files-found: warn
       - name: Device build
         run: apple/build-ios.sh device
       - uses: actions/upload-artifact@v4
         with:
-          name: DMC-Native-Reader-iOS-unsigned-dev
+          name: DMC-Native-Reader-iOS-unsigned-${{ matrix.os }}-dev
           path: apple/.build-ios/device/DMC-Native-Reader-iOS-unsigned.ipa
           if-no-files-found: error

@@ -33,7 +33,6 @@
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
-		<string>arm64</string>
 		<string>metal</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
