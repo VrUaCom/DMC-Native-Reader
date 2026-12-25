@@ -167,6 +167,7 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     // Every file: open another, and the build / log window.
     add(menu.rows, Companion::OpenFile, "Open / replace resource");
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
+    if (open) add(menu.rows, Companion::Preflight, "Check before the game\xE2\x80\xA6");
     // One browser for the archive the scene came from.
     if (facts.files_button) {
         // ☰ lists them.

@@ -224,6 +224,9 @@ public final class NativeBridge {
     public static native void touchScrub(long touch);
     public static native void touchClear(long touch);
 
+    /** The check before the game (preflight.h): SHA-256 of the files, every slot's route, three verdicts. */
+    public static native String preflight(long handle);
+
     // The clock of the playing motion, kept here, moved by the core
     // (spider/playback.h): {end, loop start, frame (NaN: no motion), playing, sound}.
     public static final int CLOCK_FRAME = 2, CLOCK_PLAYING = 3;

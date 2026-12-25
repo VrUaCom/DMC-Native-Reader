@@ -59,6 +59,8 @@ enum class Companion : int {
     StageOpsSound = 32,
     // Stage Ops of an opened stage: the game's camera at its next spawn point
     StageGameCamera = 33,
+    // rows: what can be said of the file before the game takes it (preflight.h)
+    Preflight = 34,
 };
 
 // What only the shell knows.

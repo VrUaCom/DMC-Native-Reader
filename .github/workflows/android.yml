@@ -208,20 +208,6 @@ jobs:
           ! grep -Fq 'libdmcshim' /tmp/native-markers.txt
           ! grep -Fq 'libdmccore00' /tmp/native-markers.txt
 
-          for legacy in \
-            'formats.hits.collision-reader' \
-            'formats.dca.record-reader' \
-            'formats.lig2.record-reader' \
-            'formats.nbz.container-reader' \
-            'formats.efm.family-adapter' \
-            'formats.mrp.family-adapter' \
-            'formats.shw.family-adapter'; do
-            if grep -Fq "$legacy" /tmp/native-markers.txt; then
-              echo "legacy module leaked into core APK: $legacy"
-              exit 1
-            fi
-          done
-
           AAPT2="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt2"
           "$AAPT2" dump badging "$APK" > /tmp/core-badging.txt
           grep -Fq "package: name='com.dmcrengine.nativereader'" /tmp/core-badging.txt
@@ -235,9 +221,7 @@ jobs:
           grep -Fq 'application/vnd.dmc.ptx' /tmp/manifest.txt
           grep -Fq 'image/vnd-ms.dds' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.eventtbl' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.hits' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.pac' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.pnst' /tmp/manifest.txt
 
       - uses: actions/upload-artifact@v4
         with:

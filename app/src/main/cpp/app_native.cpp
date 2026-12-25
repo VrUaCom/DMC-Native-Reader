@@ -270,6 +270,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_open(
     try {
         const auto name = to_utf8(env, filename);
         auto session = dmcresource::open_session(name, mapped.data(), mapped.size());
+        dmcresource::spider::actions::receive_file(session.get(), name, mapped.data(), mapped.size());
         return to_handle(session.release());
     } catch (...) { return 0; }
 }
@@ -570,9 +571,9 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_attachPtx(
         }
 
         const auto name = to_utf8(env, filename);
-        return dmcresource::spider::actions::attach_ptx(
-            session, name, mapped.data(), mapped.size())
-            ? JNI_TRUE : JNI_FALSE;
+        if (!dmcresource::spider::actions::attach_ptx(session, name, mapped.data(), mapped.size())) return JNI_FALSE;
+        dmcresource::spider::actions::receive_textures(session, -1, name, mapped.data(), mapped.size());
+        return JNI_TRUE;
     } catch (...) { return JNI_FALSE; }
 }
 
@@ -593,9 +594,9 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_attachPtxToPart(
         }
 
         const auto name = to_utf8(env, filename);
-        return dmcresource::spider::actions::attach_ptx_to_part(
-            session, part_index, name, mapped.data(), mapped.size())
-            ? JNI_TRUE : JNI_FALSE;
+        if (!dmcresource::spider::actions::attach_ptx_to_part(session, part_index, name, mapped.data(), mapped.size())) return JNI_FALSE;
+        dmcresource::spider::actions::receive_textures(session, part_index, name, mapped.data(), mapped.size());
+        return JNI_TRUE;
     } catch (...) { return JNI_FALSE; }
 }
 
@@ -2361,6 +2362,13 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_archiveVariantNames(
         }
         return out;
     } catch (...) { return nullptr; }
+}
+
+// The check before the game (preflight.h), as text.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_preflight(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::preflight::text(dmcresource::preflight::check(from_handle(handle)))); } catch (...) { return nullptr; }
 }
 
 // File health of the session's file (file_health.h): "<level>\n<report>",

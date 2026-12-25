@@ -573,8 +573,10 @@ bool dmc_attach_ptx(dmc_session* session, int part, const char* name, const uint
         auto* target = core(session);
         if (target == nullptr || (bytes == nullptr && size != 0U)) return false;
         const auto file = text_or_empty(name);
-        return part < 0 ? actions::attach_ptx(target, file, bytes, size)
-                        : actions::attach_ptx_to_part(target, part, file, bytes, size);
+        const bool attached = part < 0 ? actions::attach_ptx(target, file, bytes, size)
+                                       : actions::attach_ptx_to_part(target, part, file, bytes, size);
+        if (attached) actions::receive_textures(target, part, file, bytes, size);
+        return attached;
     } catch (...) { return false; }
 }
 
@@ -856,6 +858,14 @@ char* dmc_info_text(const dmc_session* session, const char* title, size_t naviga
             context.staged.push_back({text_or_empty(staged[index].role), text_or_empty(staged[index].name)});
         }
         return copy_string(actions::session_info_text(core(session), context));
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_preflight(dmc_session* session, bool as_json) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        const auto report = dmcresource::preflight::check(core(session));
+        return copy_string(as_json ? dmcresource::preflight::json(report) : dmcresource::preflight::text(report));
     } catch (...) { return nullptr; }
 }
 

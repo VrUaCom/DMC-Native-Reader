@@ -28,6 +28,8 @@
 
 #include "capi/include/dmc_reader.h"
 #include "desktop/png_io.h"
+#include "dmcresource/preflight.h"
+#include "dmcresource/spider/session_actions.h"
 #include "dmcresource/dmc_resource.h"
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/resource_session.h"
@@ -271,6 +273,21 @@ int CmdInspect(const fs::path& path, std::string topic_str) {
 
     dmc_close(res.session);
     return 0;
+}
+
+// The check before the game (preflight.h) of a file as a shell opens it.
+// 0: the structure passes, 2: it fails, 3: unknown, 1: not read.
+int CmdPreflight(const fs::path& path, bool as_json) {
+    const auto bytes = ReadFileBytes(path);
+    auto opened = dmcresource::spider::actions::open_resource(path.filename().string(), bytes.data(), bytes.size());
+    if (!opened.session) {
+        std::cerr << "error: " << opened.title << "\n";
+        return 1;
+    }
+    const auto report = dmcresource::preflight::check(opened.session.get());
+    std::cout << (as_json ? dmcresource::preflight::json(report) : dmcresource::preflight::text(report));
+    using dmcresource::preflight::Status;
+    return report.structure.status == Status::pass ? 0 : report.structure.status == Status::fail ? 2 : 3;
 }
 
 int CmdReport(const fs::path& path, const fs::path& out_path) {
@@ -898,6 +915,7 @@ int main(int argc, char** argv) {
         const std::string topic = (argc >= 4) ? argv[3] : "";
         return CmdInspect(fs::path(argv[2]), topic);
     }
+    if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
     if (command == "report" && argc >= 5 && std::string_view(argv[3]) == "--json") {
         return CmdReport(fs::path(argv[2]), fs::path(argv[4]));
     }

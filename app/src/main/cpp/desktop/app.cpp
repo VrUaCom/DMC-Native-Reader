@@ -620,6 +620,7 @@ void App::run_companion(int id) {
         case kStageCloth: return stage_files("Cloth");
         case kStageOther: return stage_files("Other");
         case kDiagnostics: return show_text("Diagnostics", take(dmc_diagnostics(session_.get())));
+        case kPreflight: return show_text("Check before the game", take(dmc_preflight(session_.get(), false)));
         case kPhoto: return take_photo(false);
         case kVideo: return toggle_recording();
         case kSettings: return show_panel("Settings", [this] { return settings_rows(); });

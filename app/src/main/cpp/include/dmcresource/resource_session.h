@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "dmcresource/file_health.h"
+#include "dmcresource/preflight.h"
 #include "dmcresource/composite_model.h"
 #include "dmcresource/effect_bank.h"
 #include "dmcresource/uv_gallery.h"
@@ -147,6 +148,11 @@ struct Session {
     // Whether the file as it lies on disk is one the game would take
     // (file_health.h), checked when it opens; the Info button's dot.
     file_health::Report health;
+    // The files this came from, the opened one first, with their SHA-256 and
+    // slots (preflight.h); empty for a part of a file. And those of the last
+    // preflight report, to say what changed.
+    std::vector<std::shared_ptr<const preflight::Receipt>> receipts;
+    std::vector<std::shared_ptr<const preflight::Receipt>> preflight_files;
 
     // Bytes the session was opened from, kept only for resources whose
     // textures the Spider re-encode action can rewrite (DDS, PTX, single

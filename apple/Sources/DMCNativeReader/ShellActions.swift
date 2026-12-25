@@ -21,7 +21,7 @@ enum CompanionID {
     static let browseStagePac = 6, stageEffects = 7, addModParts = 8, compositeParts = 9
     static let placeModPart = 10, resetModPlacement = 11, attachPtx = 12
     static let stageMotion = 13, stageTexture = 14, stagePhysics = 15, stageCloth = 16, stageOther = 17
-    static let stageConfigRemove = 20, diagnostics = 21, photo = 26, video = 27, cameraSettings = 28
+    static let stageConfigRemove = 20, diagnostics = 21, preflight = 34, photo = 26, video = 27, cameraSettings = 28
     static let effects = 30, stageOpsRoom = 31, gameCamera = 33
     static let settings = 100, gestures = 101, roomToggle = 102, nextRoomSpot = 103
 }
@@ -152,6 +152,9 @@ extension ViewerModel {
         case CompanionID.diagnostics:
             diagnosticsTitle = "Diagnostics"
             diagnosticsText = session?.diagnostics() ?? ""
+        case CompanionID.preflight:
+            diagnosticsTitle = "Check before the game"
+            diagnosticsText = takeString(dmc_preflight(session?.handle, false)) ?? ""
         case CompanionID.nextRoomSpot: nextSpot()
         case CompanionID.photo: takePhoto()
         case CompanionID.video:

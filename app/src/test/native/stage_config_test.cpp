@@ -578,7 +578,7 @@ int main() {
                 assert(row.id != static_cast<int>(act::Companion::StageEffects));
             }
             // No Stage Ops in ⋮ around a model: its base room is in Settings.
-            assert(folded.rows.size() == 2U && folded.stage_ops.empty());
+            assert(folded.rows.size() == 3U && folded.stage_ops.empty());
             // Settings' base room: the same four archives, of the room loaded
             // there (none here), whatever file is open.
             const auto base = act::base_room_menu(no_room_facts());
@@ -588,7 +588,7 @@ int main() {
             const act::ShellFacts no_room{.root_scene = true, .assembled_pac_source = false,
                                           .stage_source = false, .room_loaded = false, .room_shown = false};
             const auto bare = act::companion_menu(&lone, no_room);
-            assert(bare.rows.size() == 2U && bare.more.empty());
+            assert(bare.rows.size() == 3U && bare.more.empty());
             // While a video records, its square stops it whatever is open;
             // nothing to draw: no picture square.
             act::ShellFacts recording = no_room;

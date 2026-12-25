@@ -4252,6 +4252,9 @@ public final class MainActivity extends Activity {
             case CompanionMenu.STAGE_CLOTH: chooseStagedAssets(REQUEST_STAGE_CLOTH, true); break;
             case CompanionMenu.STAGE_OTHER: chooseStagedAssets(REQUEST_STAGE_OTHER, true); break;
             case CompanionMenu.DIAGNOSTICS: showDiagnosticsDialog(); break;
+            case CompanionMenu.PREFLIGHT:
+                showPanel("Check before the game", panelText(NativeBridge.preflight(session), 12f), null, null, null);
+                break;
             case CompanionMenu.PHOTO: takePicture(); break;
             case CompanionMenu.CAMERA_SETTINGS: showCameraSettings(); break;
             case CompanionMenu.VIDEO: if (recorder == null) startRecording(); else stopRecording(); break;
