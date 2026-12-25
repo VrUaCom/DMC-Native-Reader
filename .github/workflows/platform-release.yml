@@ -190,7 +190,7 @@ jobs:
           codesign --verify --deep --strict "/Applications/DMC Native Reader.app"
           plutil -extract CFBundleShortVersionString raw "/Applications/DMC Native Reader.app/Contents/Info.plist"
           lipo -archs "/Applications/DMC Native Reader.app/Contents/MacOS/DMCNativeReader"
-# Nothing but the system's own libraries.
+          # Nothing but the system's own libraries.
           if otool -L "/Applications/DMC Native Reader.app/Contents/MacOS/DMCNativeReader" | tail -n +2 | grep -v "/usr/lib\|/System"; then exit 1; fi
           printf '# made here\nROOM 1\n' > /tmp/note.txt
           open -a "/Applications/DMC Native Reader.app" /tmp/note.txt
