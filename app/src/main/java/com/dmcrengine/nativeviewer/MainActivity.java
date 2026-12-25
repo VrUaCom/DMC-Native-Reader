@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
     /** The full-screen files of an archive shown as its scene (☰ goes back from it), 0 none. */
     private long fullScreenFiles;
     private TextView titleView;
+    private TextView aboutView;
     private Button parentButton;
     private Button moreButton;
     // Orange warning: something on screen was read through a non-canonical path.
@@ -730,7 +731,19 @@ public final class MainActivity extends Activity {
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setPadding(dp(12), dp(8), dp(10), dp(6));
         titleView.setText("DMC Native Reader");
-        header.addView(titleView, new LinearLayout.LayoutParams(
+        // Under the name, always: what the file is, in plain words.
+        aboutView = new TextView(this);
+        aboutView.setTextColor(0xffb8b8c4);
+        aboutView.setTextSize(12f);
+        aboutView.setMaxLines(2);
+        aboutView.setEllipsize(TextUtils.TruncateAt.END);
+        aboutView.setPadding(dp(12), 0, dp(10), dp(6));
+        aboutView.setVisibility(View.GONE);
+        final LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(titleView);
+        titles.addView(aboutView);
+        header.addView(titles, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         // Camera mode on and off: the same button goes back to the scene.
@@ -4253,7 +4266,7 @@ public final class MainActivity extends Activity {
             case CompanionMenu.STAGE_OTHER: chooseStagedAssets(REQUEST_STAGE_OTHER, true); break;
             case CompanionMenu.DIAGNOSTICS: showDiagnosticsDialog(); break;
             case CompanionMenu.PREFLIGHT:
-                showPanel("Check before the game", panelText(NativeBridge.preflight(session), 12f), null, null, null);
+                showPanel("File check", panelText(NativeBridge.preflight(session), 12f), null, null, null);
                 break;
             case CompanionMenu.PHOTO: takePicture(); break;
             case CompanionMenu.CAMERA_SETTINGS: showCameraSettings(); break;
@@ -5760,6 +5773,7 @@ public final class MainActivity extends Activity {
 
     private void showIdleStatus() {
         titleView.setText("DMC Native Reader");
+        aboutView.setVisibility(View.GONE);
         blackWidowState = BlackWidowState.empty();
         pendingPtxPart = -1;
         pendingExportSession = 0;
@@ -5805,6 +5819,9 @@ public final class MainActivity extends Activity {
         refreshBlackWidowState();
         rebuildInfo(name);
         applyResourceUiState();
+        final String about = NativeBridge.aboutLine(session, name);
+        aboutView.setText(about == null ? "" : about);
+        aboutView.setVisibility(about == null || about.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     // ---- File health: a dot on the Info button, the ⚠ square in Info.
@@ -5873,6 +5890,7 @@ public final class MainActivity extends Activity {
         resetCompositionState();
         String name = displayName(uri);
         titleView.setText(name);
+        aboutView.setVisibility(View.GONE);
 
         // A file the reader closed on opens as its description until the user
         // asks to draw it again; a crash from here to its first frame is this

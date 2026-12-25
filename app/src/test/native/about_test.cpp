@@ -1,0 +1,55 @@
+// What an opened file is, in plain words: every kind has them, and they say
+// what is in the file.
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "dmcresource/native_module.h"
+#include "dmcresource/resource_session.h"
+#include "dmcresource/spider/about.h"
+#include "dmcresource/spider/app_info.h"
+#include "dmcresource/spider/session_actions.h"
+
+#undef NDEBUG
+#include <cassert>
+
+using namespace dmcresource;
+
+int main() {
+    // No format the Reader reads is without its words.
+    for (const auto& module : NativeModuleRegistry::modules()) {
+        const auto words = spider::format_words(module.format);
+        assert(words.what != "unknown file" && !words.many.empty());
+        assert(words.sentence.size() > 20U && words.sentence.ends_with('.'));
+    }
+    assert(spider::format_words(Format::Unknown).what == "unknown file");
+    assert(spider::about_line(nullptr, "x").empty() && spider::about_text(nullptr, "x").empty());
+
+    std::vector<std::uint8_t> light(0x920);
+    std::memcpy(light.data(), "LIG2", 4);
+    // Two light files in an archive.
+    std::vector<std::uint8_t> pac(32);
+    std::memcpy(pac.data(), "PAC\0", 4);
+    pac[4] = 2;
+    pac[8] = 32;
+    const std::uint32_t second = 32U + 0x920U;
+    std::memcpy(pac.data() + 12, &second, 4);
+    pac.insert(pac.end(), light.begin(), light.end());
+    pac.insert(pac.end(), light.begin(), light.end());
+    const auto opened = spider::actions::open_resource("lamps.pac", pac.data(), pac.size());
+    assert(opened.session);
+    const auto text = spider::about_text(opened.session.get(), "lamps.pac");
+    assert(text.starts_with("WHAT THIS IS\n") && text.find("- 2 light files\n") != std::string::npos);
+    assert(text.find("ON THE SCREEN\n") != std::string::npos && text.find("open every file inside") != std::string::npos);
+    // Info: the plain part first, the exact one below.
+    const auto info = spider::actions::session_info_text(opened.session.get(), {.title = "lamps.pac"});
+    assert(info.find("WHAT THIS IS") < info.find("DETAILS FOR RESEARCH") && info.find("DETAILS FOR RESEARCH") < info.find("STRUCTURE"));
+
+    // Bytes of no known kind: said so, nothing made up.
+    const std::vector<std::uint8_t> noise(64, 0x81);
+    const auto raw = spider::actions::open_resource("x.bin", noise.data(), noise.size());
+    assert(raw.session && spider::about_line(raw.session.get(), "x.bin") == "File of a kind the Reader does not know");
+    std::cout << "about: ok\n";
+}

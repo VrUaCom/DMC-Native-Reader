@@ -275,7 +275,7 @@ int CmdInspect(const fs::path& path, std::string topic_str) {
     return 0;
 }
 
-// The check before the game (preflight.h) of a file as a shell opens it.
+// The file check (preflight.h) of a file as a shell opens it.
 // 0: the structure passes, 2: it fails, 3: unknown, 1: not read.
 int CmdPreflight(const fs::path& path, bool as_json) {
     const auto bytes = ReadFileBytes(path);

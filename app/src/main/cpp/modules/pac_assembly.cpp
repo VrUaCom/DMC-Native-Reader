@@ -1564,7 +1564,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         if (!assembled->trace.empty()) assembled->trace += "\n";
         assembled->trace += "[OK] native.pac.assembly";
         if (report_out != nullptr) *report_out = std::move(report);
-        // The files it was put together from, for the check before the game.
+        // The files it was put together from, for the file check.
         for (std::size_t a = 0U; a < archives.size(); ++a) {
             for (const auto& file : archives[a]->receipts) {
                 if (a == 0U || file->role != "file") {

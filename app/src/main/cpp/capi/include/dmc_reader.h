@@ -203,11 +203,14 @@ char* dmc_info_text(const dmc_session* session, const char* title, size_t naviga
 /* File health: returns 0 fine, 1 notice (orange), 2 problem (red); *report
  * (when given) receives the text for the Info window. */
 int dmc_file_health(const dmc_session* session, const char* filename, char** report);
-/* The check before the game (preflight.h): the opened bytes and their
+/* The file check (preflight.h): the opened bytes and their
  * companions by SHA-256, the route of every slot, and three verdicts kept
  * apart: structure, engine, original game. As text, or as JSON of the schema
  * "dmc.preflight/1". */
 char* dmc_preflight(dmc_session* session, bool as_json);
+/* What the opened file is, in one line of plain words, to show as it opens;
+ * dmc_info_text begins with the longer form (spider/about.h). */
+char* dmc_about_line(const dmc_session* session, const char* name);
 
 /* ---- The view ------------------------------------------------------------ */
 

@@ -297,6 +297,7 @@ private:
 
     Session session_;
     std::string title_;
+    std::string about_;  // what the file is, in plain words
     std::vector<Back> stack_;
     Session list_owner_;
     int selected_child_{-1}, files_scroll_{};

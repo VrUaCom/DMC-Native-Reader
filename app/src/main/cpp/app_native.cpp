@@ -5,6 +5,7 @@
 #include <mutex>
 #include <unordered_set>
 #include "dmcresource/spider/picture_run.h"
+#include "dmcresource/spider/about.h"
 #include "dmcresource/spider/playback.h"
 #include "dmcresource/spider/touch.h"
 #include "dmcresource/spider/view_switches.h"
@@ -2364,7 +2365,14 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_archiveVariantNames(
     } catch (...) { return nullptr; }
 }
 
-// The check before the game (preflight.h), as text.
+// What the opened file is, in one plain line (spider/about.h).
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_aboutLine(JNIEnv* env, jclass, jlong handle, jstring name) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::spider::about_line(from_handle(handle), to_utf8(env, name))); } catch (...) { return nullptr; }
+}
+
+// The file check (preflight.h), as text.
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_preflight(JNIEnv* env, jclass, jlong handle) {
     const SessionLock jni_lock{session_mutex()};

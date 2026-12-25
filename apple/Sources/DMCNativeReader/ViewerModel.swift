@@ -51,6 +51,8 @@ final class ViewerModel: ObservableObject {
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
 
     var title: String { session?.title ?? "DMC Native Reader" }
+    /// What the opened file is, in plain words: always under the view.
+    @Published private(set) var about = ""
     var canGoBack: Bool { !stack.isEmpty }
     /// The files inside the open session (a PAC's slots, a PTX's textures).
     @Published private(set) var children: [ChildFile] = []
@@ -201,6 +203,7 @@ final class ViewerModel: ObservableObject {
         image = picture.flatMap(Self.cgImage)
         shownDirectly = false
         session = next
+        about = takeString(dmc_about_line(next.handle, next.title)) ?? ""
         message = nil
         textureSlots = texturesShown ? next.textureSlots() : []
         healthLevel = next.health().level
