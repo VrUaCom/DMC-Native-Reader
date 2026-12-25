@@ -56,6 +56,16 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/DMCNativeReader"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(cat "$repo/packaging/VERSION")" \
+    -c "Set :CFBundleVersion $(git -C "$repo" rev-list --count HEAD 2>/dev/null || echo 1)" \
+    -c "Add :CFBundleIconFile string Reader" "$app/Contents/Info.plist"
+icons="$build/Reader.iconset"
+rm -rf "$icons" && mkdir -p "$icons"
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$repo/packaging/icon-512.png" --out "$icons/icon_${size}x${size}.png" >/dev/null
+    [ $size = 512 ] || sips -z $((size * 2)) $((size * 2)) "$repo/packaging/icon-512.png" --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns -o "$app/Contents/Resources/Reader.icns" "$icons"
 codesign --force --sign - "$app" >/dev/null
 echo "Built: $app"
 

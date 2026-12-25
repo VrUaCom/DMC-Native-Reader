@@ -1,0 +1,275 @@
+name: Platform installers
+
+# Installers for Windows, Linux, macOS and iOS from one commit, each installed
+# and started here. Where docs/releases/<tag>.md exists for the version in
+# packaging/VERSION and that release does not, it is published with those
+# notes. Android has its own: android-release.yml.
+on:
+  push:
+    branches: ["v2/**"]
+    paths:
+      - "packaging/**"
+      - "docs/releases/windows-*.md"
+      - "docs/releases/linux-*.md"
+      - "docs/releases/macos-*.md"
+      - "docs/releases/ios-*.md"
+      - ".github/workflows/platform-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Tools for FFmpeg's configure
+        run: C:/msys64/usr/bin/bash.exe -lc "pacman -S --noconfirm --needed make diffutils"
+      - name: Build and test
+        run: |
+          cmake -S app/src/main/cpp -B build -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DDMC_NATIVE_READER_BUILD_TESTS=ON
+          cmake --build build --config Release -j 4
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ctest --test-dir build -C Release --output-on-failure -j 2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Installer and portable archive
+        run: |
+          $version = (Get-Content packaging/VERSION).Trim()
+          $stage = "stage/DMC-Native-Reader"
+          New-Item -ItemType Directory -Force $stage, dist | Out-Null
+          Copy-Item build/Release/dmc_native_reader_desktop.exe "$stage/DMC-Native-Reader.exe"
+          Copy-Item build/Release/dmc_native_reader_cli.exe "$stage/dmc_native_reader_cli.exe"
+          & "C:/Program Files/Git/bin/bash.exe" packaging/notices/collect.sh "$stage/Notices" build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive "$stage" "dist/DMC-Native-Reader-Windows-v$version-portable.zip"
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+          & $iscc "/DVersion=$version" "/DStage=$PWD/$stage" "/DOut=$PWD/dist" packaging/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist
+      - name: Install, start with a model, remove
+        run: |
+          & build/Release/desktop_shell_test.exe
+          $made = Join-Path ([IO.Path]::GetTempPath()) "dmc_desktop_shell_test/made"
+          $model = Get-ChildItem $made -Filter *.mod | Select-Object -First 1
+          $setup = Get-ChildItem dist -Filter *-setup.exe
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup ended with $($p.ExitCode)" }
+          $home_ = "$env:LOCALAPPDATA/Programs/DMC Native Reader"
+          $exe = "$home_/DMC-Native-Reader.exe"
+          if (-not (Test-Path $exe)) { throw "not installed: $exe" }
+          "version: $((Get-Item $exe).VersionInfo.ProductVersion)"
+          $open = (Get-ItemProperty "HKCU:/Software/Classes/DMCNativeReader.Resource/shell/open/command")."(default)"
+          if ($open -notlike "*DMC-Native-Reader.exe*") { throw "no Open with: $open" }
+          $r = Start-Process $exe -ArgumentList "`"$($model.FullName)`"" -PassThru
+          Start-Sleep 6
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD/shots/installed.png")
+          $r.Refresh()
+          if ($r.HasExited) { throw "the installed program closed by itself: $($r.ExitCode)" }
+          "title: $($r.MainWindowTitle)"
+          $null = $r.CloseMainWindow()
+          if (-not $r.WaitForExit(5000)) { $r.Kill() }
+          $u = Start-Process "$home_/unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "still there after removal" }
+          "removed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-installed-screenshot
+          path: shots
+
+  linux:
+    # The oldest Ubuntu here: a package runs with its C library and newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CC: gcc-13
+      CXX: g++-13
+      LDFLAGS: -static-libstdc++ -static-libgcc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Tools
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 g++-13 cmake libx11-dev libxext-dev libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri xvfb imagemagick
+      - name: Build and test
+        run: linux/build-linux.sh --test
+      - name: Packages
+        run: packaging/linux/package.sh
+      - name: Install and start each on this and on an older and a newer system
+        run: |
+          set -euxo pipefail
+          linux/.build/desktop_shell_test >/dev/null
+          model="$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)"
+          mkdir -p shots check && cp "$model" check/model.mod && cp dist/* check/
+          cat > check/run.sh <<'S'
+          set -eux
+          cd /check
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ./*.deb xvfb xauth libgl1-mesa-dri libegl-mesa0 >/dev/null
+          dmc_native_reader_cli preflight model.mod | head -5
+          starts() {  # name, command...
+              local name="$1"; shift
+              xvfb-run -a timeout 8 "$@" model.mod && code=0 || code=$?
+              test "$code" = 124 || { echo "$name closed by itself: $code"; exit 1; }
+              echo "started: $name"
+          }
+          starts deb dmc_native_reader_linux
+          tar xzf ./*.tar.gz
+          starts tar ./DMC-Native-Reader-Linux-*/bin/dmc_native_reader_linux
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          starts appimage ./*.AppImage
+          ./*.AppImage --cli preflight model.mod | head -3
+          apt-get remove -y -qq dmc-native-reader >/dev/null
+          ! command -v dmc_native_reader_linux
+          S
+          for system in ubuntu:22.04 debian:12 ubuntu:24.04; do
+            docker run --rm -v "$PWD/check:/check" "$system" bash /check/run.sh
+          done
+          Xvfb :9 -screen 0 1280x800x24 & sleep 2
+          DISPLAY=:9 linux/.build/bin/dmc_native_reader_linux "$model" & sleep 6
+          DISPLAY=:9 import -window root shots/linux.png
+          kill %2 %1 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-screenshot
+          path: shots
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build
+        run: apple/build-mac.sh && apple/package-dmg.sh
+      - name: Install from the disk image and start with a file
+        run: |
+          set -euxo pipefail
+          dmg="$(ls dist/*.dmg)"
+          hdiutil attach -nobrowse -mountpoint /tmp/reader "$dmg"
+          ls -la /tmp/reader
+          rm -rf "/Applications/DMC Native Reader.app"
+          ditto "/tmp/reader/DMC Native Reader.app" "/Applications/DMC Native Reader.app"
+          hdiutil detach /tmp/reader
+          codesign --verify --deep --strict "/Applications/DMC Native Reader.app"
+          plutil -extract CFBundleShortVersionString raw "/Applications/DMC Native Reader.app/Contents/Info.plist"
+          lipo -archs "/Applications/DMC Native Reader.app/Contents/MacOS/DMCNativeReader"
+          otool -L "/Applications/DMC Native Reader.app/Contents/MacOS/DMCNativeReader" | grep -v "/usr/lib\|/System" | tail -n +2 | (! grep .)
+          printf '# made here\nROOM 1\n' > /tmp/note.txt
+          open -a "/Applications/DMC Native Reader.app" /tmp/note.txt
+          sleep 10
+          pgrep -x DMCNativeReader
+          mkdir -p shots && screencapture -x shots/macos.png || true
+          pkill -x DMCNativeReader
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-${{ matrix.os }}
+          path: shots
+          if-no-files-found: warn
+
+  ios:
+    # Built here and checked as a package; run on simulators by desktop.yml.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Unsigned .ipa
+        run: |
+          set -euxo pipefail
+          apple/build-ios.sh device
+          mkdir -p dist
+          ipa="dist/DMC-Native-Reader-iOS-v$(cat packaging/VERSION)-unsigned.ipa"
+          cp apple/.build-ios/device/DMC-Native-Reader-iOS-unsigned.ipa "$ipa"
+          unzip -q "$ipa" -d /tmp/ipa
+          app="/tmp/ipa/Payload/DMC Native Reader.app"
+          ls -la "$app"
+          test "$(lipo -archs "$app/DMCNativeReader")" = arm64
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$(cat packaging/VERSION)"
+          plutil -p "$app/Info.plist" | grep -A6 CFBundleIcons
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, linux, macos, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Publish the releases that have notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cat packaging/VERSION)"
+          release() {  # tag, title, files...
+            local tag="$1" title="$2"; shift 2
+            local notes="docs/releases/$tag.md"
+            if [ ! -f "$notes" ]; then echo "$tag: no notes, built only"; ls -la "$@"; return; fi
+            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag: already published, left as it is"; return; fi
+            local dir; dir="$(mktemp -d)"
+            cp "$@" "$dir/"
+            (cd "$dir" && sha256sum * | tee SHA256SUMS.txt)
+            gh release create "$tag" "$dir"/* --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
+          }
+          ls -R packages
+          release "windows-v$version" "DMC Native Reader for Windows — v$version" packages/windows/*
+          release "linux-v$version" "DMC Native Reader for Linux — v$version" packages/linux/DMC-*
+          release "macos-v$version" "DMC Native Reader for macOS — v$version" packages/macos-15/*.dmg packages/macos-15-intel/*.dmg
+          release "ios-unsigned-v$version" "DMC Native Reader for iOS — v$version (unsigned)" packages/ios/*

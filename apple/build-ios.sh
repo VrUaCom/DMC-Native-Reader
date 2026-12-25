@@ -60,7 +60,17 @@ cp "$here/Info-iOS.plist" "$app/Info.plist"
 platform=iPhoneOS; [ "$kind" = simulator ] && platform=iPhoneSimulator
 /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $platform" \
     -c "Add :DTPlatformName string $sdk" "$app/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(cat "$repo/packaging/VERSION")" \
+    -c "Set :CFBundleVersion $(git -C "$repo" rev-list --count HEAD 2>/dev/null || echo 1)" "$app/Info.plist"
 plutil -lint "$app/Info.plist"
+"$repo/packaging/notices/collect.sh" "$app/Notices" "$core"
+for icon in 60x60@2x:120 60x60@3x:180 76x76@2x~ipad:152 83.5x83.5@2x~ipad:167; do
+    sips -z "${icon#*:}" "${icon#*:}" "$repo/packaging/icon-ios.png" --out "$app/AppIcon${icon%:*}.png" >/dev/null
+done
+for key in CFBundleIcons:AppIcon60x60 CFBundleIcons~ipad:AppIcon76x76; do
+    /usr/libexec/PlistBuddy -c "Add :${key%:*}:CFBundlePrimaryIcon:CFBundleIconFiles:0 string ${key#*:}" "$app/Info.plist"
+done
+/usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:1 string AppIcon83.5x83.5" "$app/Info.plist"
 
 if [ "$kind" = simulator ]; then
     codesign --force --sign - "$app" >/dev/null
