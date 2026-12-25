@@ -212,6 +212,8 @@ std::string labelled(Format format, std::string_view kind) {
 std::string about_line(const Session* session, std::string_view name) {
     if (session == nullptr) return {};
     const auto seen = look(*session, name);
+    // "2 lights", not "Lights: 2 lights".
+    if (seen.facts.size() == 1U && seen.facts.front().ends_with(" " + seen.what)) return seen.facts.front();
     // A long list of kinds is for Info; the line names the first ones.
     auto facts = seen.facts;
     const bool cut = facts.size() > 5U;

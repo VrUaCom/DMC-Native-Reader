@@ -47,6 +47,12 @@ int main() {
     const auto info = spider::actions::session_info_text(opened.session.get(), {.title = "lamps.pac"});
     assert(info.find("WHAT THIS IS") < info.find("DETAILS FOR RESEARCH") && info.find("DETAILS FOR RESEARCH") < info.find("STRUCTURE"));
 
+    // A light file with one lamp that is there.
+    auto one = light;
+    one[0x20] = 1;
+    const auto lamp = spider::actions::open_resource("lamp.lig", one.data(), one.size());
+    assert(lamp.session && !spider::about_line(lamp.session.get(), "lamp.lig").starts_with("Lights: "));
+
     // Bytes of no known kind: said so, nothing made up.
     const std::vector<std::uint8_t> noise(64, 0x81);
     const auto raw = spider::actions::open_resource("x.bin", noise.data(), noise.size());
