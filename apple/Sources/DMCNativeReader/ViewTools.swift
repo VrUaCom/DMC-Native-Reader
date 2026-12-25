@@ -38,13 +38,13 @@ extension ReaderSession {
 extension ViewerModel {
     /// A click at `point` (view points): the joint or marker under it; with the
     /// room shown, a click on its floor stands the actor there.
-    func click(at point: CGPoint) {
+    func click(at point: CGPoint, place: Bool = true) {
         guard let session, !isPicture else { return }
         let (width, height) = frameSize()
         let x = Float(point.x / max(1, viewSize.width)) * Float(width)
         let y = Float(point.y / max(1, viewSize.height)) * Float(height)
         let pick = session.pick(width: width, height: height, camera: camera, flags: viewFlags,
-                                x: x, y: y, place: roomName != nil)
+                                x: x, y: y, place: place && roomName != nil)
         switch Int32(pick.kind) {
         case Int32(DMC_PICK_PLACED.rawValue):
             message = "Placed on the floor."

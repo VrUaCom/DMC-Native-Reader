@@ -166,7 +166,7 @@ struct ContentView: View {
             let place = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             place {
                 VStack(spacing: 0) {
-                    if model.variants.count > 1 { VariantBar(model: model) }
+                    if model.variants.count > 1, !model.barsHidden { VariantBar(model: model) }
                     main
                     if let message = model.message {
                         // The status line: below the view, never over it.
@@ -365,11 +365,11 @@ struct ContentView: View {
     private var viewer: some View {
         VStack(spacing: 0) {
             viewport
-            if !model.motionCards.isEmpty {
+            if !model.motionCards.isEmpty, !model.barsHidden {
                 Divider()
                 motionStrip
             }
-            if model.session != nil {
+            if model.session != nil, !model.barsHidden {
                 Divider()
                 ToolBar(model: model)
             }
@@ -571,6 +571,11 @@ struct ContentView: View {
             .overlay(alignment: .bottom) { if model.flying { FlySticks(model: model) } }
             #endif
             .overlay { if let finder = model.viewfinder { viewfinderView(finder, in: geometry.size) } }
+            #if os(iOS)
+            // The gestures are the core's (Touch.swift); the dials stay above them.
+            .overlay { if model.has3D, !model.flying { TouchSurface(model: model) } }
+            .overlay { TouchReadoutView() }
+            #endif
             .overlay(alignment: .bottom) {
                 if !model.dials.isEmpty {
                     HStack(spacing: 14) {
@@ -593,7 +598,6 @@ struct ContentView: View {
             .contentShape(Rectangle())
             #if os(macOS)
             .onHover { ScrollOverView.inside = $0 }
-            #endif
             .gesture(orbit)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
                 .onEnded { value in
@@ -604,6 +608,7 @@ struct ContentView: View {
             })
             .simultaneousGesture(magnify)
             .simultaneousGesture(twist)
+            #endif
             .onAppear {
                 #if os(macOS)
                 ScrollOverView.install(model: model)
@@ -631,9 +636,6 @@ struct ContentView: View {
                     track.panned = true
                     return model.panView(dx: dx, dy: dy)
                 }
-                #else
-                // Two fingers move the view (TwoFingerPan); they do not turn it.
-                if TwoFingerPan.active { track.panned = true; return }
                 #endif
                 model.camera.drag(dx: dx, dy: dy)
             }

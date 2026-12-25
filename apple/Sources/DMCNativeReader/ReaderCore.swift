@@ -59,6 +59,14 @@ struct ViewCamera: Equatable {
         dolly = v.dolly
     }
 
+    /// The core's touch recogniser moves the view.
+    mutating func touched(_ move: (inout dmc_view) -> Void) {
+        var v = view
+        move(&v)
+        take(v)
+        follow = v.follow
+    }
+
     /// The pointer moved by dx, dy points: grab-and-turn.
     @discardableResult mutating func drag(dx: Float, dy: Float) -> Bool {
         var v = view
@@ -509,13 +517,13 @@ extension ReaderSession {
     }
 
     /// The view's long press at (x, y) of a width x height frame.
-    func hold(width: Int, height: Int, camera: ViewCamera, flags: UInt32, x: Float, y: Float) -> Outcome {
+    func hold(width: Int, height: Int, camera: ViewCamera, flags: UInt32, x: Float, y: Float, scrub: Bool = false) -> Outcome {
         var view = dmc_view()
         view.yaw = camera.yaw; view.pitch = camera.pitch; view.zoom = camera.zoom
         view.render_flags = flags; view.pan_x = camera.panX; view.pan_y = camera.panY
         view.dolly = camera.dolly; view.follow = camera.follow
         view.room_yaw = camera.roomYaw; view.motion_frame = .nan
-        var result = dmc_hold(handle, Int32(width), Int32(height), &view, x, y, true, false)
+        var result = dmc_hold(handle, Int32(width), Int32(height), &view, x, y, true, scrub)
         defer { dmc_outcome_free(&result) }
         return Outcome(ok: result.ok, step: result.step, message: String(cString: result.message),
                        marker: result.marker, title: String(cString: result.title), opened: nil)

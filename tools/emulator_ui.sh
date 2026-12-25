@@ -71,6 +71,38 @@ look model
 has "Reset the view"; has "Wireframe"; has "Resource information"; has "$FILES"
 tap "Wireframe"; look wireframe; has "Wireframe"
 has "The model's bounds"; has "The surfaces' normals"; tap "The model's bounds"; tap "The surfaces' normals"; look model-lines
+# Fingers: a drag turns the model and it stays turned; a double tap brings the
+# view back, a hold and the edges leave the app alive. The middle of the
+# screen is compared, without the clock.
+middle() { $ADB exec-out screencap > "/tmp/$1.raw"; }
+apart() {  # two screens: how much of the middle differs, in thousandths
+    python3 - "/tmp/$1.raw" "/tmp/$2.raw" <<'P'
+import struct, sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:3])
+w, h = struct.unpack_from("<2I", a)
+start = len(a) - w * h * 4
+rows = range(h // 4, h * 6 // 10, 4)
+n = d = 0
+for y in rows:
+    for x in range(w // 6, w * 5 // 6, 4):
+        at = start + 4 * (y * w + x)
+        n += 1
+        d += any(abs(a[at + c] - b[at + c]) > 24 for c in range(3))
+print(1000 * d // max(1, n))
+P
+}
+finger() {  # what, two screens, "same" or "other"
+    local by; by="$(apart "$2" "$3")"
+    if { [ "$4" = other ] && [ "$by" -ge 5 ]; } || { [ "$4" = same ] && [ "$by" -lt 5 ]; }; then echo "ok   $1 ($by per mille differ)"
+    else echo "FAIL: $1 ($by per mille differ)"; failures=$((failures + 1)); fi
+}
+double_tap() { $ADB shell 'input tap 540 900; input tap 540 900'; sleep 4; }  # one shell: the second within the core's 0.3 s
+double_tap; middle start
+$ADB shell input swipe 400 1000 700 1000 1500; sleep 3; middle turned
+finger "a drag turns the model" start turned other
+double_tap; middle reset; look after-double-tap
+$ADB shell input swipe 540 1000 540 1000 900; sleep 2
+$ADB shell input swipe 1078 1000 500 1000 250; sleep 2; look after-gestures; has "Wireframe"
 tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
 $ADB shell input keyevent BACK
 

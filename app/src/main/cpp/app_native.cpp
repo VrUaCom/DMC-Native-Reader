@@ -1,3 +1,4 @@
+#include <new>
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
@@ -5,6 +6,7 @@
 #include <unordered_set>
 #include "dmcresource/spider/picture_run.h"
 #include "dmcresource/spider/playback.h"
+#include "dmcresource/spider/touch.h"
 #include "dmcresource/spider/view_switches.h"
 #include "dmcresource/resource_limits.h"
 
@@ -958,12 +960,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_gyroReset(JNIEnv*, jclass) {
     dmcresource::spider::camera::gyro_reset();
 }
 
-// The camera's roll: turned by radians (0 reads it).
-extern "C" JNIEXPORT jfloat JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_cameraRoll(JNIEnv*, jclass, jfloat radians) {
-    return dmcresource::spider::camera::turn_roll(radians);
-}
-
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_cameraLevel(JNIEnv*, jclass) {
     dmcresource::spider::camera::level_camera();
@@ -991,17 +987,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_cameraFocusLock(JNIEnv* env, jclas
     const bool locked = cam::toggle_focus_lock();
     const std::string text = locked ? "AF lock: " + cam::focus_message(cam::focus_point()) : "Auto focus";
     return new_utf(env, text.c_str());
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_cameraFocusRing(JNIEnv* env, jclass, jfloat steps) {
-    namespace cam = dmcresource::spider::camera;
-    return new_utf(env, cam::focus_message(cam::turn_focus_ring(steps)).c_str());
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_cameraPolarizerTurnable(JNIEnv*, jclass) {
-    return dmcresource::spider::camera::polarizer_turnable() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jfloat JNICALL
@@ -1045,19 +1030,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_viewfinder(JNIEnv* env, jclass, jl
         env->SetObjectArrayElement(out, 1, status);
         return out;
     } catch (...) { return nullptr; }
-}
-
-// Camera distance (model units) at dolly 0, for the gesture readout; 0 when
-// nothing is framed. The limit is the session's largest dolly.
-extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_cameraMetrics(JNIEnv* env, jclass, jlong handle) {
-    const SessionLock jni_lock{session_mutex()};
-    const Session* session = from_handle(handle);
-    const jfloat values[2] = {dmcresource::session_camera_distance(session),
-                              dmcresource::session_dolly_limit(session)};
-    jfloatArray out = env->NewFloatArray(2);
-    if (out != nullptr) env->SetFloatArrayRegion(out, 0, 2, values);
-    return out;
 }
 
 // What is under image pixel (x, y): "model|<joint>", "room|<joint>",
@@ -1747,6 +1719,117 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_toolBar(
     } catch (...) { return nullptr; }
 }
 
+// ---- Fingers on the view (spider/touch.h) ----------------------------------
+namespace {
+namespace fingers = dmcresource::spider::touch;
+struct TouchState final {
+    fingers::Recogniser recogniser;
+    std::vector<fingers::Event> events;
+};
+constexpr jsize kTouchView = 8, kTouchEvent = 7;
+
+bool read_touch_view(JNIEnv* env, jfloatArray from, fingers::View* out) {
+    if (from == nullptr || env->GetArrayLength(from) < kTouchView) return false;
+    jfloat v[kTouchView]{};
+    env->GetFloatArrayRegion(from, 0, kTouchView, v);
+    *out = {{v[0], v[1], v[2], v[3], v[4], v[5]}, v[6], v[7] != 0.0F};
+    return true;
+}
+
+// The view back into its array, the events as {act, x, y, x2, y2, value, value2}; null: none.
+jfloatArray write_touch(JNIEnv* env, const TouchState& state, const fingers::View& view, jfloatArray to) {
+    const jfloat v[kTouchView]{view.orbit.yaw, view.orbit.pitch, view.orbit.zoom, view.orbit.pan_x,
+                               view.orbit.pan_y, view.orbit.room_yaw, view.dolly, view.follow ? 1.0F : 0.0F};
+    env->SetFloatArrayRegion(to, 0, kTouchView, v);
+    if (state.events.empty()) return nullptr;
+    std::vector<jfloat> flat;
+    for (const auto& e : state.events) flat.insert(flat.end(), {static_cast<jfloat>(e.act), e.x, e.y, e.x2, e.y2, e.value, e.value2});
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(flat.size()));
+    if (out != nullptr) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
+}
+TouchState* touch_state(jlong handle) { return reinterpret_cast<TouchState*>(handle); }
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchNew(JNIEnv*, jclass) {
+    return reinterpret_cast<jlong>(new (std::nothrow) TouchState{});
+}
+
+// `on`: {id, x, y} of every finger.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchSend(
+        JNIEnv* env, jclass, jlong touch, jlong handle, jint phase, jint changed, jfloatArray on, jdouble seconds, jint width,
+        jint height, jfloat density, jfloat per_mm, jint allowed, jboolean room, jboolean flat, jfloatArray view) {
+    TouchState* state = touch_state(touch);
+    fingers::View held;
+    if (state == nullptr || on == nullptr || phase < 0 || phase > 3 || !read_touch_view(env, view, &held)) return nullptr;
+    try {
+        const jsize count = env->GetArrayLength(on);
+        std::vector<jfloat> raw(static_cast<std::size_t>(count));
+        env->GetFloatArrayRegion(on, 0, count, raw.data());
+        std::vector<fingers::Finger> all;
+        for (std::size_t i = 0; i + 2U < raw.size(); i += 3U) all.push_back({static_cast<std::int64_t>(raw[i]), raw[i + 1U], raw[i + 2U]});
+        fingers::Host host;
+        if (handle != 0) {
+            host.take_camera = [handle]() -> std::optional<dmcresource::view_gesture::Orbit> {
+                const SessionLock jni_lock{session_mutex()};
+                const auto at = dmcresource::demo::take_camera(from_handle(handle));
+                if (!at) return std::nullopt;
+                dmcresource::camera::enter_fly(at->eye);
+                return dmcresource::view_gesture::Orbit{at->yaw, at->pitch, at->zoom, 0.0F, 0.0F, 0.0F};
+            };
+            host.camera_metrics = [handle] {
+                const SessionLock jni_lock{session_mutex()};
+                return std::pair{dmcresource::session_camera_distance(from_handle(handle)), dmcresource::session_dolly_limit(from_handle(handle))};
+            };
+        }
+        const fingers::Surface surface{width, height, density, per_mm, static_cast<std::uint32_t>(allowed), room == JNI_TRUE, flat == JNI_TRUE};
+        state->events = state->recogniser.touch(static_cast<fingers::Phase>(phase), changed, all, seconds, surface, host, &held);
+        return write_touch(env, *state, held, view);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchTick(JNIEnv* env, jclass, jlong touch, jdouble seconds, jboolean flat, jfloatArray view) {
+    TouchState* state = touch_state(touch);
+    fingers::View held;
+    if (state == nullptr || !read_touch_view(env, view, &held)) return nullptr;
+    try {
+        fingers::Surface surface;
+        surface.flat = flat == JNI_TRUE;
+        state->events = state->recogniser.tick(seconds, surface, &held);
+        return write_touch(env, *state, held, view);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchLine(JNIEnv* env, jclass, jlong touch, jint index) {
+    const TouchState* state = touch_state(touch);
+    return state == nullptr || index < 0 || static_cast<std::size_t>(index) >= state->events.size()
+               ? nullptr : utf(env, state->events[static_cast<std::size_t>(index)].line);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchBusy(JNIEnv*, jclass, jlong touch) {
+    return touch != 0 && touch_state(touch)->recogniser.busy() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchMoving(JNIEnv*, jclass, jlong touch) {
+    return touch != 0 && touch_state(touch)->recogniser.moving() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchScrub(JNIEnv*, jclass, jlong touch) {
+    if (touch != 0) touch_state(touch)->recogniser.scrub();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_touchClear(JNIEnv*, jclass, jlong touch) {
+    if (touch != 0) touch_state(touch)->recogniser.clear();
+}
+
 // A Java-held clock: {end, loop start, frame, playing, sound} (spider/playback.h).
 namespace {
 constexpr jsize kClock = 5;
@@ -1959,11 +2042,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_kit(JNIEnv* env, jclass, jlong lib
                                        row.on ? "1" : "0", row.pac.handle});
         return utf_array(env, out);
     } catch (...) { return nullptr; }
-}
-
-extern "C" JNIEXPORT jfloat JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_dollyStep(JNIEnv*, jclass, jfloat dolly, jfloat amount, jfloat limit) {
-    return dmcresource::camera::dolly_step(dolly, amount, limit);
 }
 
 // A character's PACs, four strings each: kind ("weapon", "motions", "dt"),
@@ -2956,24 +3034,5 @@ extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_stickKnob(JNIEnv* env, jclass, jfloat dx, jfloat dy, jfloat density) {
     const auto knob = dmcresource::camera::stick_knob(dx, dy, density);
     return floats(env, {knob.first, knob.second});
-}
-
-// One gesture per touch (core camera_control): dolly 2, turn 3 ask for it.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_claimGesture(JNIEnv*, jclass, jint gesture) {
-    if (gesture < 0 || gesture > 3) return JNI_FALSE;
-    return dmcresource::camera::claim_gesture(static_cast<dmcresource::camera::Gesture>(gesture)) ? JNI_TRUE
-                                                                                                    : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_zoomStep(JNIEnv*, jclass, jfloat touch_zoom, jfloat next,
-                                                       jboolean settling) {
-    return dmcresource::camera::zoom_step(touch_zoom, next, settling == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_endTouch(JNIEnv*, jclass) {
-    dmcresource::camera::end_touch();
 }
 

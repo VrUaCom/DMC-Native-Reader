@@ -227,6 +227,71 @@ typedef struct dmc_view {
 bool dmc_image_preview_size(const dmc_session* session, int* width, int* height);
 bool dmc_image_preview(const dmc_session* session, uint8_t* rgba, size_t capacity);
 
+/* ---- Fingers on the view (spider/touch.h) ---------------------------------
+ * One recogniser for every touch screen: the shell hands over its fingers and
+ * the time, the core moves `view` and says what is left for the shell to do.
+ * One thread uses a recogniser at a time. */
+typedef struct dmc_touch dmc_touch;
+typedef struct dmc_finger {
+    int64_t id;
+    float x, y; /* view pixels */
+} dmc_finger;
+typedef struct dmc_touch_surface {
+    int width, height;
+    float density;    /* pixels per point (dp) */
+    float per_mm;     /* pixels per millimetre of the glass */
+    uint32_t allowed; /* DMC_TOUCH_ALL, or without what the user switched off */
+    bool room_shown;  /* a twist turns the model in its room */
+    bool flat;        /* the UV layout: nothing to move */
+} dmc_touch_surface;
+#define DMC_TOUCH_ALL 0x7FFFu
+enum { DMC_TOUCH_DOWN = 0, DMC_TOUCH_MOVE = 1, DMC_TOUCH_UP = 2, DMC_TOUCH_CANCEL = 3 };
+enum {
+    DMC_ACT_MOVED = 1,          /* the view changed: draw it */
+    DMC_ACT_TAP = 2,            /* at x, y; value 1: in camera mode */
+    DMC_ACT_DOUBLE_TAP = 3,     /* the same */
+    DMC_ACT_HOLD = 4,           /* the same; the shell may answer with dmc_touch_scrub */
+    DMC_ACT_SCRUB = 5,          /* by `value` motion frames */
+    DMC_ACT_SCRUB_END = 6,
+    DMC_ACT_STEP_MOTION = 7,    /* value -1 / 1 */
+    DMC_ACT_STEP_VARIANT = 8,   /* value -1 / 1 */
+    DMC_ACT_TOGGLE_BARS = 9,
+    DMC_ACT_TAKE_PICTURE = 10,
+    DMC_ACT_STEP_EXPOSURE = 11, /* value -1 / 1 */
+    DMC_ACT_LEVEL = 12,         /* level the camera */
+    DMC_ACT_SAY = 13,           /* show the line */
+    DMC_ACT_CAMERA_TAKEN = 14,  /* a cutscene's camera is the finger's now */
+    DMC_ACT_SHOW_ZOOM = 15,     /* a read-out at x, y; the line says it */
+    DMC_ACT_SHOW_DOLLY = 16,    /* held finger x, y; moving one x2, y2 */
+    DMC_ACT_SHOW_TURN = 17,     /* held finger x, y; value degrees */
+    DMC_ACT_FADE_READOUT = 18,
+    DMC_ACT_DROP_READOUT = 19,
+    DMC_ACT_FOLLOW = 20         /* view.follow changed; the line says it */
+};
+typedef struct dmc_touch_event {
+    int act;
+    float x, y, x2, y2, value, value2;
+    const char* line; /* until the next call with the same recogniser */
+} dmc_touch_event;
+dmc_touch* dmc_touch_new(void);
+void dmc_touch_free(dmc_touch* touch);
+/* `fingers`: every finger on the view, the one going up too; `changed`: the
+ * one that came down or goes up. `seconds`: any clock that runs on. The
+ * number of events, read with dmc_touch_event_at. */
+size_t dmc_touch_send(dmc_touch* touch, dmc_session* session, int phase, int64_t changed, const dmc_finger* fingers,
+                      size_t finger_count, double seconds, const dmc_touch_surface* surface, dmc_view* view);
+/* Time passing, with every drawn frame while dmc_touch_busy: a long press, a
+ * lone tap, the turn after a flick. */
+size_t dmc_touch_tick(dmc_touch* touch, double seconds, const dmc_touch_surface* surface, dmc_view* view);
+dmc_touch_event dmc_touch_event_at(const dmc_touch* touch, size_t index);
+bool dmc_touch_busy(const dmc_touch* touch);
+/* Fingers are down, or the view still turns. */
+bool dmc_touch_moving(const dmc_touch* touch);
+/* The held finger steps through the motion from now on. */
+void dmc_touch_scrub(dmc_touch* touch);
+/* Forgets everything: another file, a reset view, flying. */
+void dmc_touch_clear(dmc_touch* touch);
+
 /* Draws a frame into `rgba` (width * height * 4 bytes, rows top down).
  * Each side is DMC_RENDER_MIN_SIDE..DMC_RENDER_MAX_SIDE pixels; a shell
  * scales a smaller view up from the smallest frame.
