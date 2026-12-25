@@ -452,6 +452,8 @@ public final class NativeBridge {
     public static native String cameraFocusLock();
     /** Turns the polarizer by radians (0 reads it); its angle, 0 .. pi. */
     public static native float cameraPolarizer(float turn);
+    /** True in camera mode with the polarizer on: two fingers turn it. */
+    public static native boolean cameraPolarizerTurnable();
     public static native void setCameraPolarizer(float radians);
     /** A RAW picture (DNG) into the open file fd; developed (or null) gets the developed picture. */
     public static native boolean writeCaptureDng(long handle, int viewWidth, int viewHeight, float yaw, float pitch,

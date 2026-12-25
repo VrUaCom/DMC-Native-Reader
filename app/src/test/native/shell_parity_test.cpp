@@ -135,7 +135,7 @@ constexpr Feature kFeatures[] = {
      "resetCamera"},
     {"Photo camera: finder, focus, dials",
      "viewfinder camera_mode camera_settings_list camera_set_choices camera_follow_up_of camera_dials_list camera_focus_at camera_focus_lock camera_focus_ring camera_level camera_roll camera_polarizer_turnable camera_polarizer_turn",
-     "viewfinder cameraMode cameraSettings setCameraChoices cameraFollowUps cameraDials cameraFocusAt cameraFocusLock cameraLevel touchSend"},
+     "viewfinder cameraMode cameraSettings setCameraChoices cameraFollowUps cameraDials cameraFocusAt cameraFocusLock cameraLevel cameraPolarizerTurnable touchSend"},
     {"Pictures: PNG, export, RAW",
      "render_capture render_export capture_dng",
      "renderCapture renderExportImage writeCaptureDng"},
