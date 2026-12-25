@@ -332,10 +332,12 @@ Mesh lamps(const LightTable& table, int selected, View view) {
     };
     const float radius = std::clamp(s.radius * 0.018F, 4.0F, 60.0F);
     for (const auto& light : table.records) {
-        if (!light.active || !shows(view, light)) continue;
+        if (!light.active) continue;
         auto colour = is_dark(light) ? Colour{12U, 12U, 16U} : hue(light);
         for (auto& c : colour) c = static_cast<std::uint8_t>(c / 2U + (is_dark(light) ? 0U : 1U));
-        ball(drawn_at(table, light), radius, 14, 8, [&](Vec3) { return colour; });
+        // One not shown is a point: the scene's triangles stay as many as its
+        // texture slots.
+        ball(drawn_at(table, light), shows(view, light) ? radius : 0.0F, 14, 8, [&](Vec3) { return colour; });
     }
 
     // What the lights do, by the game's own rule: a floor of a stage's plain
@@ -457,9 +459,13 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
                 sphere(at, r, chosen ? colour : dim(colour, 70), width, 64, is_dark(light));
             if (alone) add(at, {at.x, floor, at.z}, dim(colour, 40), 1U);
         }
+        // A pure blue name does not read on the dark ground: half way to white.
+        Colour name_colour = hue(light);
+        for (auto& v : name_colour) v = static_cast<std::uint8_t>((v + 255) / 2);
+        if (one) name_colour = dim(name_colour, 60);
         std::string text = std::to_string(light.index) + " " + type_name(light) + (far ? ", far away" : "");
         if (chosen) text = name(light) + "  " + place(light);
-        OverlayLabel label{{at.x, at.y + lamp * 1.5F, at.z}, std::move(text), chosen ? Colour{255U, 255U, 255U} : colour};
+        OverlayLabel label{{at.x, at.y + lamp * 1.5F, at.z}, std::move(text), chosen ? Colour{255U, 255U, 255U} : name_colour};
         // The chosen one's name has its place before the others'.
         out.labels.insert(chosen ? out.labels.begin() : out.labels.end(), std::move(label));
     }

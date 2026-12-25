@@ -164,6 +164,8 @@ int main() {
     // Those of the stage (flags 1, 3), then of the characters (1, 2): the
     // buttons and the finger go through the shown ones only.
     assert(light_scene::next_view(session.get()) == "Lights of the stage: 2 of 3" && session->lights->selected == 3);
+    // The scene keeps a texture slot for each triangle in every view.
+    assert(session->render_triangle_texture_slots.size() == session->render_mesh.indices.size() / 3U);
     assert(light_scene::step(session.get(), 1).starts_with("Light 7") && light_scene::step(session.get(), 1).starts_with("All lights"));
     assert(light_scene::step(session.get(), 1).starts_with("Light 3"));
     assert(light_scene::next_view(session.get()) == "Lights of the characters: 2 of 3" && session->lights->selected == -1);
