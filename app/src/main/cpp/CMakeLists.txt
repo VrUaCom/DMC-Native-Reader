@@ -575,6 +575,16 @@ if(NOT ANDROID AND NOT APPLE)
         dmc_native_reader_require_cpp23(dmc_native_reader_gpu PRIVATE)
 
         add_executable(dmc_native_reader_desktop WIN32 desktop/host_win32.cpp)
+        # Its icon and version (packaging/); a copy of the core alone builds without them.
+        set(DMC_PACKAGING ${CMAKE_CURRENT_SOURCE_DIR}/../../../../packaging)
+        if(EXISTS ${DMC_PACKAGING}/VERSION)
+            enable_language(RC)
+            file(STRINGS ${DMC_PACKAGING}/VERSION DMC_VERSION_TEXT LIMIT_COUNT 1)
+            string(REPLACE "." "," DMC_VERSION_COMMAS "${DMC_VERSION_TEXT}")
+            configure_file(${DMC_PACKAGING}/windows/reader.rc.in ${CMAKE_CURRENT_BINARY_DIR}/reader.rc @ONLY)
+            configure_file(${DMC_PACKAGING}/windows/reader.ico ${CMAKE_CURRENT_BINARY_DIR}/reader.ico COPYONLY)
+            target_sources(dmc_native_reader_desktop PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/reader.rc)
+        endif()
         target_compile_definitions(dmc_native_reader_desktop PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
         target_link_libraries(dmc_native_reader_desktop PRIVATE
             dmc_native_reader_desktop_app dmc_native_reader_gpu Threads::Threads

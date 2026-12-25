@@ -44,6 +44,7 @@ public:
         kind.lpfnWndProc = &Win32Host::procedure;
         kind.hInstance = instance;
         kind.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+        kind.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));  // packaging/windows/reader.rc.in
         kind.lpszClassName = L"DMCNativeReaderDesktop";
         if (RegisterClassExW(&kind) == 0) return false;
         RECT area{0, 0, width, height};
