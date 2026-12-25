@@ -208,50 +208,6 @@ private final class PickerAnswer: NSObject, UIDocumentPickerDelegate {
     }
 }
 
-/// Two fingers move the view, as on Android (SwiftUI's drag is one finger's).
-/// The recogniser sits on the window and answers only for the view's place.
-@MainActor
-final class TwoFingerPan: NSObject, UIGestureRecognizerDelegate {
-    static let shared = TwoFingerPan()
-    static var active = false
-    private weak var model: ViewerModel?
-    private weak var window: UIWindow?
-    private weak var area: UIView?
-
-    static func watch(_ view: UIView, model: ViewerModel) {
-        shared.model = model
-        shared.area = view
-        guard let window = view.window, shared.window !== window else { return }
-        shared.window = window
-        let pan = UIPanGestureRecognizer(target: shared, action: #selector(moved))
-        pan.minimumNumberOfTouches = 2
-        pan.maximumNumberOfTouches = 2
-        pan.cancelsTouchesInView = false
-        pan.delegate = shared
-        window.addGestureRecognizer(pan)
-    }
-
-    @objc private func moved(_ pan: UIPanGestureRecognizer) {
-        switch pan.state {
-        case .began, .changed:
-            Self.active = true
-            let by = pan.translation(in: pan.view)
-            pan.setTranslation(.zero, in: pan.view)
-            if model?.flying == false { model?.panView(dx: Float(by.x), dy: Float(by.y)) }
-        default:
-            // The finger that stays must not turn the view by the way it came.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.active = false }
-        }
-    }
-
-    func gestureRecognizerShouldBegin(_ pan: UIGestureRecognizer) -> Bool {
-        guard let area, model?.has3D == true else { return false }
-        return area.bounds.contains(pan.location(in: area))
-    }
-
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-}
-
 /// Flying by thumbs: the left stick moves, the right one looks (the keys of the other shells).
 struct FlySticks: View {
     @ObservedObject var model: ViewerModel

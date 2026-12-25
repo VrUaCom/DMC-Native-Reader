@@ -111,6 +111,7 @@ EXPECTED_CTESTS = (
     "texture_reencode_action",
     "shell_steps",
     "tool_bar",
+    "touch",
     "video",
     "view_benchmark",
     "view_gesture",

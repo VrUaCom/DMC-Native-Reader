@@ -1,5 +1,8 @@
 #include "dmc_reader.h"
 
+#include <utility>
+#include <optional>
+#include <new>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
@@ -16,6 +19,7 @@
 
 #include "dmcresource/spider/picture_run.h"
 #include "dmcresource/spider/playback.h"
+#include "dmcresource/spider/touch.h"
 #include "dmcresource/spider/view_switches.h"
 #include "dmcresource/text_glyphs.h"
 #include "dmcresource/camera_control.h"
@@ -2198,6 +2202,83 @@ bool dmc_cutscene_take_camera(dmc_session* session, float out[3]) {
         }
         return true;
     } catch (...) { return false; }
+}
+
+struct dmc_touch {
+    dmcresource::spider::touch::Recogniser recogniser;
+    std::vector<dmcresource::spider::touch::Event> events;
+};
+
+namespace {
+namespace fingers = dmcresource::spider::touch;
+
+fingers::Surface surface_of(const dmc_touch_surface& s) { return {s.width, s.height, s.density, s.per_mm, s.allowed, s.room_shown, s.flat}; }
+fingers::View touched_view(const dmc_view& v) { return {{v.yaw, v.pitch, v.zoom, v.pan_x, v.pan_y, v.room_yaw}, v.dolly, v.follow}; }
+void put_view(const fingers::View& from, dmc_view* to) {
+    to->yaw = from.orbit.yaw;
+    to->pitch = from.orbit.pitch;
+    to->zoom = from.orbit.zoom;
+    to->pan_x = from.orbit.pan_x;
+    to->pan_y = from.orbit.pan_y;
+    to->room_yaw = from.orbit.room_yaw;
+    to->dolly = from.dolly;
+    to->follow = from.follow;
+}
+}  // namespace
+
+dmc_touch* dmc_touch_new(void) { return new (std::nothrow) dmc_touch{}; }
+void dmc_touch_free(dmc_touch* touch) { delete touch; }
+
+size_t dmc_touch_send(dmc_touch* touch, dmc_session* session, int phase, int64_t changed, const dmc_finger* on, size_t count,
+                      double seconds, const dmc_touch_surface* surface, dmc_view* view) {
+    if (touch == nullptr || surface == nullptr || view == nullptr || (on == nullptr && count != 0U) ||
+        phase < DMC_TOUCH_DOWN || phase > DMC_TOUCH_CANCEL) return 0U;
+    try {
+        std::vector<fingers::Finger> all;
+        for (size_t i = 0; i < count; ++i) all.push_back({on[i].id, on[i].x, on[i].y});
+        fingers::Host host;
+        if (session != nullptr) {
+            host.take_camera = [session]() -> std::optional<dmcresource::view_gesture::Orbit> {
+                float at[3]{};
+                if (!dmc_cutscene_take_camera(session, at)) return std::nullopt;
+                return dmcresource::view_gesture::Orbit{at[0], at[1], at[2], 0.0F, 0.0F, 0.0F};
+            };
+            host.camera_metrics = [session] {
+                float distance = 0.0F, limit = 0.9F;
+                (void)dmc_camera_metrics(session, &distance, &limit);
+                return std::pair{distance, limit};
+            };
+        }
+        auto held = touched_view(*view);
+        touch->events = touch->recogniser.touch(static_cast<fingers::Phase>(phase), changed, all, seconds, surface_of(*surface), host, &held);
+        put_view(held, view);
+        return touch->events.size();
+    } catch (...) { return 0U; }
+}
+
+size_t dmc_touch_tick(dmc_touch* touch, double seconds, const dmc_touch_surface* surface, dmc_view* view) {
+    if (touch == nullptr || surface == nullptr || view == nullptr) return 0U;
+    try {
+        auto held = touched_view(*view);
+        touch->events = touch->recogniser.tick(seconds, surface_of(*surface), &held);
+        put_view(held, view);
+        return touch->events.size();
+    } catch (...) { return 0U; }
+}
+
+dmc_touch_event dmc_touch_event_at(const dmc_touch* touch, size_t index) {
+    if (touch == nullptr || index >= touch->events.size()) return {};
+    const auto& e = touch->events[index];
+    return {static_cast<int>(e.act), e.x, e.y, e.x2, e.y2, e.value, e.value2, e.line.c_str()};
+}
+
+bool dmc_touch_busy(const dmc_touch* touch) { return touch != nullptr && touch->recogniser.busy(); }
+bool dmc_touch_moving(const dmc_touch* touch) { return touch != nullptr && touch->recogniser.moving(); }
+void dmc_touch_scrub(dmc_touch* touch) {
+    if (touch != nullptr) touch->recogniser.scrub();
+}
+void dmc_touch_clear(dmc_touch* touch) {
+    if (touch != nullptr) touch->recogniser.clear();
 }
 
 int dmc_cutscene_vibration(const dmc_session* session, float frame) {

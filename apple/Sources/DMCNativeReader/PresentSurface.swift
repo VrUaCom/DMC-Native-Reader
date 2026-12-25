@@ -62,7 +62,6 @@ final class PresentHostView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if let model { TwoFingerPan.watch(self, model: model) }
     }
 }
 
@@ -78,7 +77,6 @@ struct PresentSurface: UIViewRepresentable {
 
     func updateUIView(_ view: PresentHostView, context: Context) {
         if model.presentLayer !== view.metalLayer { model.presentLayer = view.metalLayer }
-        TwoFingerPan.watch(view, model: model)
     }
 
     static func dismantleUIView(_ view: PresentHostView, coordinator: ()) {

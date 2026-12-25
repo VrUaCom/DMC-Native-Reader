@@ -203,6 +203,27 @@ public final class NativeBridge {
     public static native String loadLibraryMotion(long handle, int index);
     public static native String loadMotion(long handle, int fd, String filename);
     public static native boolean hasMotion(long handle);
+    // Fingers on the view (spider/touch.h): the core knows the gestures, moves
+    // `view` {yaw, pitch, zoom, panX, panY, roomYaw, dolly, follow} and says what is left to
+    // do: {act, x, y, x2, y2, value, value2} per event, null for none.
+    public static final int TOUCH_DOWN = 0, TOUCH_MOVE = 1, TOUCH_UP = 2, TOUCH_CANCEL = 3, TOUCH_EVENT = 7;
+    public static final int ACT_MOVED = 1, ACT_TAP = 2, ACT_DOUBLE_TAP = 3, ACT_HOLD = 4, ACT_SCRUB = 5, ACT_SCRUB_END = 6,
+            ACT_STEP_MOTION = 7, ACT_STEP_VARIANT = 8, ACT_TOGGLE_BARS = 9, ACT_TAKE_PICTURE = 10, ACT_STEP_EXPOSURE = 11,
+            ACT_LEVEL = 12, ACT_SAY = 13, ACT_CAMERA_TAKEN = 14, ACT_SHOW_ZOOM = 15, ACT_SHOW_DOLLY = 16, ACT_SHOW_TURN = 17,
+            ACT_FADE_READOUT = 18, ACT_DROP_READOUT = 19, ACT_FOLLOW = 20;
+    public static native long touchNew();
+    /** `fingers`: {id, x, y} of every finger; `changed`: the id of the one that came down or goes up. */
+    public static native float[] touchSend(long touch, long handle, int phase, int changed, float[] fingers, double seconds,
+            int width, int height, float density, float perMillimetre, int allowed, boolean room, boolean flat, float[] view);
+    /** Time passing, while touchBusy: a long press, a lone tap, the turn after a flick. */
+    public static native float[] touchTick(long touch, double seconds, boolean flat, float[] view);
+    /** The line of the last events' number `index`. */
+    public static native String touchLine(long touch, int index);
+    public static native boolean touchBusy(long touch);
+    public static native boolean touchMoving(long touch);
+    public static native void touchScrub(long touch);
+    public static native void touchClear(long touch);
+
     // The clock of the playing motion, kept here, moved by the core
     // (spider/playback.h): {end, loop start, frame (NaN: no motion), playing, sound}.
     public static final int CLOCK_FRAME = 2, CLOCK_PLAYING = 3;
@@ -296,8 +317,6 @@ public final class NativeBridge {
     /** A character's kit with what is put on (`loaded`: file names, one a line), seven strings each: title,
      *  label, file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "". */
     public static native String[] kit(long library, String opened, String near, String loaded);
-    /** The dolly after moving by `amount`, slower the closer it is. */
-    public static native float dollyStep(float dolly, float amount, float limit);
     /** A character's PACs, four strings each: kind (weapon, motions, dt), file, label, "1" = starts with it. */
     public static native String[] characterKit(String archive);
     /** The model's textures, two strings each: size, and the picture shown over it ("" = none). */
@@ -318,8 +337,6 @@ public final class NativeBridge {
     public static native String[] collisionKinds(long handle);
     /** The core's account of the collision: {title, summary, "rgb|heading|lines"...}; attack: hitboxes, else HITS. */
     public static native String[] collisionReport(long handle, boolean attack);
-    /** {framing distance at dolly 0 (model units), largest dolly} of the session. */
-    public static native float[] cameraMetrics(long handle);
     /** The five base rooms and what each keeps, from the text stored before. One worker calls these. */
     public static native long baseRoomsNew(String text);
     public static native void baseRoomsFree(long rooms);
@@ -385,15 +402,6 @@ public final class NativeBridge {
             float density, float dtSeconds);
     /** Where the HUD draws a stick's knob for a finger offset (px): {dx, dy}. */
     public static native float[] stickKnob(float dx, float dy, float density);
-    // One gesture per touch: zoom, dolly and camera turn never act together.
-    public static final int GESTURE_DOLLY = 2;
-    public static final int GESTURE_TURN = 3;
-    /** Dolly or turn asks for the touch; false when another gesture owns it. */
-    public static native boolean claimGesture(int gesture);
-    /** May the pinch move the zoom from the touch's start to `next`? */
-    public static native boolean zoomStep(float touchZoom, float next, boolean settling);
-    /** Every finger lifted. */
-    public static native void endTouch();
 
     // Photo and video camera (core spider/camera.h).
     /** One row per setting: "id\tsection\tlabel\tstart\toption\toption...". */
@@ -436,17 +444,12 @@ public final class NativeBridge {
     /** A phone reading (heading, elevation, roll; radians) gives the camera's turn {yaw, pitch}. */
     public static native float[] gyroTurn(float heading, float elevation, float roll);
     public static native void gyroReset();
-    /** Rolls the camera by radians (0 reads it). */
-    public static native float cameraRoll(float radians);
     public static native void cameraLevel();
     /** Focus where a finger tapped (view render pixels); the line to show. */
     public static native String cameraFocusAt(long handle, int width, int height, float yaw, float pitch, float zoom,
                                               int renderFlags, float panX, float panY, float roomYaw, boolean follow,
                                               float dolly, float x, float y);
     public static native String cameraFocusLock();
-    public static native String cameraFocusRing(float steps);
-    /** True in camera mode with the polarizer on: two fingers turn it. */
-    public static native boolean cameraPolarizerTurnable();
     /** Turns the polarizer by radians (0 reads it); its angle, 0 .. pi. */
     public static native float cameraPolarizer(float turn);
     public static native void setCameraPolarizer(float radians);

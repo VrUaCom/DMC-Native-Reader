@@ -207,6 +207,7 @@ final class ViewerModel: ObservableObject {
             loadThumbnails(of: next)
         }
         keepList = false
+        forgetTouch()
         stopMotion()
         subtitle = nil
         clock = dmc_playback_bind(nil)
@@ -289,7 +290,16 @@ final class ViewerModel: ObservableObject {
         return facts
     }
 
+    /// Touch screens: the fingers' state goes with the view it moved (TouchHostView).
+    var forgetTouch: () -> Void = {}
+    /// Touch screens: the frame a held finger scrubs from.
+    var scrubFrame: Float = 0
+    var scrubWasPlaying = false
+    /// Touch screens: only the view, without the bars under it.
+    @Published var barsHidden = false
+
     func resetCamera() {
+        forgetTouch()
         guard let session else { camera = ViewCamera(); return }
         if flying { toggleFly() }
         camera = startCamera(of: session)
@@ -654,14 +664,17 @@ final class ViewerModel: ObservableObject {
     @Published var markerCard: MarkerCardInfo?
 
     /// The view's long press at `point` (view points): a marker's card, a joint, or the core's note.
-    func hold(at point: CGPoint) {
-        guard let session, !isPicture else { return }
+    /// True: a scrub of the motion begins (only where `scrub` offers it).
+    @discardableResult
+    func hold(at point: CGPoint, scrub: Bool = false) -> Bool {
+        guard let session, !isPicture else { return false }
         let (width, height) = frameSize()
         let x = Float(point.x / max(1, viewSize.width)) * Float(width)
         let y = Float(point.y / max(1, viewSize.height)) * Float(height)
         let outcome = session.hold(width: width, height: height, camera: camera, flags: viewFlags,
-                                   x: x, y: y)
+                                   x: x, y: y, scrub: scrub && motionFrame.isFinite)
         handle(outcome)
+        return outcome.step == Int32(DMC_STEP_START_SCRUB.rawValue)
     }
 
     func loadStageConfig(url: URL) {

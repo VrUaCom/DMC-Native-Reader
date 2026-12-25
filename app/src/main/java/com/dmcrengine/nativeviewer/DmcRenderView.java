@@ -10,10 +10,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.view.GestureDetector;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
-import android.view.VelocityTracker;
 import android.view.View;
 
 public final class DmcRenderView extends View {
@@ -80,51 +77,21 @@ public final class DmcRenderView extends View {
     private float panY;
     // Camera dolly, a fraction of the framing distance (native clamps it).
     private float dolly;
-    private float dollyBase;      // framing distance in model units (native)
-    private float dollyLimit = 0.9f;
-    private boolean dollyStage;   // a stage scene: no target, the camera just moves
     private float roomYaw;
     private boolean follow;
 
-    // Touch state.
-    private static final int EDGE_NONE = 0, EDGE_LEFT = 1, EDGE_RIGHT = 2, EDGE_TOP = 3;
-    // Camera mode: the right edge is the focus ring.
-    private static final int EDGE_FOCUS = 4;
-    // Camera mode's own gestures (read when a touch starts): three fingers
-    // roll the camera or step the exposure, a two-finger tap levels it.
-    private boolean cameraGestures;
-    private static final int CAMERA_TRIPLE_UNDECIDED = 0, CAMERA_TRIPLE_ROLL = 1, CAMERA_TRIPLE_EV = 2;
-    private int cameraTriple;
-    private boolean cameraTripleUsed;
-    private float cameraTripleAngle, cameraTripleStartAngle, cameraTripleY, cameraTripleEvY;
-    private float cameraPairX, cameraPairY;
-    private static final float EDGE_DP = 48.0f;
-    private int edgeStart = EDGE_NONE;
-    private int maxPointers;
-    private float downX, downY;
-    private long downTime;
-    private float multiX, multiY;          // centroid of the fingers down
-    private float multiStartX, multiStartY;
-    private float multiShift;              // three-finger sideways travel
-    private boolean multiShiftTaken;
-    private float twistAngle;
-    private int multiCount;
-    // Two fingers: undecided until one moves; then the usual pinch / pan /
-    // twist, or a dolly (one finger holds, the other slides up / down).
-    // Fingers held together (closer than CLOSE_PAIR_MM) that move as one
-    // move the camera in space instead of zooming.
-    private static final int MULTI_UNDECIDED = 0, MULTI_NORMAL = 1, MULTI_DOLLY = 2, MULTI_CLOSE_PAN = 3;
-    private static final float CLOSE_PAIR_MM = 24.0f;
-    private boolean pairStartedClose;
-    // Three fingers: one holds, the other two twist round it -> the camera
-    // turns round the model / the centre (TURN); decided once they move.
-    private static final int TRIPLE_UNDECIDED = 0, TRIPLE_NORMAL = 1, TRIPLE_TURN = 2;
-    private int tripleMode = TRIPLE_NORMAL;
-    private final int[] tripleIds = new int[3];
-    private final float[] tripleStartX = new float[3], tripleStartY = new float[3];
-    private int turnHoldId = MotionEvent.INVALID_POINTER_ID, turnIdA, turnIdB;
-    private float turnAngle, turnTotal;
-    private boolean turnUsed;
+    // The core's recogniser of the fingers (spider/touch.h): it moves the view and says the rest.
+    private final long touch = NativeBridge.touchNew();
+    private final float[] touchView = new float[8];
+    private final Runnable touchTick = new Runnable() {
+        @Override public void run() {
+            if (!NativeBridge.touchBusy(touch)) return;
+            fillTouchView();
+            onTouchEvents(NativeBridge.touchTick(touch, SystemClock.uptimeMillis() / 1000.0, isUvLayoutVisible(), touchView), false);
+            if (NativeBridge.touchBusy(touch)) postOnAnimation(this);
+            else if (!NativeBridge.touchMoving(touch)) renderThrottled(true);
+        }
+    };
 
     // Fly camera (stages, collision views): the camera stands at its own eye;
     // a joystick appears under each finger — left half: move (forward / back,
@@ -165,44 +132,10 @@ public final class DmcRenderView extends View {
             postOnAnimation(this);
         }
     };
-    private int multiMode = MULTI_NORMAL;
-    private int holdId = MotionEvent.INVALID_POINTER_ID, dragId = MotionEvent.INVALID_POINTER_ID;
-    private float pairStartX0, pairStartY0, pairStartX1, pairStartY1;
-    private int pairId0, pairId1;
-    private float zoomAtPair;
-    private float touchZoom = 1.0f;  // the zoom when the touch began
-    private float dragLastY;
     private final GestureHud hud;
-    private boolean scrubbing;
     private boolean scrubWasPlaying;
     private float scrubFrame;
-    private VelocityTracker velocity;
-    private float spinYaw, spinPitch;      // inertia, radians per second
-    private long spinLastMs;
-    private final Runnable spinTick = new Runnable() {
-        @Override public void run() {
-            final long now = SystemClock.uptimeMillis();
-            final float dt = Math.min(0.05f, (now - spinLastMs) / 1000.0f);
-            spinLastMs = now;
-            yaw -= spinYaw * dt;
-            pitch = Math.max(-1.55f, Math.min(1.55f, pitch - spinPitch * dt));
-            final float decay = (float) Math.pow(0.08, dt);  // about -92 % per second
-            spinYaw *= decay;
-            spinPitch *= decay;
-            if (!isMotionPlaying()) renderThrottled(false);
-            if (Math.abs(spinYaw) + Math.abs(spinPitch) > 0.05f) {
-                postOnAnimation(this);
-            } else {
-                spinYaw = 0.0f;
-                spinPitch = 0.0f;
-                renderNow();
-            }
-        }
-    };
-
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final ScaleGestureDetector scaleDetector;
-    private final GestureDetector tapDetector;
     private Bitmap bitmap;
     // The last frame went straight to the window under this view (the GPU).
     private boolean directShown;
@@ -220,10 +153,6 @@ public final class DmcRenderView extends View {
     private boolean roomCollisionVisible;
     private boolean hierarchyAvailable;
     private boolean staticImagePreview;
-    private float lastX;
-    private float lastY;
-    // Finger that turns the camera; others only pinch.
-    private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private long lastRenderMs;
 
     // MOT playback: frames are MOT timeline units, 60 per second in DMC3.
@@ -244,7 +173,7 @@ public final class DmcRenderView extends View {
     private final Runnable roomTick = new Runnable() {
         @Override public void run() {
             if ((settingsFlags & RENDER_ROOM_ANIMATE) == 0 || session == 0 || staticImagePreview) return;
-            if (!touching && !isMotionPlaying() && spinYaw == 0.0f && spinPitch == 0.0f
+            if (!moving()
                     && (renderFlags & RENDER_UV_LAYOUT) == 0 && NativeBridge.roomAnimated(session)) {
                 renderNow();
             }
@@ -291,110 +220,6 @@ public final class DmcRenderView extends View {
         setBackgroundColor(0xff121216);
         hud = new GestureHud(getResources().getDisplayMetrics().density,
                 getResources().getDisplayMetrics().scaledDensity);
-        scaleDetector = new ScaleGestureDetector(context,
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    @Override public boolean onScale(ScaleGestureDetector detector) {
-                        if (staticImagePreview || (flyMode && sticks) || multiMode == MULTI_DOLLY
-                                || multiMode == MULTI_CLOSE_PAN || tripleMode == TRIPLE_TURN) {
-                            return false;
-                        }
-                        claimCamera();
-                        final float next = Math.max(GestureHud.ZOOM_MIN,
-                                Math.min(GestureHud.ZOOM_MAX, zoom * detector.getScaleFactor()));
-                        // The core keeps zoom, dolly and turn apart: once one
-                        // owns the touch the others wait for every finger to lift.
-                        final boolean settling = multiMode == MULTI_UNDECIDED || tripleMode == TRIPLE_UNDECIDED;
-                        if (!NativeBridge.zoomStep(touchZoom, next, settling)) return false;
-                        zoom = next;
-                        if (multiMode != MULTI_UNDECIDED) {
-                            hud.showZoom(zoom, detector.getFocusX(), detector.getFocusY(), getWidth(), getHeight());
-                            invalidate();
-                        }
-                        renderThrottled(false);
-                        return true;
-                    }
-
-                    @Override public void onScaleEnd(ScaleGestureDetector detector) {
-                        hud.release();
-                        invalidate();
-                    }
-                });
-        tapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) {
-                return true;
-            }
-
-            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (!singleFingerGesture() || !enabled(G_TAP_PAUSE) || session == 0
-                        || !NativeBridge.hasMotion(session)) {
-                    return false;
-                }
-                if (!pick(e.getX(), e.getY(), false).startsWith("model")) return false;
-                if (isMotionPlaying()) {
-                    pauseMotion();
-                    notice("\u23f8 Paused");
-                } else {
-                    resumeMotion();
-                    notice("\u25b6 Playing");
-                }
-                return true;
-            }
-
-            @Override public boolean onDoubleTap(MotionEvent e) {
-                if (cameraGestures && singleFingerGesture()) {
-                    // Camera mode: focus there.
-                    final float sx = (float) renderWidth() / Math.max(1, getWidth());
-                    final float sy = (float) renderHeight() / Math.max(1, getHeight());
-                    notice(NativeBridge.cameraFocusAt(session, renderWidth(), renderHeight(), yaw, pitch, zoom,
-                            renderFlags | settingsFlags, panX, panY, roomYaw, follow, dolly, e.getX() * sx, e.getY() * sy));
-                    performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
-                    renderNow();
-                    return true;
-                }
-                if (!singleFingerGesture() || !enabled(G_DOUBLE_TAP)) return false;
-                final String hit = (renderFlags & RENDER_ROOM) != 0 ? pick(e.getX(), e.getY(), true) : "";
-                if (hit.startsWith("placed")) {
-                    notice("Model placed here");
-                    renderNow();
-                } else {
-                    panX = 0.0f;
-                    panY = 0.0f;
-                    dolly = 0.0f;
-                    resetView();
-                    notice("View reset");
-                }
-                return true;
-            }
-
-            @Override public void onLongPress(MotionEvent e) {
-                if (!singleFingerGesture()) return;
-                if (cameraGestures) {
-                    // Camera mode: lock the focus where it is, or let it go.
-                    notice(NativeBridge.cameraFocusLock());
-                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                    renderNow();
-                    return;
-                }
-                // The core decides what the press means (a stage-config
-                // marker, then the joint, then scrubbing) and writes the line.
-                final ActionOutcome outcome = hold(e.getX(), e.getY());
-                if (outcome == null) return;
-                if (outcome.step == ActionOutcome.STEP_START_SCRUB) {
-                    scrubbing = true;
-                    scrubWasPlaying = isMotionPlaying();
-                    pauseMotion();
-                    scrubFrame = motionFrame();
-                }
-                if (outcome.step == ActionOutcome.STEP_NONE && outcome.message.isEmpty()) return;
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                if (outcome.step == ActionOutcome.STEP_SHOW_MARKER_CARD) {
-                    if (!staticImagePreview) renderNow();
-                    if (gestureListener != null) gestureListener.onActionOutcome(outcome);
-                } else if (!outcome.message.isEmpty()) {
-                    notice(outcome.message);
-                }
-            }
-        });
     }
 
     public void setGestureListener(GestureListener listener) {
@@ -416,10 +241,6 @@ public final class DmcRenderView extends View {
 
     private boolean enabled(int gesture) {
         return (gestures & gesture) != 0;
-    }
-
-    private boolean singleFingerGesture() {
-        return maxPointers <= 1 && edgeStart == EDGE_NONE && !isUvLayoutVisible();
     }
 
     private void notice(String text) {
@@ -624,7 +445,7 @@ public final class DmcRenderView extends View {
     }
 
     private boolean moving() {
-        return touching || isMotionPlaying() || spinYaw != 0.0f || spinPitch != 0.0f;
+        return touching || isMotionPlaying() || NativeBridge.touchMoving(touch);
     }
 
     private Bitmap writableBitmap(int width, int height) {
@@ -809,10 +630,7 @@ public final class DmcRenderView extends View {
             panX = 0.0f;
             panY = 0.0f;
             dolly = 0.0f;
-            removeCallbacks(spinTick);
-            spinYaw = 0.0f;
-            spinPitch = 0.0f;
-            endDolly();
+            NativeBridge.touchClear(touch);
             hud.reset();
             flyMode = true;
             sticks = withSticks;
@@ -851,7 +669,6 @@ public final class DmcRenderView extends View {
         yaw = view[0];
         pitch = view[1];
         zoom = Math.max(GestureHud.ZOOM_MIN, Math.min(GestureHud.ZOOM_MAX, view[2]));
-        touchZoom = zoom;
         panX = 0.0f;
         panY = 0.0f;
         dolly = 0.0f;
@@ -941,8 +758,7 @@ public final class DmcRenderView extends View {
         dolly = 0.0f;
         hud.reset();
         roomYaw = 0.0f;
-        spinYaw = 0.0f;
-        spinPitch = 0.0f;
+        NativeBridge.touchClear(touch);
         if (staticImagePreview) {
             invalidate();
         } else {
@@ -1446,7 +1262,6 @@ public final class DmcRenderView extends View {
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(roomTick);
         pauseMotion();
-        removeCallbacks(spinTick);
         removeCallbacks(fullFrame);
         synchronized (renderLock) {
             pendingRequest = null;
@@ -1467,7 +1282,7 @@ public final class DmcRenderView extends View {
         // in the middle of each edge for the motion swipes (Android 10+).
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             final float density = getResources().getDisplayMetrics().density;
-            final int edge = Math.round(EDGE_DP * density);
+            final int edge = Math.round(48.0f * density)  /* the core's edge (spider/touch.cpp) */;
             final int band = Math.round(100.0f * density);
             final int mid = h / 2;
             final java.util.ArrayList<android.graphics.Rect> rects = new java.util.ArrayList<>();
@@ -1628,401 +1443,172 @@ public final class DmcRenderView extends View {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (staticImagePreview) return true;
         if (flyMode && sticks) return onFlyTouch(event);
-
-        scaleDetector.onTouchEvent(event);
-        // A new touch resets the state below before the tap detector sees it
-        // (a double tap is recognised on the second ACTION_DOWN).
-        if (event.getActionMasked() != MotionEvent.ACTION_DOWN) tapDetector.onTouchEvent(event);
-        if (velocity == null) velocity = VelocityTracker.obtain();
-        velocity.addMovement(event);
-        final float density = getResources().getDisplayMetrics().density;
+        final int phase;
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
-                touching = true;
-                removeCallbacks(spinTick);
-                spinYaw = 0.0f;
-                spinPitch = 0.0f;
-                activePointerId = event.getPointerId(0);
-                lastX = event.getX(0);
-                lastY = event.getY(0);
-                downX = lastX;
-                downY = lastY;
-                downTime = event.getEventTime();
-                maxPointers = 1;
-                scrubbing = false;
-                NativeBridge.endTouch();
-                touchZoom = zoom;
-                multiShift = 0.0f;
-                multiShiftTaken = false;
-                turnUsed = false;
-                tripleMode = TRIPLE_NORMAL;
-                final float edge = EDGE_DP * density;
-                edgeStart = EDGE_NONE;
-                cameraGestures = session != 0 && NativeBridge.cameraMode();
-                cameraTripleUsed = false;
-                if (cameraGestures && lastX > getWidth() - edge && lastY >= edge) {
-                    edgeStart = EDGE_FOCUS;
-                } else if (enabled(G_TOP_UI) && lastY < edge) {
-                    edgeStart = EDGE_TOP;
-                } else if (enabled(G_EDGE_MOTION) && lastX < edge) {
-                    edgeStart = EDGE_LEFT;
-                } else if (enabled(G_EDGE_MOTION) && lastX > getWidth() - edge) {
-                    edgeStart = EDGE_RIGHT;
-                }
-                tapDetector.onTouchEvent(event);
-                return true;
-            }
-            case MotionEvent.ACTION_POINTER_DOWN:
-                // More fingers: pinch / pan / twist, no turning.
-                maxPointers = Math.max(maxPointers, event.getPointerCount());
-                scrubbing = false;
-                edgeStart = EDGE_NONE;
-                rebaseToPointer(event, activePointerId);
-                beginMulti(event, -1);
-                if (event.getPointerCount() >= 3) {
-                    multiStartX = multiX;
-                    multiStartY = multiY;
-                    endDolly();
-                    multiMode = MULTI_NORMAL;
-                    if (event.getPointerCount() == 3) beginTriple(event); else endTurn();
-                    if (event.getPointerCount() == 3 && cameraGestures) beginCameraTriple(event);
-                } else if (event.getPointerCount() == 2) {
-                    beginPair(event);
-                    cameraPairX = multiX;
-                    cameraPairY = multiY;
-                }
-                return true;
-            case MotionEvent.ACTION_POINTER_UP: {
-                // The finger that stays becomes the turning finger, measured
-                // from where it is now (no jump after a pinch).
-                final int up = event.getActionIndex();
-                // Three or more fingers: their travel counts until the first
-                // one lifts (the centre jumps as fingers leave).
-                if (event.getPointerCount() >= 3 && !multiShiftTaken) {
-                    multiShift = multiX - multiStartX;
-                    multiShiftTaken = true;
-                }
-                if (event.getPointerId(up) == activePointerId) {
-                    final int keep = up == 0 ? 1 : 0;
-                    activePointerId = event.getPointerId(keep);
-                }
-                rebaseToPointer(event, activePointerId);
-                beginMulti(event, up);
-                if (event.getPointerCount() == 3) endTurn();
-                if (event.getPointerCount() <= 2) {
-                    endDolly();
-                    multiMode = MULTI_NORMAL;
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_MOVE: {
-                if (isUvLayoutVisible()) return true;
-                final int count = event.getPointerCount();
-                if (count >= 2) {
-                    moveMulti(event);
-                    return true;
-                }
-                final int index = event.findPointerIndex(activePointerId);
-                if (index < 0) return true;
-                final float x = event.getX(index);
-                final float y = event.getY(index);
-                if (edgeStart != EDGE_NONE && maxPointers == 1) {
-                    // Not the edge swipe after all (vertical, or the wrong way):
-                    // it turns the view like any drag.
-                    final float mx = x - downX, my = y - downY;
-                    if (Math.hypot(mx, my) > 16.0f * density) {
-                        final boolean along = edgeStart == EDGE_TOP ? (my > Math.abs(mx))
-                                : edgeStart == EDGE_LEFT ? (mx > Math.abs(my))
-                                : edgeStart == EDGE_FOCUS ? (Math.abs(my) > Math.abs(mx)) : (-mx > Math.abs(my));
-                        if (!along) edgeStart = EDGE_NONE;
-                    }
-                }
-                if (edgeStart == EDGE_FOCUS && maxPointers == 1) {
-                    // The focus ring: up focuses farther, down nearer (a
-                    // screen height is about twenty times the distance).
-                    final float steps = -(y - lastY) / Math.max(1, getHeight()) * 3.0f;
-                    if (Math.abs(steps) > 0.0005f) {
-                        notice(NativeBridge.cameraFocusRing(steps));
-                        renderThrottled(false);
-                    }
-                } else if (scrubbing) {
-                    // About 8 px per frame, clamped to the motion.
-                    NativeBridge.playbackSeek(clock, scrubFrame + (x - lastX) / (8.0f * density / 2.5f));
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: phase = NativeBridge.TOUCH_DOWN; break;
+            case MotionEvent.ACTION_MOVE: phase = NativeBridge.TOUCH_MOVE; break;
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_UP: phase = NativeBridge.TOUCH_UP; break;
+            case MotionEvent.ACTION_CANCEL: phase = NativeBridge.TOUCH_CANCEL; break;
+            default: return true;
+        }
+        final float[] fingers = new float[event.getPointerCount() * 3];
+        for (int i = 0; i < event.getPointerCount(); ++i) {
+            fingers[3 * i] = event.getPointerId(i);
+            fingers[3 * i + 1] = event.getX(i);
+            fingers[3 * i + 2] = event.getY(i);
+        }
+        final android.util.DisplayMetrics glass = getResources().getDisplayMetrics();
+        fillTouchView();
+        final float[] events = NativeBridge.touchSend(touch, session, phase, event.getPointerId(event.getActionIndex()), fingers,
+                event.getEventTime() / 1000.0, getWidth(), getHeight(), glass.density, Math.max(1.0f, glass.xdpi) / 25.4f,
+                gestures, (renderFlags & RENDER_ROOM) != 0, isUvLayoutVisible(), touchView);
+        final boolean lifted = event.getActionMasked() == MotionEvent.ACTION_UP || phase == NativeBridge.TOUCH_CANCEL;
+        onTouchEvents(events, lifted);
+        removeCallbacks(touchTick);
+        if (NativeBridge.touchBusy(touch)) postOnAnimation(touchTick);
+        return true;
+    }
+
+    private void fillTouchView() {
+        final float[] now = {yaw, pitch, zoom, panX, panY, roomYaw, dolly, follow ? 1.0f : 0.0f};
+        System.arraycopy(now, 0, touchView, 0, now.length);
+    }
+
+    /** The view as the core left it, then what the fingers ask of the shell. */
+    private void onTouchEvents(float[] events, boolean lifted) {
+        yaw = touchView[0];
+        pitch = touchView[1];
+        zoom = touchView[2];
+        panX = touchView[3];
+        panY = touchView[4];
+        roomYaw = touchView[5];
+        dolly = touchView[6];
+        follow = touchView[7] != 0.0f;
+        if (events == null) return;
+        // The lines belong to these events: read before an answer starts others.
+        final String[] lines = new String[events.length / NativeBridge.TOUCH_EVENT];
+        for (int i = 0; i < lines.length; ++i) {
+            final int act = (int) events[i * NativeBridge.TOUCH_EVENT];
+            if (act == NativeBridge.ACT_SAY || act == NativeBridge.ACT_FOLLOW) lines[i] = NativeBridge.touchLine(touch, i);
+        }
+        boolean moved = false;
+        for (int i = 0; i < lines.length; ++i) {
+            final int e = i * NativeBridge.TOUCH_EVENT;
+            final float x = events[e + 1], y = events[e + 2], value = events[e + 5];
+            switch ((int) events[e]) {
+                case NativeBridge.ACT_MOVED: moved = true; break;
+                case NativeBridge.ACT_TAP: onTap(x, y); break;
+                case NativeBridge.ACT_DOUBLE_TAP: onDoubleTap(x, y, value != 0.0f); break;
+                case NativeBridge.ACT_HOLD: onHold(x, y, value != 0.0f); break;
+                case NativeBridge.ACT_SCRUB:
+                    NativeBridge.playbackSeek(clock, scrubFrame + value);
                     scrubFrame = motionFrame();
                     requestFrame(scrubFrame);
-                } else if (edgeStart == EDGE_NONE && !scaleDetector.isInProgress()) {
-                    if (Math.hypot(x - downX, y - downY) > 8.0f * density) claimCamera();
-                    float dx = x - lastX;
-                    float dy = y - lastY;
-                    // Orbit: grab-and-turn (the surface under the finger follows
-                    // it). The free camera: the finger aims it (right looks
-                    // right, down looks down).
-                    yaw -= dx * 0.008f;
-                    pitch -= dy * 0.008f;
-                    pitch = Math.max(-1.55f, Math.min(1.55f, pitch));
-                    renderThrottled(false);
-                }
-                lastX = x;
-                lastY = y;
-                return true;
+                    break;
+                case NativeBridge.ACT_SCRUB_END:
+                    if (scrubWasPlaying) resumeMotionAt(scrubFrame);
+                    notice("Frame " + Math.round(scrubFrame));
+                    break;
+                case NativeBridge.ACT_STEP_MOTION:
+                    if (gestureListener != null) gestureListener.onStepMotion((int) value);
+                    break;
+                case NativeBridge.ACT_STEP_VARIANT:
+                    if (gestureListener != null) gestureListener.onStepVariant((int) value);
+                    break;
+                case NativeBridge.ACT_TOGGLE_BARS:
+                    if (gestureListener != null) gestureListener.onToggleUi();
+                    break;
+                case NativeBridge.ACT_TAKE_PICTURE:
+                    if (gestureListener != null) gestureListener.onTakePicture();
+                    break;
+                case NativeBridge.ACT_STEP_EXPOSURE:
+                    if (gestureListener != null) gestureListener.onCameraStep("exposure_compensation", (int) value);
+                    break;
+                case NativeBridge.ACT_LEVEL:
+                    if (gestureListener != null) gestureListener.onCameraLevel();
+                    break;
+                case NativeBridge.ACT_CAMERA_TAKEN:
+                    if (gestureListener != null) post(gestureListener::onCameraTaken);
+                    break;
+                case NativeBridge.ACT_FOLLOW:
+                    moved = true;
+                    notice(lines[i]);
+                    break;
+                case NativeBridge.ACT_SAY: notice(lines[i]); break;
+                case NativeBridge.ACT_SHOW_ZOOM: hud.showZoom(value, x, y, getWidth(), getHeight()); break;
+                case NativeBridge.ACT_SHOW_DOLLY:
+                    hud.showDolly(value, events[e + 6] != 0.0f, dolly, x, y, events[e + 3], events[e + 4], getWidth(), getHeight());
+                    break;
+                case NativeBridge.ACT_SHOW_TURN: hud.showTurn(value, x, y, getWidth(), getHeight()); break;
+                case NativeBridge.ACT_FADE_READOUT: hud.release(); break;
+                case NativeBridge.ACT_DROP_READOUT: hud.reset(); break;
+                default: break;
             }
-            case MotionEvent.ACTION_UP: {
-                touching = false;
-                endTurn();
-                endDolly();
-                multiMode = MULTI_NORMAL;
-                NativeBridge.endTouch();
-                finishGesture(event, density);
-                activePointerId = MotionEvent.INVALID_POINTER_ID;
-                renderThrottled(true);
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL:
-                touching = false;
-                endTurn();
-                endDolly();
-                multiMode = MULTI_NORMAL;
-                NativeBridge.endTouch();
-                activePointerId = MotionEvent.INVALID_POINTER_ID;
-                scrubbing = false;
-                recycleVelocity();
-                renderThrottled(true);
-                return true;
-            default:
-                return true;
+        }
+        invalidate();
+        if (moved) renderThrottled(lifted);
+    }
+
+    /** A tap on the model stops and starts its motion. */
+    private void onTap(float x, float y) {
+        if (!enabled(G_TAP_PAUSE) || session == 0 || isUvLayoutVisible() || !NativeBridge.hasMotion(session)
+                || !pick(x, y, false).startsWith("model")) return;
+        if (isMotionPlaying()) {
+            pauseMotion();
+            notice("\u23f8 Paused");
+        } else {
+            resumeMotion();
+            notice("\u25b6 Playing");
         }
     }
 
-    private void recycleVelocity() {
-        if (velocity != null) {
-            velocity.recycle();
-            velocity = null;
+    private void onDoubleTap(float x, float y, boolean camera) {
+        if (camera) {  // camera mode: focus there
+            final float sx = (float) renderWidth() / Math.max(1, getWidth());
+            final float sy = (float) renderHeight() / Math.max(1, getHeight());
+            notice(NativeBridge.cameraFocusAt(session, renderWidth(), renderHeight(), yaw, pitch, zoom,
+                    renderFlags | settingsFlags, panX, panY, roomYaw, follow, dolly, x * sx, y * sy));
+            performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            renderNow();
+            return;
+        }
+        final String hit = (renderFlags & RENDER_ROOM) != 0 ? pick(x, y, true) : "";
+        if (hit.startsWith("placed")) {
+            notice("Model placed here");
+            renderNow();
+        } else {
+            resetView();
+            notice("View reset");
         }
     }
 
-    /** Baselines of the fingers that stay down (`skip`: the one lifting). */
-    private void beginMulti(MotionEvent event, int skip) {
-        float sx = 0.0f, sy = 0.0f;
-        int n = 0;
-        int first = -1, second = -1;
-        for (int i = 0; i < event.getPointerCount(); ++i) {
-            if (i == skip) continue;
-            sx += event.getX(i);
-            sy += event.getY(i);
-            ++n;
-            if (first < 0) first = i; else if (second < 0) second = i;
-        }
-        multiCount = n;
-        if (n == 0) return;
-        multiX = sx / n;
-        multiY = sy / n;
-        if (second >= 0) {
-            twistAngle = (float) Math.atan2(event.getY(second) - event.getY(first),
-                    event.getX(second) - event.getX(first));
-        }
-    }
-
-    private void moveMulti(MotionEvent event) {
-        claimCamera();
-        final int n = event.getPointerCount();
-        if (n != multiCount) beginMulti(event, -1);
-        float sx = 0.0f, sy = 0.0f;
-        for (int i = 0; i < n; ++i) {
-            sx += event.getX(i);
-            sy += event.getY(i);
-        }
-        final float cx = sx / n, cy = sy / n;
-        if (n == 3 && maxPointers == 3 && cameraGestures) {
-            moveCameraTriple(event, cy);
-            multiX = cx;
-            multiY = cy;
+    private void onHold(float x, float y, boolean camera) {
+        if (camera) {  // camera mode: lock the focus where it is, or let it go
+            notice(NativeBridge.cameraFocusLock());
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            renderNow();
             return;
         }
-        if (n == 3 && maxPointers == 3) {
-            if (tripleMode == TRIPLE_UNDECIDED) decideTriple(event);
-            if (tripleMode == TRIPLE_TURN) moveTurn(event);
-            multiX = cx;
-            multiY = cy;
-            return;
+        // The core decides what the press means (a stage-config marker, then
+        // the joint, then scrubbing) and writes the line.
+        final ActionOutcome outcome = hold(x, y);
+        if (outcome == null) return;
+        if (outcome.step == ActionOutcome.STEP_START_SCRUB) {
+            scrubWasPlaying = isMotionPlaying();
+            pauseMotion();
+            scrubFrame = motionFrame();
+            NativeBridge.touchScrub(touch);
         }
-        if (n == 2 && maxPointers == 2 && multiMode == MULTI_UNDECIDED) decidePair(event);
-        if (n == 2 && maxPointers == 2 && multiMode == MULTI_CLOSE_PAN) {
-            // Camera-plane move only: no zoom, no twist.
-            final float unit = 2.96f / (zoom * Math.max(1, Math.min(getWidth(), getHeight())));
-            panX -= (cx - multiX) * unit;
-            panY += (cy - multiY) * unit;
-            renderThrottled(false);
-            multiX = cx;
-            multiY = cy;
-            return;
+        if (outcome.step == ActionOutcome.STEP_NONE && outcome.message.isEmpty()) return;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        if (outcome.step == ActionOutcome.STEP_SHOW_MARKER_CARD) {
+            if (!staticImagePreview) renderNow();
+            if (gestureListener != null) gestureListener.onActionOutcome(outcome);
+        } else if (!outcome.message.isEmpty()) {
+            notice(outcome.message);
         }
-        if (n == 2 && maxPointers == 2 && multiMode == MULTI_DOLLY) {
-            moveDolly(event);
-            multiX = cx;
-            multiY = cy;
-            return;
-        }
-        if (n == 2 && maxPointers == 2 && multiMode == MULTI_UNDECIDED) {
-            multiX = cx;
-            multiY = cy;
-            return;
-        }
-        if (n == 2 && maxPointers == 2) {
-            boolean changed = false;
-            if (enabled(G_PAN)) {
-                // Camera-plane pan in framing radii: the content under the
-                // fingers follows them (2.96 = camera distance / focal ratio).
-                final float unit = 2.96f / (zoom * Math.max(1, Math.min(getWidth(), getHeight())));
-                panX -= (cx - multiX) * unit;
-                panY += (cy - multiY) * unit;
-                changed = true;
-            }
-            // In camera mode with a polarizer, the twist turns the filter (the core's).
-            final boolean polarizer = NativeBridge.cameraPolarizerTurnable();
-            if (enabled(G_TWIST) || polarizer) {
-                final float angle = (float) Math.atan2(event.getY(1) - event.getY(0), event.getX(1) - event.getX(0));
-                float delta = angle - twistAngle;
-                if (delta > Math.PI) delta -= (float) (2.0 * Math.PI);
-                if (delta < -Math.PI) delta += (float) (2.0 * Math.PI);
-                twistAngle = angle;
-                if (Math.abs(delta) > 0.0005f) {
-                    if (polarizer) {
-                        NativeBridge.cameraPolarizer(delta);
-                    } else if ((renderFlags & RENDER_ROOM) != 0) {
-                        // With a room the model turns in it; without, the view turns.
-                        roomYaw -= delta;
-                    } else {
-                        yaw -= delta;
-                    }
-                    changed = true;
-                }
-            }
-            if (changed) renderThrottled(false);
-        }
-        multiX = cx;
-        multiY = cy;
-    }
-
-    private void finishGesture(MotionEvent event, float density) {
-        final float dx = event.getX() - downX;
-        final float dy = event.getY() - downY;
-        final long duration = event.getEventTime() - downTime;
-        if (scrubbing) {
-            scrubbing = false;
-            if (scrubWasPlaying) resumeMotionAt(scrubFrame);
-            notice("Frame " + Math.round(scrubFrame));
-            recycleVelocity();
-            return;
-        }
-        if (cameraGestures && maxPointers == 2) {
-            // A short two-finger tap that neither moved nor pinched: level.
-            final boolean still = Math.hypot(multiX - cameraPairX, multiY - cameraPairY) < 12.0f * density
-                    && Math.abs(zoom - touchZoom) < 0.01f;
-            if (still && duration < 300 && gestureListener != null) gestureListener.onCameraLevel();
-            recycleVelocity();
-            return;
-        }
-        if (cameraGestures && maxPointers >= 3) {
-            // Three fingers that only touched take the picture; no variant
-            // swipe and no follow switch in camera mode.
-            if (maxPointers == 3 && !cameraTripleUsed && duration < 500
-                    && Math.hypot(multiX - multiStartX, multiY - multiStartY) < 24.0f * density
-                    && gestureListener != null) {
-                gestureListener.onTakePicture();
-            }
-            recycleVelocity();
-            return;
-        }
-        if (maxPointers >= 4) {
-            if (enabled(G_FOLLOW) && duration < 500) {
-                follow = !follow;
-                notice(follow ? "\\ud83c\\udfa5 Camera follows the model" : "\\ud83c\\udfa5 Camera stays in place");
-                renderNow();
-            }
-        } else if (maxPointers == 3 && turnUsed) {
-            // The fingers turned the camera: no swipe, no screenshot.
-        } else if (maxPointers == 3) {
-            final float mx = multiShiftTaken ? multiShift : multiX - multiStartX;
-            if (enabled(G_THREE_SWIPE) && Math.abs(mx) > 80.0f * density && gestureListener != null) {
-                gestureListener.onStepVariant(mx < 0 ? 1 : -1);
-            } else if (enabled(G_SCREENSHOT) && duration < 500 && Math.abs(mx) < 24.0f * density
-                    && gestureListener != null) {
-                gestureListener.onTakePicture();
-            }
-        } else if (maxPointers == 1) {
-            if (edgeStart == EDGE_TOP && dy > 60.0f * density) {
-                if (gestureListener != null) gestureListener.onToggleUi();
-            } else if (edgeStart == EDGE_LEFT && dx > 80.0f * density) {
-                if (gestureListener != null) gestureListener.onStepMotion(-1);
-            } else if (edgeStart == EDGE_RIGHT && dx < -80.0f * density) {
-                if (gestureListener != null) gestureListener.onStepMotion(1);
-            } else if (edgeStart == EDGE_NONE && enabled(G_FLING) && velocity != null) {
-                velocity.computeCurrentVelocity(1000);
-                final float vx = velocity.getXVelocity();
-                final float vy = velocity.getYVelocity();
-                if (Math.hypot(vx, vy) > 900.0f * density / 2.5f) {
-                    spinYaw = vx * 0.008f;
-                    spinPitch = vy * 0.008f * 0.5f;
-                    spinLastMs = SystemClock.uptimeMillis();
-                    postOnAnimation(spinTick);
-                }
-            }
-        }
-        recycleVelocity();
-    }
-
-    // ---- dolly: one finger holds on one half of the screen, the other slides
-    // up / down on the other half and the camera moves along its view axis.
-
-    // ---- turn: one finger holds, two others twist round it -> the camera
-    // turns round the model (or the centre of the stage).
-
-    private void beginCameraTriple(MotionEvent event) {
-        cameraTriple = CAMERA_TRIPLE_UNDECIDED;
-        cameraTripleStartAngle = (float) Math.atan2(event.getY(1) - event.getY(0), event.getX(1) - event.getX(0));
-        cameraTripleAngle = cameraTripleStartAngle;
-        cameraTripleY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3.0f;
-        cameraTripleEvY = cameraTripleY;
-    }
-
-    /** Camera mode, three fingers: twisted they roll the camera, moved up / down they step the exposure. */
-    private void moveCameraTriple(MotionEvent event, float cy) {
-        final float density = getResources().getDisplayMetrics().density;
-        final float angle = (float) Math.atan2(event.getY(1) - event.getY(0), event.getX(1) - event.getX(0));
-        if (cameraTriple == CAMERA_TRIPLE_UNDECIDED) {
-            float turned = angle - cameraTripleStartAngle;
-            if (turned > Math.PI) turned -= (float) (2.0 * Math.PI);
-            if (turned < -Math.PI) turned += (float) (2.0 * Math.PI);
-            if (Math.abs(turned) > 0.15f) {
-                cameraTriple = CAMERA_TRIPLE_ROLL;
-                cameraTripleUsed = true;
-            } else if (Math.abs(cy - cameraTripleY) > 30.0f * density) {
-                cameraTriple = CAMERA_TRIPLE_EV;
-                cameraTripleUsed = true;
-                cameraTripleEvY = cy;
-            }
-        }
-        if (cameraTriple == CAMERA_TRIPLE_ROLL) {
-            float delta = angle - cameraTripleAngle;
-            if (delta > Math.PI) delta -= (float) (2.0 * Math.PI);
-            if (delta < -Math.PI) delta += (float) (2.0 * Math.PI);
-            // The picture turns with the fingers: the camera the other way.
-            final float roll = NativeBridge.cameraRoll(-delta);
-            notice("Roll " + Math.round(Math.toDegrees(roll)) + "\u00b0");
-            renderThrottled(false);
-        } else if (cameraTriple == CAMERA_TRIPLE_EV && gestureListener != null) {
-            // Every 50 dp up brightens by one step, down darkens.
-            final float step = 50.0f * density;
-            while (cameraTripleEvY - cy >= step) {
-                gestureListener.onCameraStep("exposure_compensation", 1);
-                cameraTripleEvY -= step;
-            }
-            while (cy - cameraTripleEvY >= step) {
-                gestureListener.onCameraStep("exposure_compensation", -1);
-                cameraTripleEvY += step;
-            }
-        }
-        cameraTripleAngle = angle;
     }
 
     /** The camera's yaw now (the walk goes the way it faces). */
@@ -2039,210 +1625,5 @@ public final class DmcRenderView extends View {
             pitch = Math.max(-1.55f, Math.min(1.55f, pitch + dPitch));
         }
         renderThrottled(false);
-    }
-
-    private void beginTriple(MotionEvent event) {
-        tripleMode = enabled(G_TURN) ? TRIPLE_UNDECIDED : TRIPLE_NORMAL;
-        for (int i = 0; i < 3; ++i) {
-            tripleIds[i] = event.getPointerId(i);
-            tripleStartX[i] = event.getX(i);
-            tripleStartY[i] = event.getY(i);
-        }
-    }
-
-    private void decideTriple(MotionEvent event) {
-        final float slop = 11.0f * getResources().getDisplayMetrics().density;
-        final float[] moved = new float[3];
-        int still = -1, stillCount = 0, movedCount = 0;
-        for (int i = 0; i < 3; ++i) {
-            final int index = event.findPointerIndex(tripleIds[i]);
-            if (index < 0) {
-                tripleMode = TRIPLE_NORMAL;
-                return;
-            }
-            moved[i] = (float) Math.hypot(event.getX(index) - tripleStartX[i], event.getY(index) - tripleStartY[i]);
-            if (moved[i] >= slop) ++movedCount;
-            if (moved[i] < slop * 0.8f) {
-                still = i;
-                ++stillCount;
-            }
-        }
-        if (movedCount < 2) {
-            if (movedCount == 1 && stillCount < 2) tripleMode = TRIPLE_NORMAL;  // not two moving round one
-            return;
-        }
-        if (stillCount != 1) {
-            tripleMode = TRIPLE_NORMAL;  // all three moved: a swipe
-            return;
-        }
-        // The two moving fingers must turn, not slide together.
-        final int a = (still + 1) % 3, b = (still + 2) % 3;
-        final int ia = event.findPointerIndex(tripleIds[a]), ib = event.findPointerIndex(tripleIds[b]);
-        final float startAngle = (float) Math.atan2(tripleStartY[b] - tripleStartY[a], tripleStartX[b] - tripleStartX[a]);
-        final float nowAngle = (float) Math.atan2(event.getY(ib) - event.getY(ia), event.getX(ib) - event.getX(ia));
-        float delta = nowAngle - startAngle;
-        if (delta > Math.PI) delta -= (float) (2.0 * Math.PI);
-        if (delta < -Math.PI) delta += (float) (2.0 * Math.PI);
-        if (Math.abs(delta) < 0.08f) {
-            final float dxA = event.getX(ia) - tripleStartX[a], dxB = event.getX(ib) - tripleStartX[b];
-            if (Math.signum(dxA) == Math.signum(dxB) && Math.abs(dxA) > 2.0f * slop) tripleMode = TRIPLE_NORMAL;
-            return;
-        }
-        if (!NativeBridge.claimGesture(NativeBridge.GESTURE_TURN)) {
-            tripleMode = TRIPLE_NORMAL;  // a pinch or a dolly owns this touch
-            return;
-        }
-        tripleMode = TRIPLE_TURN;
-        zoom = touchZoom;  // undo the pinch detector's provisional zoom
-        hud.reset();
-        turnUsed = true;
-        turnHoldId = tripleIds[still];
-        turnIdA = tripleIds[a];
-        turnIdB = tripleIds[b];
-        turnAngle = startAngle;
-        turnTotal = 0.0f;
-        moveTurn(event);
-    }
-
-    private void moveTurn(MotionEvent event) {
-        final int ia = event.findPointerIndex(turnIdA), ib = event.findPointerIndex(turnIdB);
-        final int ih = event.findPointerIndex(turnHoldId);
-        if (ia < 0 || ib < 0 || ih < 0) return;
-        final float angle = (float) Math.atan2(event.getY(ib) - event.getY(ia), event.getX(ib) - event.getX(ia));
-        float delta = angle - turnAngle;
-        if (delta > Math.PI) delta -= (float) (2.0 * Math.PI);
-        if (delta < -Math.PI) delta += (float) (2.0 * Math.PI);
-        turnAngle = angle;
-        if (Math.abs(delta) > 0.0005f) {
-            // The camera circles the model / the centre; the room stays where it is.
-            yaw -= delta;
-            turnTotal += delta;
-            renderThrottled(false);
-        }
-        hud.showTurn((float) Math.toDegrees(turnTotal), event.getX(ih), event.getY(ih), getWidth(), getHeight());
-        invalidate();
-    }
-
-    private void endTurn() {
-        if (tripleMode == TRIPLE_TURN) {
-            hud.release();
-            invalidate();
-        }
-        tripleMode = TRIPLE_NORMAL;
-        turnHoldId = MotionEvent.INVALID_POINTER_ID;
-    }
-
-    private void beginPair(MotionEvent event) {
-        multiMode = MULTI_UNDECIDED;
-        pairId0 = event.getPointerId(0);
-        pairId1 = event.getPointerId(1);
-        pairStartX0 = event.getX(0);
-        pairStartY0 = event.getY(0);
-        pairStartX1 = event.getX(1);
-        pairStartY1 = event.getY(1);
-        zoomAtPair = zoom;
-        final float mm = (float) Math.hypot(pairStartX1 - pairStartX0, pairStartY1 - pairStartY0)
-                / Math.max(1.0f, getResources().getDisplayMetrics().xdpi) * 25.4f;
-        pairStartedClose = mm < CLOSE_PAIR_MM;
-    }
-
-    private void decidePair(MotionEvent event) {
-        final int i0 = event.findPointerIndex(pairId0), i1 = event.findPointerIndex(pairId1);
-        if (i0 < 0 || i1 < 0) {
-            multiMode = MULTI_NORMAL;
-            return;
-        }
-        final float density = getResources().getDisplayMetrics().density;
-        final float slop = 11.0f * density;
-        final float d0 = (float) Math.hypot(event.getX(i0) - pairStartX0, event.getY(i0) - pairStartY0);
-        final float d1 = (float) Math.hypot(event.getX(i1) - pairStartX1, event.getY(i1) - pairStartY1);
-        if (d0 < slop && d1 < slop) return;  // not decided yet
-        if (pairStartedClose && enabled(G_CLOSE_PAN)) {
-            // Held together: moving as one moves the camera; spreading apart
-            // is still a pinch.
-            final float span0 = (float) Math.hypot(pairStartX1 - pairStartX0, pairStartY1 - pairStartY0);
-            final float span = (float) Math.hypot(event.getX(i1) - event.getX(i0), event.getY(i1) - event.getY(i0));
-            final float travel = (float) Math.hypot(
-                    (event.getX(i0) + event.getX(i1) - pairStartX0 - pairStartX1) * 0.5f,
-                    (event.getY(i0) + event.getY(i1) - pairStartY0 - pairStartY1) * 0.5f);
-            if (Math.abs(span - span0) < 0.6f * travel) {
-                multiMode = MULTI_CLOSE_PAN;
-                zoom = zoomAtPair;  // the pinch detector saw the small span change
-                hud.reset();
-                beginMulti(event, -1);
-                return;
-            }
-        }
-        final boolean firstMoved = d0 >= slop;
-        final boolean secondMoved = d1 >= slop;
-        final int held = firstMoved ? i1 : i0;
-        final int dragged = firstMoved ? i0 : i1;
-        final float dragDx = event.getX(dragged) - (firstMoved ? pairStartX0 : pairStartX1);
-        final float dragDy = event.getY(dragged) - (firstMoved ? pairStartY0 : pairStartY1);
-        final boolean oppositeHalves = (event.getX(held) < getWidth() * 0.5f)
-                != (event.getX(dragged) < getWidth() * 0.5f);
-        if (enabled(G_DOLLY) && !(firstMoved && secondMoved) && oppositeHalves
-                && Math.abs(dragDy) > 1.4f * Math.abs(dragDx) && session != 0
-                && NativeBridge.claimGesture(NativeBridge.GESTURE_DOLLY)) {
-            multiMode = MULTI_DOLLY;
-            holdId = event.getPointerId(held);
-            dragId = event.getPointerId(dragged);
-            dragLastY = pairStartYOf(event, dragId) ;
-            zoom = zoomAtPair;  // the pinch detector saw the span change
-            final float[] metrics = NativeBridge.cameraMetrics(session);
-            dollyBase = metrics != null && metrics.length > 0 ? metrics[0] : 0.0f;
-            dollyLimit = metrics != null && metrics.length > 1 ? metrics[1] : 0.9f;
-            dollyStage = dollyLimit > 1.0f;
-            hud.release();
-            showDolly(event);
-            return;
-        }
-        multiMode = MULTI_NORMAL;
-        hud.reset();
-        beginMulti(event, -1);  // pan and twist start from here, without a jump
-    }
-
-    private float pairStartYOf(MotionEvent event, int pointerId) {
-        return pointerId == pairId0 ? pairStartY0 : pairStartY1;
-    }
-
-    private void moveDolly(MotionEvent event) {
-        final int dragged = event.findPointerIndex(dragId);
-        final int held = event.findPointerIndex(holdId);
-        if (dragged < 0 || held < 0) return;
-        final float y = event.getY(dragged);
-        final float shortSide = Math.max(1, Math.min(getWidth(), getHeight()));
-        // Up = forward.
-        dolly = NativeBridge.dollyStep(dolly, (dragLastY - y) / (0.5f * shortSide), dollyLimit);
-        dragLastY = y;
-        showDolly(event);
-        renderThrottled(false);
-    }
-
-    private void showDolly(MotionEvent event) {
-        final int dragged = event.findPointerIndex(dragId);
-        final int held = event.findPointerIndex(holdId);
-        if (dragged < 0 || held < 0) return;
-        // Bound to a target: its distance; a stage has none: how far the camera moved.
-        final float units = dollyStage ? dollyBase * dolly : dollyBase * (1.0f - dolly);
-        hud.showDolly(units, !dollyStage, dolly, event.getX(held), event.getY(held),
-                event.getX(dragged), event.getY(dragged), getWidth(), getHeight());
-        invalidate();
-    }
-
-    private void endDolly() {
-        if (multiMode == MULTI_DOLLY) {
-            hud.release();
-            invalidate();
-        }
-        holdId = MotionEvent.INVALID_POINTER_ID;
-        dragId = MotionEvent.INVALID_POINTER_ID;
-    }
-
-    private void rebaseToPointer(MotionEvent event, int pointerId) {
-        final int index = event.findPointerIndex(pointerId);
-        if (index < 0) return;
-        lastX = event.getX(index);
-        lastY = event.getY(index);
     }
 }
