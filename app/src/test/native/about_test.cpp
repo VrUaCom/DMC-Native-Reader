@@ -51,7 +51,7 @@ int main() {
     auto one = light;
     one[0x20] = 1;
     const auto lamp = spider::actions::open_resource("lamp.lig", one.data(), one.size());
-    assert(lamp.session && !spider::about_line(lamp.session.get(), "lamp.lig").starts_with("Lights: "));
+    assert(lamp.session && spider::about_line(lamp.session.get(), "lamp.lig") == "1 light");
 
     // Bytes of no known kind: said so, nothing made up.
     const std::vector<std::uint8_t> noise(64, 0x81);
