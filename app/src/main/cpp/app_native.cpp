@@ -989,6 +989,11 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_cameraFocusLock(JNIEnv* env, jclas
     return new_utf(env, text.c_str());
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_cameraPolarizerTurnable(JNIEnv*, jclass) {
+    return dmcresource::spider::camera::polarizer_turnable() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jfloat JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_cameraPolarizer(JNIEnv*, jclass, jfloat turn) {
     return dmcresource::spider::camera::turn_polarizer(turn);
