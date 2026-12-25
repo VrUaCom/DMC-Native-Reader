@@ -124,7 +124,7 @@ std::vector<Setting> viewer_settings(const Capabilities& caps) {
         "the last frame used.";
     rows.push_back(std::move(shaders));
 
-    auto lights = toggle("set.gameLights", kGraphics, "Stage lights, as the game lights", {"Off", "On"},
+    auto lights = toggle("set.gameLights", kGraphics, "Stage lights, as the game lights", {"On", "Off"},
                          true, true);
     lights.render_now = true;
     lights.hint =

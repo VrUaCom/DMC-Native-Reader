@@ -30,6 +30,12 @@ int main() {
             continue;
         }
         assert(!row.label.empty() && row.choices.size() == row.values.size() && !row.values.empty());
+        // In a switch, the choice named On is what is stored as on, and Off as off.
+        for (std::size_t i = 0; row.choices.size() == 2U && i < 2U; ++i) {
+            if (row.choices[i] == "On") assert(row.values[i] == 1.0F);
+            if (row.choices[i] == "Off") assert(row.values[i] == 0.0F);
+        }
+        if (row.key == "set.gameLights") assert(row.choices[settings::selected_choice(row, row.fallback)] == "On");
         const auto chosen = settings::selected_choice(row, row.fallback);
         assert(row.values[chosen] == row.fallback);
     }

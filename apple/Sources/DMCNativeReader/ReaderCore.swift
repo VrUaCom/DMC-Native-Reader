@@ -654,9 +654,15 @@ struct SettingRow: Identifiable, Hashable {
 }
 
 enum ReaderCore {
+    #if os(macOS)
+    private static let systemName = "macOS"
+    #else
+    private static let systemName = "iOS"
+    #endif
+
     /// The start screen's text, written by the core from its module registry.
     static func welcomeText(version: String) -> String {
-        takeString(dmc_welcome_text(version, "macOS")) ?? "DMC Native Reader \(version)"
+        takeString(dmc_welcome_text(version, systemName)) ?? "DMC Native Reader \(version)"
     }
 
     /// Applies the settings' defaults (nothing stored yet on this Mac).
