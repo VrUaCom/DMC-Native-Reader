@@ -195,6 +195,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     spider/stage_actions.cpp
     spider/app_info.cpp
     spider/about.cpp
+    spider/glossary.cpp
     spider/open_actions.cpp
     spider/viewer_settings.cpp
     spider/motion_strip.cpp

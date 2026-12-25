@@ -8,6 +8,7 @@
 #include "dmcresource/native_module.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/spider/about.h"
+#include "dmcresource/spider/glossary.h"
 
 namespace dmcresource::spider::actions {
 namespace {
@@ -92,11 +93,16 @@ std::string welcome_text(std::string_view app_version, std::string_view native_b
 std::string session_info_text(const Session* session, const InfoContext& context) {
     std::string text{context.title};
     text += "\n\n";
-    // For everyone first; the exact structure for research below.
-    if (session != nullptr) text += about_text(session, context.title) + "\nDETAILS FOR RESEARCH\n\n";
+    // In plain words first; below it everything the file holds, explained line by line.
+    if (session != nullptr) text += about_text(session, context.title) + "\nFULL DESCRIPTION\n"
+            "Everything the Reader read, line by line. After \"\xE2\x80\x94\", what a line means, where its name first comes.\n"
+            "@0x10+0x40: where it lies in the file and its size. In brackets, how sure it is:\n"
+            "EXE: read from the game's own program. CORPUS: seen the same in many game files.\n"
+            "DATA: read or counted from this file. STRUCTURAL: follows from how the file is built.\n"
+            "RECOGNIZED: known by sight only. PRESERVED_UNDECODED: kept, meaning not known yet.\n\n";
     text += "STRUCTURE\n";
     const std::string inspection = session == nullptr ? std::string{} : format_inspection_tree(session->inspection);
-    text += inspection.empty() ? std::string{"No typed inspection document.\n"} : inspection;
+    text += inspection.empty() ? std::string{"No typed inspection document.\n"} : explained(inspection);
 
     if (session != nullptr && !session->non_canonical_notes.empty()) {
         text += "\n\u26a0 NOT CANONICAL (shown anyway; see \u26a0 below)\n";
