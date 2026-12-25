@@ -217,13 +217,12 @@ void App::show(Session next, std::string title) {
         thumbnails_.clear();
     }
 
-    wireframe_ = bones_ = bounds_ = normals_ = stage_collision_ = false;
+    switches_ = 0U;
     roles_.reset();
     shadows_.reset();
     attack_ = -1;
     attacks_.clear();
-    has_range_ = false;
-    motion_end_ = motion_loop_ = 0.0F;
+    clock_ = dmc_playback_bind(nullptr);
     active_card_ = -1;
     strip_scroll_ = 0;
     load_cards();
@@ -292,7 +291,11 @@ void App::handle(dmc_outcome& outcome, dmc_session* opened) {
                 if (!file || !session_) return say("Could not read the file.");
                 dmc_outcome loaded = dmc_cutscene_sound_load(session_.get(), file->name.c_str(), file->bytes.data(), file->bytes.size());
                 handle(loaded, nullptr);
-                if (playing_) play_cutscene_sound();
+                // The new sound joins the cutscene where it stands.
+                const dmc_playback was = clock_;
+                clock_ = dmc_playback_bind(session_.get());
+                dmc_playback_seek(&clock_, was.frame);
+                if (was.playing) start_motion();
             });
             break;
         default: break;
@@ -669,10 +672,10 @@ void App::load_cards() {
 }
 
 void App::motion_loaded(const std::string& report) {
-    has_range_ = dmc_motion_range(session_.get(), &motion_end_, &motion_loop_);
-    view_.motion_frame = has_range_ ? 0.0F : std::numeric_limits<float>::quiet_NaN();
+    clock_ = dmc_playback_bind(session_.get());
+    view_.motion_frame = clock_.frame;
     if (!report.empty()) say(report);
-    if (has_range_) start_motion();
+    start_motion();
     frame_dirty_ = dirty_ = true;
 }
 
@@ -700,18 +703,27 @@ void App::load_motion_file(const fs::path& path) {
 }
 
 void App::start_motion() {
-    if (!has_range_) return;
-    playing_ = true;
-    if (!std::isfinite(view_.motion_frame)) view_.motion_frame = 0.0F;
+    if (!dmc_playback_start(&clock_)) return;
+    view_.motion_frame = clock_.frame;
     play_cutscene_sound();
     dirty_ = true;
 }
 
 void App::stop_motion() {
     // Also stops a sound: its source may read the session that is about to go.
-    playing_ = false;
+    dmc_playback_stop(&clock_);
     stop_sound();
     dirty_ = true;
+}
+
+bool App::has_motion() const noexcept { return std::isfinite(clock_.frame); }
+
+void App::seek_motion(float frame) {
+    if (!has_motion()) return;
+    stop_motion();
+    dmc_playback_seek(&clock_, frame);
+    view_.motion_frame = clock_.frame;
+    frame_dirty_ = true;
 }
 
 void App::play_cutscene_sound() {

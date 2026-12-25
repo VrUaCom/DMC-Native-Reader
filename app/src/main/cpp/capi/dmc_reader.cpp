@@ -14,6 +14,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include "dmcresource/spider/picture_run.h"
+#include "dmcresource/spider/playback.h"
+#include "dmcresource/spider/view_switches.h"
 #include "dmcresource/text_glyphs.h"
 #include "dmcresource/camera_control.h"
 #include "dmcresource/file_health.h"
@@ -354,6 +357,13 @@ namespace {
 const bool kMetalInstalled = (dmc_install_metal_view_backend(), true);
 }  // namespace
 #endif
+
+char* dmc_press_switch(const dmc_session* session, int tool, uint32_t* render_flags) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::spider::press_switch(core(session), static_cast<dmcresource::spider::Tool>(tool), render_flags));
+    } catch (...) { return nullptr; }
+}
 
 char* dmc_tilt_camera(int way) { try { return copy_string(dmcresource::spider::tilt_camera(way)); } catch (...) { return nullptr; } }
 char* dmc_turn_filter(void) { try { return copy_string(dmcresource::spider::turn_filter()); } catch (...) { return nullptr; } }
@@ -1454,6 +1464,43 @@ bool dmc_motion_range(const dmc_session* session, float* end_frame, float* loop_
     } catch (...) { return false; }
 }
 
+static dmcresource::spider::playback::Clock clock_of(const dmc_playback& c) { return {c.end, c.loop_start, c.frame, c.playing, c.sound}; }
+static dmc_playback playback_of(const dmcresource::spider::playback::Clock& c) { return {c.end, c.loop_start, c.frame, c.playing, c.sound}; }
+
+dmc_playback dmc_playback_bind(const dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return playback_of(dmcresource::spider::playback::bind(core(session)));
+    } catch (...) { return playback_of({}); }
+}
+
+bool dmc_playback_start(dmc_playback* clock) {
+    if (clock == nullptr) return false;
+    auto c = clock_of(*clock);
+    const bool ok = dmcresource::spider::playback::start(&c);
+    *clock = playback_of(c);
+    return ok;
+}
+
+void dmc_playback_stop(dmc_playback* clock) {
+    if (clock != nullptr) clock->playing = false;
+}
+
+void dmc_playback_seek(dmc_playback* clock, float frame) {
+    if (clock == nullptr) return;
+    auto c = clock_of(*clock);
+    dmcresource::spider::playback::seek(&c, frame);
+    *clock = playback_of(c);
+}
+
+int dmc_playback_advance(dmc_playback* clock, float seconds, float speed, bool stretches_sound) {
+    if (clock == nullptr) return 0;
+    auto c = clock_of(*clock);
+    const auto step = dmcresource::spider::playback::advance(&c, seconds, speed, stretches_sound);
+    *clock = playback_of(c);
+    return (step.sound_again ? DMC_PLAYBACK_SOUND_AGAIN : 0) | (step.ended ? DMC_PLAYBACK_ENDED : 0);
+}
+
 dmc_strings* dmc_class_events(const dmc_session* session) {
     try {
         const std::lock_guard lock{api_mutex()};
@@ -2307,6 +2354,39 @@ dmc_camera_plan dmc_camera_plan_of(bool video, int view_width, int view_height) 
     const auto p = cam::plan(video ? cam::Kind::Video : cam::Kind::Photo, view_width, view_height);
     return {p.width, p.height, p.format, p.quality, p.fps, p.keyframe_ms, p.limit_seconds, p.timer_seconds,
             p.burst, p.subtitles};
+}
+
+static dmcresource::spider::picture::Run run_of(const dmc_picture_run& r) { return {r.format, r.quality, r.shots, r.taken, r.wait}; }
+
+dmc_picture_run dmc_picture_begin(int view_width, int view_height, bool raw) {
+    const auto r = dmcresource::spider::picture::begin(view_width, view_height, raw);
+    return {r.format, r.quality, r.shots, r.taken, r.wait};
+}
+
+bool dmc_picture_running(const dmc_picture_run* run) { return run != nullptr && dmcresource::spider::picture::running(run_of(*run)); }
+
+bool dmc_picture_advance(dmc_picture_run* run, float seconds, char** line) {
+    if (line != nullptr) *line = nullptr;
+    if (run == nullptr) return false;
+    try {
+        auto r = run_of(*run);
+        const auto step = dmcresource::spider::picture::advance(&r, seconds);
+        *run = {r.format, r.quality, r.shots, r.taken, r.wait};
+        if (line != nullptr && !step.line.empty()) *line = copy_string(step.line);
+        return step.take;
+    } catch (...) { return false; }
+}
+
+const char* dmc_picture_extension(int format) { return dmcresource::spider::picture::extension(format).data(); }
+
+char* dmc_picture_file(const char* name, int number) {
+    try { return copy_string(dmcresource::spider::picture::file_name(name == nullptr ? "" : name, number)); } catch (...) { return nullptr; }
+}
+
+char* dmc_picture_line(const dmc_picture_run* run, const char* saved) {
+    try {
+        return run == nullptr ? nullptr : copy_string(dmcresource::spider::picture::line(run_of(*run), saved == nullptr ? "" : saved));
+    } catch (...) { return nullptr; }
 }
 
 char* dmc_camera_focus_at(const dmc_session* session, int width, int height, const dmc_view* view, float x, float y) {

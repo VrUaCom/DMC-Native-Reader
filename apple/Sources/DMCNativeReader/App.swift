@@ -122,6 +122,11 @@ struct DMCNativeReaderApp: App {
             case "info": model.toggle(.info)
             case "settings": model.toggle(.settings)
             case "fly": model.toggleFly()
+            case "motion":  // the motion file of the same name, standing at its seventh frame
+                let motion = URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension("mot")
+                model.stagedMotions = [motion]
+                model.loadMotion(url: motion)
+                model.seekMotion(to: 7)
             default: break
             }
         }
@@ -437,6 +442,7 @@ struct ContentView: View {
                 }
                 .padding(.vertical, 6)
             }
+            MotionSlider(position: model.motionPosition) { model.seekMotion(to: $0) }
         }
         .padding(.horizontal, 10)
         .frame(height: 44)

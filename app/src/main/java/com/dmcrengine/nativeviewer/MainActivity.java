@@ -904,29 +904,15 @@ public final class MainActivity extends Activity {
         resetButton.setOnClickListener(v -> handleResetOrExport());
 
         wireButton = makeSquareButton("W", "Wireframe", 18f);
-        wireButton.setOnClickListener(v -> {
-            if (!blackWidowState.canWireframe) return;
-            renderView.toggleWireframe();
-            applyResourceUiState();
-        });
+        wireButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_WIREFRAME));
 
         hierarchyButton = makeSquareButton("🦴", "Bones / hierarchy", 20f);
-        hierarchyButton.setOnClickListener(v -> {
-            if (!blackWidowState.canShowHierarchy) return;
-            renderView.toggleHierarchy();
-            applyResourceUiState();
-        });
+        hierarchyButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_BONES));
 
         boundsButton = makeSquareButton("\u25AD", "The model's bounds", 20f);
-        boundsButton.setOnClickListener(v -> {
-            renderView.toggleBounds();
-            applyResourceUiState();
-        });
+        boundsButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_BOUNDS));
         normalsButton = makeSquareButton("\u2197", "The surfaces' normals", 20f);
-        normalsButton.setOnClickListener(v -> {
-            renderView.toggleNormals();
-            applyResourceUiState();
-        });
+        normalsButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_NORMALS));
 
         lightsButton = makeSquareButton("\ud83d\udca1", "Lights", 18f);
         lightsButton.setOnClickListener(v -> stepLights(0));
@@ -937,11 +923,7 @@ public final class MainActivity extends Activity {
         lightNextButton.setOnClickListener(v -> stepLights(1));
 
         shadowButton = makeSquareButton("\u25D0", "Shadows (SHW)", 20f);
-        shadowButton.setOnClickListener(v -> {
-            if (session == 0 || !blackWidowState.canShowShadows) return;
-            renderView.toggleShadows();
-            applyResourceUiState();
-        });
+        shadowButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_SHADOWS));
 
         // Hitboxes: off -> every attack -> each attack id in turn -> off.
         collisionButton = makeSquareButton("\u25CE", "Attack collision (hitboxes)", 20f);
@@ -968,20 +950,7 @@ public final class MainActivity extends Activity {
         // are always active: characters stop at walls and follow floors,
         // shots hit them.
         stageCollisionButton = makeSquareButton("\u25A6", "Stage collision (HITS)", 20f);
-        stageCollisionButton.setOnClickListener(v -> {
-            final int stageSources = session != 0 ? NativeBridge.stageCollisionSourceCount(session) : 0;
-            if (stageSources <= 0 && (!roomLoaded || NativeBridge.roomCollisionSourceCount() <= 0)) return;
-            final boolean show = !renderView.isRoomCollisionVisible();
-            if (show && stageSources <= 0 && !roomShown()) {
-                prefs().edit().putBoolean(PREF_ROOM_SHOWN, true).apply();
-            }
-            renderView.setRoomCollisionVisible(show);
-            notice(show ? "Stage collision shown: "
-                            + (stageSources > 0 ? stageSources : NativeBridge.roomCollisionSourceCount())
-                            + " HITS source(s)"
-                         : "Stage collision hidden (still active)", Toast.LENGTH_SHORT);
-            applyResourceUiState();
-        });
+        stageCollisionButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_STAGE_COLLISION));
         stageCollisionButton.setOnLongClickListener(v -> {
             showCollisionReport(false);
             return true;
@@ -2446,11 +2415,7 @@ public final class MainActivity extends Activity {
                 content.addView(choiceRow("HITS room collision", new String[]{"On", "Off"},
                         renderView.isRoomCollisionVisible() ? 0 : 1,
                         i -> {
-                            if (i == 0 && !roomShown()) {
-                                prefs().edit().putBoolean(PREF_ROOM_SHOWN, true).apply();
-                            }
-                            renderView.setRoomCollisionVisible(i == 0);
-                            applyResourceUiState();
+                            if ((i == 0) != renderView.isRoomCollisionVisible()) pressSwitch(NativeBridge.TOOL_STAGE_COLLISION);
                         }));
             }
         }
@@ -3588,13 +3553,23 @@ public final class MainActivity extends Activity {
         updateCameraDials();
     }
 
+    /** A switch of the bar: the core turns it, the view and the bar follow. */
+    private void pressSwitch(int tool) {
+        final String line = renderView.pressSwitch(tool);
+        if (line.isEmpty()) return;
+        if (tool == NativeBridge.TOOL_STAGE_COLLISION && renderView.isRoomDrawn() && !roomShown()) {
+            prefs().edit().putBoolean(PREF_ROOM_SHOWN, true).apply();
+        }
+        notice(line, Toast.LENGTH_SHORT);
+        applyResourceUiState();
+    }
+
     /** Play or pause what moves (a motion, a cutscene) from where it stands. */
     private void toggleCameraPlay() {
         if (renderView.isMotionPlaying()) {
             renderView.pauseMotion();
         } else if (session != 0 && NativeBridge.hasMotion(session)) {
-            if (renderView.motionFrame() > 0.0f) renderView.resumeMotionAt(renderView.motionFrame());
-            else renderView.startMotion();
+            renderView.resumeMotion();
         } else {
             notice("Nothing moves here", Toast.LENGTH_SHORT);
         }
@@ -3764,49 +3739,57 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private boolean pictureTimerRunning;
+    private float[] pictureRun;  // NativeBridge.picture*, while pictures are being taken
+    private long pictureMs;
 
     /** The ⋮ picture square and the three-finger tap: as the camera settings say. */
     private void takePicture() {
-        if (pictureTimerRunning) return;
+        if (pictureRun != null) return;
         final int[] view = renderView.captureViewSize();
-        final int[] plan = NativeBridge.cameraPlan(0, view[0], view[1]);
-        if (plan == null) return;
-        final int timer = plan[7];
-        if (timer <= 0) {
-            shoot(plan, Math.max(1, plan[8]));
-            return;
-        }
-        pictureTimerRunning = true;
-        for (int left = timer; left > 0; --left) {
-            final int shown = left;
-            renderView.postDelayed(() -> notice("⏱ " + shown, Toast.LENGTH_SHORT), (timer - left) * 1000L);
-        }
-        renderView.postDelayed(() -> {
-            pictureTimerRunning = false;
-            final int[] now = renderView.captureViewSize();
-            final int[] current = NativeBridge.cameraPlan(0, now[0], now[1]);
-            if (current != null) shoot(current, Math.max(1, current[8]));
-        }, timer * 1000L);
+        pictureRun = NativeBridge.pictureBegin(view[0], view[1]);
+        pictureMs = 0L;  // the first step takes no time
+        if (pictureRun != null) pictureStep.run();
     }
+
+    /** The self-timer's count and the shots of a burst, as the core says. */
+    private final Runnable pictureStep = new Runnable() {
+        @Override public void run() {
+            final float[] run = pictureRun;
+            if (run == null) return;
+            final long now = android.os.SystemClock.uptimeMillis();
+            final String line = NativeBridge.pictureAdvance(run, pictureMs == 0L ? 0.0f : (now - pictureMs) / 1000.0f);
+            pictureMs = now;
+            boolean going = run[NativeBridge.RUN_TAKEN] < run[NativeBridge.RUN_SHOTS];
+            if (line != null && line.isEmpty()) {
+                going = shoot((int) run[NativeBridge.RUN_TAKEN], (int) run[NativeBridge.RUN_SHOTS]) && going;
+            } else if (line != null) {
+                notice(line, Toast.LENGTH_SHORT);
+            }
+            if (going) renderView.postDelayed(this, 40L);
+            else pictureRun = null;
+        }
+    };
 
     // Pictures are rendered and saved one after another off the UI thread
     // (a 124 MP picture takes seconds).
     private final java.util.concurrent.ExecutorService captureWorker =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    /** One picture, then the rest of a burst a quarter second apart. */
-    private void shoot(int[] plan, int left) {
+    /** Picture `number` of `shots`; false: there is nothing to take one of. */
+    private boolean shoot(int number, int shots) {
+        final int[] view = renderView.captureViewSize();
+        final int[] plan = NativeBridge.cameraPlan(0, view[0], view[1]);
+        if (plan == null) return false;
         final DmcRenderView.CaptureState state = renderView.captureState(plan);
         if (state.session == 0 && state.still == null) {
             notice("Nothing to take a picture of", Toast.LENGTH_SHORT);
-            return;
+            return false;
         }
         if ((long) plan[0] * plan[1] > 40_000_000L) {
             notice("📸 " + plan[0] + "×" + plan[1] + " — a few seconds…", Toast.LENGTH_SHORT);
         }
-        captureWorker.execute(() -> savePicture(state, plan));
-        if (left > 1) renderView.postDelayed(() -> shoot(plan, left - 1), 250L);
+        captureWorker.execute(() -> savePicture(state, plan, number, shots));
+        return true;
     }
 
     private long recordingStartMs;
@@ -3959,7 +3942,7 @@ public final class MainActivity extends Activity {
      * Renders and saves one picture (on the capture worker) as the plan says: PNG, JPEG, WebP,
      * RAW (DNG), or RAW + JPEG. A still image has no scene to take a RAW of: it is a PNG.
      */
-    private void savePicture(DmcRenderView.CaptureState state, int[] plan) {
+    private void savePicture(DmcRenderView.CaptureState state, int[] plan, int number, int shots) {
         final String base = "dmc-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
                 .format(new java.util.Date());
         final int format = plan[2];
@@ -4003,7 +3986,7 @@ public final class MainActivity extends Activity {
         }
         final String where = saved;
         final String size = note;
-        runOnUiThread(() -> notice(where != null ? "📸 Saved " + where + " (" + size + ")"
+        runOnUiThread(() -> notice(where != null ? "📸 " + NativeBridge.pictureLine(number, shots, "Saved " + where + " (" + size + ")")
                 : "Picture failed (" + size + ": not enough memory?)", Toast.LENGTH_LONG));
     }
 
@@ -4408,7 +4391,7 @@ public final class MainActivity extends Activity {
             if (renderView.isMotionPlaying()) {
                 renderView.pauseMotion();
             } else {
-                renderView.startMotion();
+                renderView.resumeMotion();
             }
             return;
         }
@@ -4461,7 +4444,7 @@ public final class MainActivity extends Activity {
             if (renderView.isMotionPlaying()) {
                 renderView.pauseMotion();
             } else {
-                renderView.startMotion();
+                renderView.resumeMotion();
             }
             return;
         }

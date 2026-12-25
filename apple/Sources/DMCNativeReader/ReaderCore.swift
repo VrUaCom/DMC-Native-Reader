@@ -388,13 +388,6 @@ extension ReaderSession {
         }
     }
 
-    /// The loaded motion's last frame and loop start; nil without a motion.
-    func motionRange() -> (end: Float, loopStart: Float)? {
-        var end: Float = 0
-        var loop: Float = 0
-        return dmc_motion_range(handle, &end, &loop) ? (end, loop) : nil
-    }
-
     /// A stage's start view (the game's camera at its first spawn point).
     func stageStartView() -> (yaw: Float, pitch: Float, zoom: Float)? {
         var out: [Float] = [0, 0, 0]

@@ -1,6 +1,7 @@
 // The window's toolbar, grouped: what belongs together sits in one menu, so
 // that everything stays visible in a narrow window. The same menus are in the
 // menu bar (DMCNativeReaderApp.commands).
+import CDMCReader
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -191,8 +192,8 @@ struct SceneMenuItems: View {
         }
         if model.canShowStageCollision {
             Divider()
-            Toggle("Stage collision", isOn: Binding(get: { model.stageCollisionShown },
-                                                    set: { _ in model.toggleStageCollision() }))
+            Toggle("Stage collision", isOn: Binding(get: { model.switched(RenderFlag.roomCollision) },
+                                                    set: { _ in model.pressSwitch(Int(DMC_TOOL_STAGE_COLLISION)) }))
             Button("Stage collision report…") { model.showCollisionReport(attack: false) }
         }
     }

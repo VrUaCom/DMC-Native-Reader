@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "dmcresource/view_renderer.h"
 #include "../capi/include/dmc_reader.h"
 #include "canvas.h"
 #include "dmcresource/spider/camera_files.h"
@@ -119,7 +120,7 @@ public:
     }
     bool choose(std::string_view row_label);
     [[nodiscard]] const dmc_view& view() const noexcept { return view_; }
-    [[nodiscard]] bool playing() const noexcept { return playing_; }
+    [[nodiscard]] bool playing() const noexcept { return clock_.playing; }
 
 private:
     struct Back {
@@ -215,6 +216,11 @@ private:
     void save_picture();
     void take_photo(bool raw);
     void shoot();
+    void photo_step(float seconds);
+    void press_switch(int tool);
+    [[nodiscard]] bool switched(dmcresource::RenderFlag flag) const noexcept { return (switches_ & dmcresource::render_flag(flag)) != 0U; }
+    [[nodiscard]] bool has_motion() const noexcept;
+    void seek_motion(float frame);
     bool save_raw(const fs::path& path, const fs::path& developed);
     void save_text(const std::string& title, const std::string& text);
     void reset_saved();
@@ -315,13 +321,12 @@ private:
     int frame_result_{};
     std::vector<MotionCard> cards_;
     int active_card_{-1}, strip_scroll_{};
-    bool playing_{};
-    float motion_end_{}, motion_loop_{};
-    bool has_range_{};
+    dmc_playback clock_ = dmc_playback_bind(nullptr);  // the motion's; view_.motion_frame shows its frame
     dmc_spin spin_{};
     bool spinning_{};
 
-    bool wireframe_{}, bones_{}, bounds_{}, normals_{}, stage_collision_{}, broken_{};
+    std::uint32_t switches_{};  // wireframe, bones, bounds, normals, stage collision: render flags
+    bool broken_{};
     std::optional<std::uint32_t> roles_;
     int attack_{-1};
     std::vector<int> attacks_;
@@ -343,7 +348,7 @@ private:
     struct FilmSoundFree { void operator()(dmc_film_sound* sound) const { dmc_film_sound_free(sound); } };
     std::unique_ptr<dmc_film_sound, FilmSoundFree> film_sound_;
     // A picture under way: the self-timer, then the shots of a burst.
-    struct Photo { fs::path path; int format{}, quality{}, shots{1}, taken{}; float wait{}; };
+    struct Photo { fs::path path; dmc_picture_run run{}; };
     std::optional<Photo> photo_;
     int video_width_{}, video_height_{}, video_fps_{60}, video_frames_{}, video_limit_{};
 

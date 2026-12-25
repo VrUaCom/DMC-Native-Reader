@@ -46,11 +46,7 @@ dmc_view App::frame_view() const {
         if (!room_name_.empty() && room_shown_) flags |= render_flag(RenderFlag::Room);
     }
     if (roles_) flags |= render_flag(RenderFlag::Collision);
-    if (wireframe_) flags |= render_flag(RenderFlag::Wireframe);
-    if (bones_) flags |= render_flag(RenderFlag::Hierarchy);
-    if (bounds_) flags |= render_flag(RenderFlag::Bounds);
-    if (normals_) flags |= render_flag(RenderFlag::Normals);
-    if (stage_collision_) flags |= render_flag(RenderFlag::RoomCollision);
+    flags |= switches_;
     if (applied_.fast_preview && (drag_.moved || spinning_)) flags |= render_flag(RenderFlag::Preview);
     view.render_flags = flags;
     view.window = nullptr;
@@ -209,26 +205,25 @@ void App::take_photo(bool raw) {
     if (!session_ || picture_) return;
     int width = 0, height = 0;
     frame_size(&width, &height);
-    const dmc_camera_plan plan = dmc_camera_plan_of(false, width, height);
-    Photo photo;
-    photo.format = raw ? kPhotoRaw : plan.format;
-    photo.quality = plan.quality;
-    photo.shots = std::max(1, plan.burst);
-    photo.wait = static_cast<float>(std::max(0, plan.timer_seconds));
-    const char* end = photo.format >= kPhotoRaw ? ".dng" : photo.format == kPhotoJpeg ? ".jpg" : photo.format == kPhotoWebp ? ".webp" : ".png";
-    choose_save(file_safe(title_) + " photo " + stamp() + end, [this, photo](const fs::path& path) {
-        photo_ = photo;
-        photo_->path = path;
-        if (photo_->wait <= 0.0F) shoot();
+    const dmc_picture_run run = dmc_picture_begin(width, height, raw);
+    choose_save(file_safe(title_) + " photo " + stamp() + dmc_picture_extension(run.format), [this, run](const fs::path& path) {
+        photo_ = Photo{path, run};
+        photo_step(0.0F);
     });
+}
+
+void App::photo_step(float seconds) {
+    if (!photo_) return;
+    char* line = nullptr;
+    if (dmc_picture_advance(&photo_->run, seconds, &line)) return shoot();
+    if (const std::string text = take(line); !text.empty()) say(text);
 }
 
 void App::shoot() {
     if (!photo_) return;
     if (!session_ || picture_) return photo_.reset();
-    Photo& photo = *photo_;
-    fs::path path = photo.path;
-    if (++photo.taken > 1) path.replace_filename(from_utf8(utf8(path.stem()) + "-" + std::to_string(photo.taken) + utf8(path.extension())));
+    const dmc_picture_run photo = photo_->run;
+    const fs::path path = from_utf8(take(dmc_picture_file(utf8(photo_->path).c_str(), photo.taken)));
     std::string line;
     if (photo.format >= kPhotoRaw) {
         fs::path developed;
@@ -246,10 +241,8 @@ void App::shoot() {
                : ok   ? "Saved " + utf8(path) + " (" + std::to_string(image->width) + " x " + std::to_string(image->height) + ")."
                       : "Could not write " + utf8(path) + ".";
     }
-    if (photo.shots > 1) line = std::to_string(photo.taken) + " of " + std::to_string(photo.shots) + ": " + line;
-    photo.wait = 0.25F;
-    if (photo.taken >= photo.shots) photo_.reset();
-    say(line);
+    if (!dmc_picture_running(&photo)) photo_.reset();
+    say(take(dmc_picture_line(&photo, line.c_str())));
 }
 
 bool App::save_raw(const fs::path& path, const fs::path& developed) {
@@ -325,7 +318,7 @@ void App::record_frame() {
         const auto until = [this](std::int64_t frame) { return frame * DMC_FILM_SOUND_RATE / video_fps_; };
         const auto share = static_cast<std::size_t>(until(video_frames_ + 1) - until(video_frames_));
         std::vector<std::int16_t> sound(share * DMC_FILM_SOUND_CHANNELS);
-        dmc_film_sound_read(film_sound_.get(), session_.get(), view_.motion_frame, playing_, share, sound.data());
+        dmc_film_sound_read(film_sound_.get(), session_.get(), view_.motion_frame, clock_.playing, share, sound.data());
         (void)video_->add_sound(sound);
         ++video_frames_;
     }
@@ -379,12 +372,12 @@ void App::build_tools() {
     tools_.clear();
     dmc_tool_facts facts{};
     facts.uv_view = has(kBitUvMapView);
-    facts.wireframe = wireframe_;
-    facts.bones = bones_;
+    facts.wireframe = switched(RenderFlag::Wireframe);
+    facts.bones = switched(RenderFlag::Hierarchy);
     facts.shadows = shadows_shown();
-    facts.bounds = bounds_;
-    facts.normals = normals_;
-    facts.stage_collision = stage_collision_;
+    facts.bounds = switched(RenderFlag::Bounds);
+    facts.normals = switched(RenderFlag::Normals);
+    facts.stage_collision = switched(RenderFlag::RoomCollision);
     facts.sound_playing = sound_on();
     facts.flying = flying_;
     facts.info_shown = !panels_.empty() && panels_.front().title == "Info";
@@ -409,20 +402,31 @@ void App::build_tools() {
     }
 }
 
+void App::press_switch(int tool) {
+    constexpr std::uint32_t shadows = render_flag(RenderFlag::Shadows), room = render_flag(RenderFlag::Room);
+    std::uint32_t flags = switches_ | (shadows_shown() ? shadows : 0U);
+    const std::string line = take(dmc_press_switch(session_.get(), tool, &flags));
+    if (line.empty()) return;
+    if (tool == DMC_TOOL_SHADOWS) shadows_ = (flags & shadows) != 0U;
+    if ((flags & room) != 0U) room_shown_ = true;
+    switches_ = flags & ~(shadows | room);
+    say(line);
+    frame_dirty_ = true;
+}
+
 void App::run_tool(int id) {
     switch (id) {
         case DMC_TOOL_OPEN: return run_companion(kOpenFile);
         case DMC_TOOL_RESET: reset_view(); break;
         case DMC_TOOL_EXPORT_PNG: return save_picture();
-        case DMC_TOOL_WIREFRAME: wireframe_ = !wireframe_; say(wireframe_ ? "Wireframe" : "Wireframe off"); break;
-        case DMC_TOOL_BONES: bones_ = !bones_; say(bones_ ? "Bones shown" : "Bones hidden"); break;
-        case DMC_TOOL_SHADOWS: shadows_ = !shadows_shown(); say(shadows_shown() ? "Shadows shown" : "Shadows hidden"); break;
+        case DMC_TOOL_WIREFRAME:
+        case DMC_TOOL_BONES:
+        case DMC_TOOL_SHADOWS:
+        case DMC_TOOL_BOUNDS:
+        case DMC_TOOL_NORMALS:
+        case DMC_TOOL_STAGE_COLLISION: return press_switch(id);
         case DMC_TOOL_HITBOXES: return hitbox_step(dmc_next_hitboxes);
         case DMC_TOOL_BODY_COLLISION: return hitbox_step(dmc_toggle_body_collision);
-        case DMC_TOOL_STAGE_COLLISION:
-            stage_collision_ = !stage_collision_;
-            say(stage_collision_ ? "Stage collision shown" : "Stage collision hidden (still active)");
-            break;
         case DMC_TOOL_SOUND:
             if (sound_on()) stop_sound();
             else if (const auto sounds = take_menu(dmc_sound_menu(session_.get())); !sounds.empty()) play_file_sound(sounds.front().id);
@@ -444,8 +448,6 @@ void App::run_tool(int id) {
         case DMC_TOOL_FOCUS_NEAR: say(take(dmc_camera_focus_ring(-1.0F))); break;
         case DMC_TOOL_FOCUS_FAR: say(take(dmc_camera_focus_ring(1.0F))); break;
         case DMC_TOOL_FOCUS_LOCK: say(take(dmc_camera_focus_lock())); break;
-        case DMC_TOOL_BOUNDS: bounds_ = !bounds_; say(bounds_ ? "Bounds shown" : "Bounds hidden"); break;
-        case DMC_TOOL_NORMALS: normals_ = !normals_; say(normals_ ? "Normals shown" : "Normals hidden"); break;
         case DMC_TOOL_LIGHTS: say(take(dmc_lights_view(session_.get()))); break;
         case DMC_TOOL_LIGHT_BEFORE: say(take(dmc_lights_step(session_.get(), -1))); break;
         case DMC_TOOL_LIGHT_NEXT: say(take(dmc_lights_step(session_.get(), 1))); break;
@@ -828,7 +830,7 @@ std::vector<Row> App::scene_rows() {
         if (has(kBitHitboxes)) rows.push_back(action("Character collision report", [this] { show_collision_report(true); }));
         if (dmc_stage_collision_source_count(session_.get()) > 0 || (!room_name_.empty() && dmc_room_collision_source_count() > 0)) {
             rows.push_back(heading("Stage collision"));
-            rows.push_back(toggle_row("Show the stage collision", stage_collision_, [this] { stage_collision_ = !stage_collision_; frame_dirty_ = true; }));
+            rows.push_back(toggle_row("Show the stage collision", switched(RenderFlag::RoomCollision), [this] { press_switch(DMC_TOOL_STAGE_COLLISION); }));
             rows.push_back(action("Stage collision report", [this] { show_collision_report(false); }));
         }
     }
@@ -856,11 +858,11 @@ std::vector<Row> App::scene_rows() {
 std::vector<Row> App::inspect_rows() {
     if (!session_) return {note("Open a file first.")};
     std::vector<Row> rows;
-    if (has(kBitWireframe)) rows.push_back(toggle_row("Wireframe", wireframe_, [this] { wireframe_ = !wireframe_; frame_dirty_ = true; }));
-    if (has(kBitHierarchy)) rows.push_back(toggle_row("Bones", bones_, [this] { bones_ = !bones_; frame_dirty_ = true; }));
+    if (has(kBitWireframe)) rows.push_back(toggle_row("Wireframe", switched(RenderFlag::Wireframe), [this] { press_switch(DMC_TOOL_WIREFRAME); }));
+    if (has(kBitHierarchy)) rows.push_back(toggle_row("Bones", switched(RenderFlag::Hierarchy), [this] { press_switch(DMC_TOOL_BONES); }));
     if (!picture_) {
-        rows.push_back(toggle_row("Bounds", bounds_, [this] { bounds_ = !bounds_; frame_dirty_ = true; }));
-        rows.push_back(toggle_row("Normals", normals_, [this] { normals_ = !normals_; frame_dirty_ = true; }));
+        rows.push_back(toggle_row("Bounds", switched(RenderFlag::Bounds), [this] { press_switch(DMC_TOOL_BOUNDS); }));
+        rows.push_back(toggle_row("Normals", switched(RenderFlag::Normals), [this] { press_switch(DMC_TOOL_NORMALS); }));
     }
     for (const auto& [topic, title] : {std::pair{2, "Meshes"}, {3, "Hierarchy"}, {1, "UV"}})
         rows.push_back(action(title, [this, topic, title] { show_text(title, take(dmc_inspect(session_.get(), topic))); }));
@@ -1388,12 +1390,12 @@ void App::draw_strip() {
     // Under the cards: the played motion's position, and its scripts.
     const Rect bar{strip_rect_.x, strip_rect_.y + 39, strip_rect_.w, kStrip - 39};
     int x = bar.x + 6;
-    if (has_range_) {
+    if (has_motion()) {
         char text[96];
-        std::snprintf(text, sizeof text, "%s %.0f / %.0f", playing_ ? "playing" : "paused", static_cast<double>(std::isfinite(view_.motion_frame) ? view_.motion_frame : 0.0F), static_cast<double>(motion_end_));
+        std::snprintf(text, sizeof text, "%s %.0f / %.0f", clock_.playing ? "playing" : "paused", static_cast<double>(clock_.frame), static_cast<double>(clock_.end));
         x = canvas_.text(x, bar.y + 3, text, kDim) + 12;
-        if (motion_end_ > 0.0F && std::isfinite(view_.motion_frame))
-            canvas_.fill({bar.x, bar.y + bar.h - 2, static_cast<int>(static_cast<float>(bar.w) * std::clamp(view_.motion_frame / motion_end_, 0.0F, 1.0F)), 2}, kAccent);
+        if (clock_.end > 0.0F)
+            canvas_.fill({bar.x, bar.y + bar.h - 2, static_cast<int>(static_cast<float>(bar.w) * std::clamp(clock_.frame / clock_.end, 0.0F, 1.0F)), 2}, kAccent);
     }
     if (active_card_ >= 0 && static_cast<std::size_t>(active_card_) < cards_.size())
         for (const ScriptButton& script : cards_[static_cast<std::size_t>(active_card_)].scripts) {
@@ -1586,6 +1588,9 @@ void App::mouse_down(MouseButton button, int x, int y, bool shift, bool control)
             if (files_rect_.contains(x, y) && rect.contains(x, y)) { const std::size_t i = index; return open_child(i); }
         for (const auto& [rect, script] : shown_scripts_)
             if (strip_rect_.contains(x, y) && rect.contains(x, y)) { const int s = script; return play_card(static_cast<std::size_t>(active_card_), s); }
+        // The line under the cards: to that frame of the motion.
+        if (has_motion() && clock_.end > 0.0F && strip_rect_.contains(x, y) && y >= strip_rect_.y + 39)
+            return seek_motion(clock_.end * static_cast<float>(x - strip_rect_.x) / static_cast<float>(std::max(1, strip_rect_.w - 1)));
         for (const auto& [rect, index] : shown_cards_)
             if (strip_rect_.contains(x, y) && rect.contains(x, y)) { const std::size_t i = index; return play_card(i, -1); }
         for (const auto& [rect, key] : shown_dials_)
@@ -1724,24 +1729,21 @@ void App::key_down(int key, bool control) {
     }
     const bool scene = session_ && !picture_;
     const auto step = [this](float by) {
-        if (!has_range_) return;
-        stop_motion();
-        view_.motion_frame = std::clamp((std::isfinite(view_.motion_frame) ? view_.motion_frame : 0.0F) + by, 0.0F, motion_end_);
-        frame_dirty_ = true;
+        seek_motion(clock_.frame + by);
     };
     switch (key) {
         case 'o': choose_files("Open a game file", false, [this](const auto& p) { open(p.front()); }); break;
         case kKeyBackspace: go_back(); break;
         case 'i': if (session_) toggle_panel("Info", [this] { return info_rows(); }); break;
         case '0': case 'r': reset_view(); break;
-        case 'w': if (has(kBitWireframe)) { wireframe_ = !wireframe_; say(wireframe_ ? "Wireframe" : "Wireframe off"); frame_dirty_ = true; } break;
-        case 't': if (has(kBitHierarchy)) { bones_ = !bones_; say(bones_ ? "Bones shown" : "Bones hidden"); frame_dirty_ = true; } break;
+        case 'w': press_switch(DMC_TOOL_WIREFRAME); break;
+        case 't': press_switch(DMC_TOOL_BONES); break;
         case 'h': if (scene) hitbox_step(dmc_next_hitboxes); break;
         case 'b':
             if (!scene || !has(kBitHitboxes)) break;
             hitbox_step(dmc_toggle_body_collision);
             break;
-        case kKeySpace: if (playing_) stop_motion(); else start_motion(); break;
+        case kKeySpace: if (clock_.playing) stop_motion(); else start_motion(); break;
         case '[': step(-1.0F); break;
         case ']': step(1.0F); break;
         case 'm': if (!cards_.empty()) play_card(static_cast<std::size_t>(active_card_ + 1) % cards_.size(), -1); break;
@@ -1823,29 +1825,18 @@ bool App::tick(float seconds) {
         sound_drawn_ = sound_on();
         dirty_ = true;
     }
-    if (playing_ && has_range_) {
-        // A cutscene keeps the game's speed: its sound cannot be stretched.
-        std::uint32_t rate = 0, channels = 0;
-        const bool cutscene = dmc_cutscene_audio_format(session_.get(), &rate, &channels);
-        const float speed = !cutscene && applied_.speed > 0.0F ? applied_.speed : 1.0F;
-        const float by = recording_ ? 60.0F / static_cast<float>(video_fps_) : seconds * 60.0F;
-        float frame = (std::isfinite(view_.motion_frame) ? view_.motion_frame : 0.0F) + by * speed;
-        if (motion_end_ > 0.0F && frame > motion_end_) {
-            const float span = motion_end_ - motion_loop_;
-            frame = span > 0.0F ? motion_loop_ + std::fmod(frame - motion_end_, span) : motion_end_;
-            view_.motion_frame = frame;
-            play_cutscene_sound();
-        }
-        view_.motion_frame = frame;
+    if (clock_.playing) {
+        // Recording: each drawn frame is one of the film, however long it took.
+        const int step = dmc_playback_advance(&clock_, recording_ ? 1.0F / static_cast<float>(video_fps_) : seconds, applied_.speed, false);
+        view_.motion_frame = clock_.frame;
+        if ((step & DMC_PLAYBACK_SOUND_AGAIN) != 0) play_cutscene_sound();
+        if ((step & DMC_PLAYBACK_ENDED) != 0) stop_motion();
         frame_dirty_ = true;
     } else if (session_ && !picture_ && !room_name_.empty() && room_shown_ && (applied_.render_flags & render_flag(RenderFlag::RoomAnimate)) != 0U && dmc_room_animated(session_.get())) {
         frame_dirty_ = true;
     }
     if (photo_) {
-        const int before = static_cast<int>(std::ceil(photo_->wait));
-        photo_->wait -= seconds;
-        if (photo_->wait <= 0.0F) shoot();
-        else if (const int left = static_cast<int>(std::ceil(photo_->wait)); photo_->taken == 0 && (left != before || message_.empty())) say("Picture in " + std::to_string(left));
+        photo_step(seconds);
     }
     if (recording_ && session_) {
         record_frame();
