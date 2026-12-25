@@ -183,6 +183,7 @@ public final class MainActivity extends Activity {
     private Button lightsButton;
     private Button lightBeforeButton;
     private Button lightNextButton;
+    private Button placesButton;
     private Button gameCameraButton;
     private HorizontalScrollView effectModeScroll;
     private LinearLayout effectModeBar;
@@ -569,6 +570,7 @@ public final class MainActivity extends Activity {
             case 30: return lightsButton;
             case 31: return lightBeforeButton;
             case 32: return lightNextButton;
+            case 33: return placesButton;
             default: return null;
         }
     }
@@ -934,6 +936,14 @@ public final class MainActivity extends Activity {
         lightBeforeButton.setOnClickListener(v -> stepLights(-1));
         lightNextButton = makeSquareButton("\u25B6", "The next light", 18f);
         lightNextButton.setOnClickListener(v -> stepLights(1));
+        placesButton = makeSquareButton("\ud83d\udccd", "Places", 18f);
+        placesButton.setOnClickListener(v -> {
+            if (session == 0) return;
+            final String line = NativeBridge.placesView(session);
+            if (line != null && !line.isEmpty()) notice(line, Toast.LENGTH_LONG);
+            applyResourceUiState();
+            renderView.renderNow();
+        });
 
         shadowButton = makeSquareButton("\u25D0", "Shadows (SHW)", 20f);
         shadowButton.setOnClickListener(v -> pressSwitch(NativeBridge.TOOL_SHADOWS));

@@ -449,6 +449,7 @@ void App::run_tool(int id) {
         case DMC_TOOL_FOCUS_FAR: say(take(dmc_camera_focus_ring(1.0F))); break;
         case DMC_TOOL_FOCUS_LOCK: say(take(dmc_camera_focus_lock())); break;
         case DMC_TOOL_LIGHTS: say(take(dmc_lights_view(session_.get()))); break;
+        case DMC_TOOL_PLACES: say(take(dmc_places_view(session_.get()))); break;
         case DMC_TOOL_LIGHT_BEFORE: say(take(dmc_lights_step(session_.get(), -1))); break;
         case DMC_TOOL_LIGHT_NEXT: say(take(dmc_lights_step(session_.get(), 1))); break;
         case DMC_TOOL_TILT_LEFT: say(take(dmc_tilt_camera(-1))); break;

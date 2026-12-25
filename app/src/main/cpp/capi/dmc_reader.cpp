@@ -408,6 +408,12 @@ char* dmc_lights_view(dmc_session* session) {
         return copy_string(dmcresource::light_scene::next_view(core(session)));
     } catch (...) { return copy_string(""); }
 }
+char* dmc_places_view(dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::place_scene::next_view(core(session)));
+    } catch (...) { return copy_string(""); }
+}
 char* dmc_lights_step(dmc_session* session, int way) {
     try {
         const std::lock_guard lock{api_mutex()};

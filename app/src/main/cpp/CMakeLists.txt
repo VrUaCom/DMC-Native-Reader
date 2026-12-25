@@ -150,6 +150,8 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/format_views.cpp
     modules/format_charts.cpp
     modules/light_scene.cpp
+    modules/place_scene.cpp
+    modules/scene_grid.cpp
     modules/collision_shapes.cpp
     modules/collision_debug.cpp
     modules/neutral_texture.cpp

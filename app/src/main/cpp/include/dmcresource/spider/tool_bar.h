@@ -45,6 +45,7 @@ enum class Tool : int {
     lights = 30,          // light_scene::next_view
     light_before = 31,    // light_scene::step(-1)
     light_next = 32,      // light_scene::step(+1)
+    places = 33,          // place_scene::next_view
 };
 
 // What only the shell knows: what its view shows now.

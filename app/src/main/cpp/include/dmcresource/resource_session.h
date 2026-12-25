@@ -111,6 +111,10 @@ struct Session {
     std::shared_ptr<const environment_collision::Source> hits;
     // Its lights and how they are shown (light_scene.h); never null.
     std::shared_ptr<light_scene::State> lights{std::make_shared<light_scene::State>()};
+    // A stage configuration opened as a scene: its places (place_scene.h).
+    std::shared_ptr<place_scene::State> places{std::make_shared<place_scene::State>()};
+    // A scene of lights or places: its floor is not the game's, it stands in no room.
+    [[nodiscard]] bool plan_scene() const noexcept { return lights->file != nullptr || places->config != nullptr; }
 
     // Motions discovered while assembling a PAC (read-only copies of the
     // retained payloads). Played through motion::load_motion.

@@ -44,7 +44,7 @@ struct Marker final {
     float height{};
     float heading_degrees{std::numeric_limits<float>::quiet_NaN()};
     std::uint64_t offset{};  // the record's byte offset in its file
-    std::string label;  // short: "POS 3"
+    std::string label;  // short: "Spawn 3"
     std::string title;  // "Spawn point 3"
     // What the held marker's card and its Info show, in order.
     std::vector<std::pair<std::string, std::string>> fields;
@@ -172,7 +172,8 @@ struct Overlay final {
     std::vector<OverlayLine> lines;
     std::vector<OverlayLabel> labels;
 };
-[[nodiscard]] Overlay build_overlay(const StageConfig& config, int selected_marker);
+// `only`: one stage_config::Kind; -1 all.
+[[nodiscard]] Overlay build_overlay(const StageConfig& config, int selected_marker, int only = -1);
 
 // Points a finger can hold to pick a marker: a post's foot and top, a
 // zone's centre and corners, a path's points.

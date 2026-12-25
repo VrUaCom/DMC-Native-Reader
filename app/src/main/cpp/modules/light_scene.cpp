@@ -120,28 +120,26 @@ Space space(const LightTable& table) {
 
 // The floor under the lights: round steps around their space, at the lowest
 // lamp or at 0, whichever is lower.
-struct Grid final {
-    float x0{}, x1{}, z0{}, z1{}, floor{}, step{100.0F};
-};
-Grid grid_of(const LightTable& table) {
-    const auto s = space(table);
-    Grid out;
+using Around = place_scene::Extent;
+SceneGrid grid_of(const LightTable& table, const Around* around) {
+    auto s = space(table);
+    float floor = 0.0F;
     const auto crowd = crowd_of(table);
     for (const auto& light : table.records)
-        if (light.active && light.type == 0U && !is_far(crowd, light)) out.floor = std::min(out.floor, light.position[1]);
-    for (int i = 0; std::max(s.high.x - s.low.x, s.high.z - s.low.z) / out.step > 14.0F; ++i) out.step *= i % 2 == 0 ? 5.0F : 2.0F;
-    out.x0 = std::floor(s.low.x / out.step) * out.step;
-    out.x1 = std::ceil(s.high.x / out.step) * out.step;
-    out.z0 = std::floor(s.low.z / out.step) * out.step;
-    out.z1 = std::ceil(s.high.z / out.step) * out.step;
-    return out;
+        if (light.active && light.type == 0U && !is_far(crowd, light)) floor = std::min(floor, light.position[1]);
+    if (around != nullptr) {
+        s.low = {std::min(s.low.x, around->low.x), 0.0F, std::min(s.low.z, around->low.z)};
+        s.high = {std::max(s.high.x, around->high.x), 0.0F, std::max(s.high.z, around->high.z)};
+        floor = std::min(floor, around->floor);
+    }
+    return grid_around(s.low, s.high, floor);
 }
 float ball_radius(const LightTable& table) { return std::clamp(space(table).radius * 0.11F, 20.0F, 400.0F); }
 // Where the ball lit as a character stands: beside the chosen point light, or
 // the most central one, that lights characters; without one the place hardly
 // matters and it keeps to the corner.
-Vec3 model_ball(const LightTable& table, int selected) {
-    const auto g = grid_of(table);
+Vec3 model_ball(const LightTable& table, int selected, const Around* around) {
+    const auto g = grid_of(table, around);
     const auto s = space(table);
     const auto crowd = crowd_of(table);
     const float r = ball_radius(table);
@@ -304,7 +302,7 @@ Vec3 drawn_at(const LightTable& table, const LightRecord& light) noexcept {
     return {s.middle.x + off.x * k, s.middle.y + off.y * k, s.middle.z + off.z * k};
 }
 
-Mesh lamps(const LightTable& table, int selected, View view) {
+Mesh lamps(const LightTable& table, int selected, View view, const Around* around) {
     Mesh mesh;
     const auto s = space(table);
     // 128 is a texel as it is (the scene's one texture is white).
@@ -343,7 +341,7 @@ Mesh lamps(const LightTable& table, int selected, View view) {
     // What the lights do, by the game's own rule: a floor of a stage's plain
     // colour, and a white ball lit as a character is. Neither is in the file.
     const LightTable shown = alone(table, selected);
-    const auto grid = grid_of(table);
+    const auto grid = grid_of(table, around);
     constexpr int kCells = 72;
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
     for (int z = 0; z <= kCells; ++z)
@@ -360,18 +358,18 @@ Mesh lamps(const LightTable& table, int selected, View view) {
             const std::uint32_t p = base + z * (kCells + 1U) + x, q = p + kCells + 1U;
             mesh.indices.insert(mesh.indices.end(), {p, q, p + 1U, p + 1U, q, q + 1U});
         }
-    const Vec3 stand = model_ball(table, selected);
+    const Vec3 stand = model_ball(table, selected, around);
     const auto chosen = game_lights::select_lights(shown, {stand.x, stand.y, stand.z}, 2U | 4U | 8U);
     const auto rig = game_lights::model_rig(shown, chosen, 2U);
     ball(stand, ball_radius(table), 40, 24, [&](Vec3 n) { return bytes(game_lights::model_light(rig, {n.x, n.y, n.z}), 1.0F); });
     return mesh;
 }
 
-RenderScene scene(const LightTable& table) {
+RenderScene scene(const LightTable& table, const Around* around) {
     RenderScene out;
     MeshPrimitive primitive;
     primitive.name = "Lights";
-    primitive.mesh = lamps(table, -1);
+    primitive.mesh = lamps(table, -1, View::reach, around);
     out.meshes.push_back(std::move(primitive));
     return out;
 }
@@ -383,7 +381,7 @@ ImagePreview white() {
     return out;
 }
 
-stage_markers::Overlay overlay(const LightTable& table, View shown, int selected, bool own_file) {
+stage_markers::Overlay overlay(const LightTable& table, View shown, int selected, bool own_file, const Around* around) {
     const bool alone = own_file;
     stage_markers::Overlay out;
     if (shown == View::hidden) return out;
@@ -405,30 +403,16 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
         }
     };
     const float lamp = std::clamp(s.radius * 0.02F, 5.0F, 70.0F);
-    const auto grid = grid_of(table);
+    const auto grid = grid_of(table, around);
     const float floor = grid.floor;
     // The grid's numbers give way to the lamps' names: they come last.
     std::vector<OverlayLabel> numbers;
     if (alone) {
-        // The stage's own coordinates: a grid of round steps, X and Z written
-        // along its edges.
-        constexpr Colour kGrid{70U, 74U, 88U}, kText{150U, 156U, 170U};
-        const float step = grid.step, x0 = grid.x0, x1 = grid.x1, z0 = grid.z0, z1 = grid.z1;
-        // Every second number where there are many, and one at the corner.
-        const int every = std::max(x1 - x0, z1 - z0) / step > 7.5F ? 2 : 1;
-        int at = 0;
-        for (float x = x0; x <= x1 + step * 0.5F; x += step, ++at) {
-            add({x, floor, z0}, {x, floor, z1}, kGrid, 1U);
-            if (at % every == 0) numbers.push_back({{x, floor, z1}, (x == x0 ? "X " : "") + number(static_cast<double>(x)), kText, false});
-        }
-        at = 0;
-        for (float z = z0; z <= z1 + step * 0.5F; z += step, ++at) {
-            add({x0, floor, z}, {x1, floor, z}, kGrid, 1U);
-            if (at % every == 0 && z < z1 - step * 0.5F) numbers.push_back({{x0, floor, z}, (z == z0 ? "Z " : "") + number(static_cast<double>(z)), kText, false});
-        }
+        // The stage's own coordinates, along the floor's edges.
+        draw_grid(grid, out.lines, numbers);
     }
     if (alone) {
-        const Vec3 ball = model_ball(table, selected);
+        const Vec3 ball = model_ball(table, selected, around);
         out.labels.push_back({{ball.x, ball.y + ball_radius(table) * 1.15F, ball.z}, "a character's light", {200U, 204U, 214U}});
         if (std::ranges::none_of(table.records, &LightRecord::active))
             out.labels.push_back({{s.middle.x, s.middle.y + s.radius * 0.6F, s.middle.z}, kNoLamps, {200U, 204U, 214U}});
@@ -475,7 +459,7 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
 
 // The scene of a light file under all its lights, or the chosen one alone.
 void relight(State& state, View shown) {
-    if (state.file != nullptr && state.scene != nullptr) *state.scene = lamps(*state.file, state.selected, shown);
+    if (state.file != nullptr && state.scene != nullptr) *state.scene = lamps(*state.file, state.selected, shown, state.around ? &*state.around : nullptr);
 }
 void relight(Session* session) { relight(*session->lights, view(session)); }
 

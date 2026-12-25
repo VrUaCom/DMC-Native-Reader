@@ -81,6 +81,9 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::light_before, "\xE2\x97\x80", "Light -", "The light before");
         add(Tool::light_next, "\xE2\x96\xB6", "Light +", "The next light");
     }
+    if (view && session->places->config != nullptr)
+        add(Tool::places, "\xF0\x9F\x93\x8D", "Places", "Places: spawn points, zones, cameras, items, effects; each kind in turn, off", "",
+            session->places->view != place_scene::kHidden);
     if (has(Flag::CanPlaySound))
         add(Tool::sound, facts.sound_playing ? "\xE2\x96\xA0" : "\xE2\x96\xB6", "Sound", facts.sound_playing ? "Stop the sound" : "Play the sound",
             "Sounds", facts.sound_playing);
