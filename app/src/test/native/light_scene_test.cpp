@@ -16,6 +16,8 @@
 #include "dmcresource/spider/black_widow.h"
 #include "dmcresource/spider/stage_actions.h"
 #include "dmcresource/spider/tool_bar.h"
+#include "dmcresource/view_gpu.h"
+#include "dmcresource/view_renderer.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -72,6 +74,37 @@ void stage_colours() {
     assert(!stage_room::lit_colours(room, nullptr) && room.mesh.color0[0][0] == 128);
 }
 
+// A model takes its lights where its node stands (ViewState::light_query),
+// not at its middle: a lamp that reaches only the one lights it only from there.
+void model_point() {
+    auto table = std::make_shared<game_lights::LightTable>();
+    auto& lamp = table->records[0];
+    lamp.index = 0;
+    lamp.active = true;
+    lamp.flags = 2U;
+    lamp.rgb = {255U, 0U, 0U};
+    lamp.position = {0.0F, 900.0F, 0.0F};
+    lamp.falloff = 1.0e-4F;  // chosen within 100
+    Mesh mesh;
+    mesh.vertices = {{-50.0F, 0.0F, 0.0F}, {50.0F, 0.0F, 0.0F}, {0.0F, 100.0F, 0.0F}};
+    mesh.normal0.assign(3U, {0.0F, 0.0F, 1.0F});
+    mesh.uv0.assign(3U, {0.5F, 0.5F});
+    mesh.indices = {0U, 1U, 2U, 0U, 2U, 1U};
+    const std::vector<ImagePreview> textures{light_scene::white()};
+    const std::vector<std::uint32_t> slots{0U, 0U};
+    const auto draw = [&](std::optional<Vec3> query) {
+        ViewState view;
+        view.stage_lights = table;
+        view.light_query = query;
+        return render_view(mesh, 160, 120, view, nullptr, &slots, &textures).pixels;
+    };
+    const bool before = game_lights_enabled();
+    set_game_lights_enabled(true);
+    const auto middle = draw(std::nullopt);
+    assert(draw(Vec3{0.0F, 50.0F, 0.0F}) == middle && draw(Vec3{0.0F, 850.0F, -40.0F}) != middle);
+    set_game_lights_enabled(before);
+}
+
 }  // namespace
 
 int main() {
@@ -120,10 +153,21 @@ int main() {
     assert(card.title == "Light 3" && card.rows.size() >= 6U && card.rows[3].second == "350, 350, 3000" && card.actions.size() == 2U);
     (void)light_scene::step(session.get(), 1);
     assert(spider::actions::run_marker_card_action(held.marker, card.actions.front().id, nullptr).ok && session->lights->selected == 3);
+    // Chosen from its card it lights the scene alone, as with the buttons.
+    const auto from_card = draw();
+    (void)light_scene::step(session.get(), 1);
+    assert(light_scene::step(session.get(), -1).starts_with("Light 3") && draw() == from_card);
     assert(spider::actions::marker_card(light_scene::kFirstMarker + 5).title.empty());
 
     // Lamps with their reach, alone, hidden.
     assert(light_scene::view(session.get()) == light_scene::View::reach);
+    // Those of the stage (flags 1, 3), then of the characters (1, 2): the
+    // buttons and the finger go through the shown ones only.
+    assert(light_scene::next_view(session.get()) == "Lights of the stage: 2 of 3" && session->lights->selected == 3);
+    assert(light_scene::step(session.get(), 1).starts_with("Light 7") && light_scene::step(session.get(), 1).starts_with("All lights"));
+    assert(light_scene::step(session.get(), 1).starts_with("Light 3"));
+    assert(light_scene::next_view(session.get()) == "Lights of the characters: 2 of 3" && session->lights->selected == -1);
+    assert(light_scene::step(session.get(), 1).starts_with("Light 0") && light_scene::step(session.get(), 1).starts_with("Light 7"));
     assert(light_scene::next_view(session.get()) == "Lights" && button(Tool::lights)->on);
     assert(light_scene::next_view(session.get()) == "Lights hidden" && !button(Tool::lights)->on && session->lights->selected == -1);
     assert(light_scene::next_view(session.get()).starts_with("Lights and how far"));
@@ -152,6 +196,9 @@ int main() {
     std::unique_ptr<Session> opened;
     assert(spider::actions::run_marker_card_action(lamp7.marker, lamp7_card.actions[1].id, &opened).step == spider::actions::ShellStep::OpenSession);
     assert(opened && opened->lights->file && opened->lights->selected == 7 && opened->children.empty());
+    const auto lit = render_session(opened.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U).pixels;
+    (void)light_scene::step(opened.get(), -1);
+    assert(light_scene::step(opened.get(), 1).starts_with("Light 7") && render_session(opened.get(), 480, 360, 0.4F, 0.3F, 1.0F, 0U).pixels == lit);
     // Two tables: neither is the archive's.
     const auto both = pac({file, file});
     const auto two = open_session("two.pac", both.data(), both.size());
@@ -187,6 +234,7 @@ int main() {
     pair.records[1].index = 1;
     assert(light_scene::drawn_at(pair, pair.records[1]).x == -200000.0F);
     assert(light_scene::step(nullptr, 1) == "This file has no lights");
+    model_point();
 
     std::cout << "light scene: ok\n";
 }

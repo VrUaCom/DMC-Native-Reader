@@ -817,16 +817,15 @@ std::atomic<bool> g_game_lights{true};
     return {c * x - s * z + view.room_pivot.x, p.y - view.room_offset.y, s * x + c * z + view.room_pivot.z};
 }
 
-// The stage's lights on the model (game_lights.h), as the game lights it: the
-// holder's constructor sets mask 2, and the selection asks for the table's
-// list and the run-time one (4 | 8). Chosen at the model's centre, not at the
-// node the game takes: the same for directional lights, but most stages also
-// have point lights for models, where it can differ. The directions are turned into model space. The
-// stage itself carries its light in its vertex colours (room_colours).
+// The stage's lights on the model, chosen where the game chooses them: at the
+// model's node of MOD header +0x13 (ViewState::light_query), or its centre
+// when it has no nodes. Models ask with mask 2, for the table's list and the
+// run-time one (4 | 8). The directions are turned into model space. The stage
+// itself carries its light in its vertex colours (room_colours).
 [[nodiscard]] std::optional<game_lights::ModelRig> stage_model_rig(const ViewState& view, const Vec3& model_centre) {
     if (!g_game_lights.load() || view.stage_lights == nullptr || view.unlit) return std::nullopt;
     constexpr unsigned kModelObjectMask = 2U;
-    const Vec3 m = room_unplace(view, model_centre);
+    const Vec3 m = room_unplace(view, view.light_query.value_or(model_centre));
     const auto chosen = game_lights::select_lights(*view.stage_lights, {m.x, m.y, m.z}, kModelObjectMask | 4U | 8U);
     auto rig = game_lights::model_rig(*view.stage_lights, chosen, kModelObjectMask);
     for (int i = 0; i < rig.count; ++i) {
@@ -1536,13 +1535,27 @@ void draw_overlays(const OverlayPen& pen, const HierarchyOverlay* hierarchy) {
     }
     if (!view.marker_labels.empty()) {
         const int scale = std::max(1, std::min(pen.image.width, pen.image.height) / 360);
+        std::vector<std::array<int, 4>> placed;
         for (const auto& label : view.marker_labels) {
             const Vec3 c = pen.to_cam(room_place(view, label.at));
             if (c.z < pen.line_near) continue;
             const auto p = pen.cam_point(c);
             const int x = static_cast<int>(std::lround(p.x)) + 3 * scale;
             const int y = static_cast<int>(std::lround(p.y)) - 9 * scale;
-            pen.label(x, y, label.text, {label.color[0], label.color[1], label.color[2]}, scale);
+            // Names that would stand over each other: the later one goes up or
+            // down by lines to the nearest free place.
+            const int w = raster::Canvas::text_width(label.text, scale), h = 9 * scale;
+            const auto free = [&](int at) {
+                return std::ranges::none_of(placed, [&](const std::array<int, 4>& r) { return x < r[2] + 4 * scale && x + w + 4 * scale > r[0] && at < r[3] && at + h > r[1]; });
+            };
+            int row = y;
+            for (int k = 1; !free(row) && label.moves && k <= 30; ++k) row = y + (k % 2 != 0 ? -1 : 1) * ((k + 1) / 2) * h;
+            if (!free(row)) {
+                if (!label.moves) continue;
+                row = y;
+            }
+            placed.push_back({x, row, x + w, row + h});
+            pen.label(x, row, label.text, {label.color[0], label.color[1], label.color[2]}, scale);
         }
     }
 

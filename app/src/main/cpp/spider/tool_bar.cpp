@@ -77,7 +77,7 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::stage_collision, "\xE2\x96\xA6", "Stage", "Stage collision (HITS)", "Stage collision report", facts.stage_collision);
     if (view && has(Flag::CanShowLights)) {
         const bool shown = light_scene::view(session) != light_scene::View::hidden;
-        add(Tool::lights, "\xF0\x9F\x92\xA1", "Lights", "Lights: with how far each shines, the lamps alone, off", "Lights", shown);
+        add(Tool::lights, "\xF0\x9F\x92\xA1", "Lights", "Lights: with how far each shines, the stage's, the characters', the lamps alone, off", "Lights", shown);
         add(Tool::light_before, "\xE2\x97\x80", "Light -", "The light before");
         add(Tool::light_next, "\xE2\x96\xB6", "Light +", "The next light");
     }
