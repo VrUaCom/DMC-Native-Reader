@@ -69,8 +69,13 @@ final class ViewerModel: ObservableObject {
     var motionFrame: Float { clock.frame }
     /// The motion's clock, moved by the core (spider/playback.h).
     private var clock = dmc_playback_bind(nil) {
-        didSet { motionPosition.set(clock) }
+        didSet {
+            motionPosition.set(clock)
+            if hasMotion != clock.frame.isFinite { hasMotion = clock.frame.isFinite }
+        }
     }
+    /// A motion is loaded, from the strip or from a file of its own.
+    @Published private(set) var hasMotion = false
     /// Where it stands, for the slider alone: the window is not rebuilt with every frame.
     let motionPosition = MotionPosition()
     private var playTimer: Timer?
