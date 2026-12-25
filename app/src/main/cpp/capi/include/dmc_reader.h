@@ -448,6 +448,28 @@ int dmc_motion_script_slot(const dmc_session* session, size_t script);
 /* The loaded motion's last frame and the frame its loop goes back to (60 per
  * second); false when no motion is loaded. */
 bool dmc_motion_range(const dmc_session* session, float* end_frame, float* loop_start);
+/* The clock of the playing motion (spider/playback.h): how it loops, where it
+ * ends and when a cutscene's sound starts again are decided in the core. The
+ * shell owns the clock and says how much time has passed; these are cheap and
+ * take no lock, so a drawing loop can call them. */
+typedef struct dmc_playback {
+    float end, loop_start; /* frames, 60 a second; end 0: it runs on */
+    float frame;           /* where it stands; not a number: no motion */
+    bool playing;
+    bool sound;            /* it has a sound of its own (a cutscene) */
+} dmc_playback;
+/* The clock of the motion the session has now, at its first frame, standing. */
+dmc_playback dmc_playback_bind(const dmc_session* session);
+/* Plays on; one that stood at its end plays from the start. False: no motion. */
+bool dmc_playback_start(dmc_playback* clock);
+void dmc_playback_stop(dmc_playback* clock);
+void dmc_playback_seek(dmc_playback* clock, float frame);
+enum { DMC_PLAYBACK_SOUND_AGAIN = 1, DMC_PLAYBACK_ENDED = 2 };
+/* Moves it on; DMC_PLAYBACK_* bits: start the sound again from its frame; it
+ * played once and stands stopped on its last frame. `stretches_sound`: the
+ * shell can play a cutscene's sound at another speed. */
+int dmc_playback_advance(dmc_playback* clock, float seconds, float speed, bool stretches_sound);
+
 /* An enemy class's own events (effects it fires), by name; firing one by index. */
 dmc_strings* dmc_class_events(const dmc_session* session);
 bool dmc_trigger_class_event(dmc_session* session, size_t index);
@@ -774,6 +796,27 @@ typedef struct dmc_camera_plan {
     bool subtitles;
 } dmc_camera_plan;
 dmc_camera_plan dmc_camera_plan_of(bool video, int view_width, int view_height);
+
+/* Taking pictures as the settings say (spider/picture_run.h): the self-timer,
+ * a burst, the files' names. The shell keeps the run, says how much time has
+ * passed and takes the picture when told to. */
+typedef struct dmc_picture_run {
+    int format, quality; /* as dmc_camera_plan's */
+    int shots, taken;
+    float wait;          /* seconds to the next picture */
+} dmc_picture_run;
+/* `raw`: a RAW picture whatever the settings' format is. */
+dmc_picture_run dmc_picture_begin(int view_width, int view_height, bool raw);
+bool dmc_picture_running(const dmc_picture_run* run);
+/* True: take picture number run->taken now. Else `line`, when not null, gets
+ * the timer's count when it changes (freed with dmc_string_free), or null. */
+bool dmc_picture_advance(dmc_picture_run* run, float seconds, char** line);
+/* ".png", ".jpg", ".webp" or ".dng"; not freed. */
+const char* dmc_picture_extension(int format);
+/* The file of picture `number` of a burst: the first keeps the name. */
+char* dmc_picture_file(const char* name, int number);
+/* The shell's line of a saved picture, with its place in the burst. */
+char* dmc_picture_line(const dmc_picture_run* run, const char* saved);
 
 /* Focus: at a point of the view, the AF lock, the focus ring; each returns
  * the core's line ("" when nothing is in focus there). */
@@ -1139,6 +1182,11 @@ typedef struct dmc_tool_facts {
  * "id\tglyph\tname\thelp\tdetail\ton" line each. `detail` names what a long
  * press opens, empty for nothing; on 1: lit. */
 dmc_strings* dmc_tool_bar(const dmc_session* session, const dmc_tool_facts* facts);
+/* A button that switches something of the view on or off (wireframe, bones,
+ * shadows, bounds, normals, stage collision): `render_flags` changes, and the
+ * line to show comes back ("" for a button this file does not have). The base
+ * room's collision sets the room's own flag too: show the room. */
+char* dmc_press_switch(const dmc_session* session, int tool, uint32_t* render_flags);
 /* The camera tools' steps: a degree of roll (way -1 or 1), an eighth of a
  * turn of the polarizer; the line to show. */
 char* dmc_tilt_camera(int way);

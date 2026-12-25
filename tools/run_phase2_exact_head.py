@@ -109,6 +109,7 @@ EXPECTED_CTESTS = (
     "text_utf8",
     "texture_override",
     "texture_reencode_action",
+    "shell_steps",
     "tool_bar",
     "video",
     "view_benchmark",

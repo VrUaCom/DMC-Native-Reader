@@ -3,6 +3,9 @@
 #include <initializer_list>
 #include <mutex>
 #include <unordered_set>
+#include "dmcresource/spider/picture_run.h"
+#include "dmcresource/spider/playback.h"
+#include "dmcresource/spider/view_switches.h"
 #include "dmcresource/resource_limits.h"
 
 #include <android/bitmap.h>
@@ -1744,6 +1747,103 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_toolBar(
     } catch (...) { return nullptr; }
 }
 
+// A Java-held clock: {end, loop start, frame, playing, sound} (spider/playback.h).
+namespace {
+constexpr jsize kClock = 5;
+bool read_clock(JNIEnv* env, jfloatArray from, dmcresource::spider::playback::Clock* out) {
+    if (from == nullptr || env->GetArrayLength(from) < kClock) return false;
+    jfloat v[kClock]{};
+    env->GetFloatArrayRegion(from, 0, kClock, v);
+    *out = {v[0], v[1], v[2], v[3] != 0.0F, v[4] != 0.0F};
+    return true;
+}
+void write_clock(JNIEnv* env, const dmcresource::spider::playback::Clock& c, jfloatArray to) {
+    const jfloat v[kClock]{c.end, c.loop_start, c.frame, c.playing ? 1.0F : 0.0F, c.sound ? 1.0F : 0.0F};
+    env->SetFloatArrayRegion(to, 0, kClock, v);
+}
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_playbackBind(JNIEnv* env, jclass, jlong handle, jfloatArray clock) {
+    if (clock == nullptr || env->GetArrayLength(clock) < kClock) return;
+    const SessionLock jni_lock{session_mutex()};
+    try { write_clock(env, dmcresource::spider::playback::bind(from_handle(handle)), clock); } catch (...) { write_clock(env, {}, clock); }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_playbackStart(JNIEnv* env, jclass, jfloatArray clock) {
+    dmcresource::spider::playback::Clock c;
+    if (!read_clock(env, clock, &c)) return JNI_FALSE;
+    const bool ok = dmcresource::spider::playback::start(&c);
+    write_clock(env, c, clock);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_playbackSeek(JNIEnv* env, jclass, jfloatArray clock, jfloat frame) {
+    dmcresource::spider::playback::Clock c;
+    if (!read_clock(env, clock, &c)) return;
+    dmcresource::spider::playback::seek(&c, frame);
+    write_clock(env, c, clock);
+}
+
+// Bits: 1 the sound starts again from the clock's frame, 2 it has ended.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_playbackAdvance(JNIEnv* env, jclass, jfloatArray clock, jfloat seconds, jfloat speed) {
+    dmcresource::spider::playback::Clock c;
+    if (!read_clock(env, clock, &c)) return 0;
+    const auto step = dmcresource::spider::playback::advance(&c, seconds, speed, true);
+    write_clock(env, c, clock);
+    return (step.sound_again ? 1 : 0) | (step.ended ? 2 : 0);
+}
+
+// A button that switches part of the view: `flags[0]`, the render flags, changes.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_pressSwitch(JNIEnv* env, jclass, jlong handle, jint tool, jintArray flags) {
+    if (flags == nullptr || env->GetArrayLength(flags) < 1) return nullptr;
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        jint value = 0;
+        env->GetIntArrayRegion(flags, 0, 1, &value);
+        auto held = static_cast<std::uint32_t>(value);
+        const auto line = dmcresource::spider::press_switch(from_handle(handle), static_cast<dmcresource::spider::Tool>(tool), &held);
+        value = static_cast<jint>(held);
+        env->SetIntArrayRegion(flags, 0, 1, &value);
+        return utf(env, line);
+    } catch (...) { return nullptr; }
+}
+
+// Pictures one after another: {format, quality, shots, taken, wait} (spider/picture_run.h).
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_pictureBegin(JNIEnv* env, jclass, jint width, jint height) {
+    const auto r = dmcresource::spider::picture::begin(width, height, false);
+    const jfloat v[5]{static_cast<jfloat>(r.format), static_cast<jfloat>(r.quality), static_cast<jfloat>(r.shots), static_cast<jfloat>(r.taken), r.wait};
+    jfloatArray out = env->NewFloatArray(5);
+    if (out != nullptr) env->SetFloatArrayRegion(out, 0, 5, v);
+    return out;
+}
+
+// Null: nothing yet; "": take one now; else the timer's line.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_pictureAdvance(JNIEnv* env, jclass, jfloatArray run, jfloat seconds) {
+    if (run == nullptr || env->GetArrayLength(run) < 5) return nullptr;
+    try {
+        jfloat v[5]{};
+        env->GetFloatArrayRegion(run, 0, 5, v);
+        dmcresource::spider::picture::Run r{static_cast<int>(v[0]), static_cast<int>(v[1]), static_cast<int>(v[2]), static_cast<int>(v[3]), v[4]};
+        const auto step = dmcresource::spider::picture::advance(&r, seconds);
+        v[3] = static_cast<jfloat>(r.taken);
+        v[4] = r.wait;
+        env->SetFloatArrayRegion(run, 0, 5, v);
+        return step.take ? utf(env, std::string{}) : step.line.empty() ? nullptr : utf(env, step.line);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_pictureLine(JNIEnv* env, jclass, jint taken, jint shots, jstring saved) {
+    try { return utf(env, dmcresource::spider::picture::line({0, 0, shots, taken, 0.0F}, to_utf8(env, saved))); } catch (...) { return nullptr; }
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_tiltCamera(JNIEnv* env, jclass, jint way) {
     try { return utf(env, dmcresource::spider::tilt_camera(way)); } catch (...) { return nullptr; }
@@ -2045,16 +2145,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_renderExportImage(JNIEnv* env, jcl
 
 // HITS sources of a stage scene session (its own collision view).
 extern "C" JNIEXPORT jint JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_stageCollisionSourceCount(
-        JNIEnv*, jclass, jlong handle) {
-    const SessionLock jni_lock{session_mutex()};
-    const auto* session = from_handle(handle);
-    return session != nullptr && session->stage != nullptr
-               ? static_cast<jint>(session->stage->collision_sources.size())
-               : 0;
-}
-
-extern "C" JNIEXPORT jint JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_roomSpotCount(JNIEnv*, jclass) {
     const auto room = dmcresource::stage_room::current();
     return room ? static_cast<jint>(room->spots.size()) : 0;
@@ -2135,20 +2225,6 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_triggerClassEvent(
     if (index < 0) return JNI_FALSE;
     return dmcresource::motion::trigger_class_event(from_handle(handle), static_cast<std::size_t>(index))
         ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jfloat JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_motionEndFrame(
-        JNIEnv*, jclass, jlong handle) {
-    const SessionLock jni_lock{session_mutex()};
-    return dmcresource::motion::motion_end_frame(from_handle(handle));
-}
-
-extern "C" JNIEXPORT jfloat JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_motionLoopStartFrame(
-        JNIEnv*, jclass, jlong handle) {
-    const SessionLock jni_lock{session_mutex()};
-    return dmcresource::motion::motion_loop_start_frame(from_handle(handle));
 }
 
 extern "C" JNIEXPORT jlong JNICALL

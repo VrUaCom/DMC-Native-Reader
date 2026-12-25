@@ -176,7 +176,6 @@ public final class DmcRenderView extends View {
     private boolean scrubbing;
     private boolean scrubWasPlaying;
     private float scrubFrame;
-    private float lastMotionFrame;
     private VelocityTracker velocity;
     private float spinYaw, spinPitch;      // inertia, radians per second
     private long spinLastMs;
@@ -190,7 +189,7 @@ public final class DmcRenderView extends View {
             final float decay = (float) Math.pow(0.08, dt);  // about -92 % per second
             spinYaw *= decay;
             spinPitch *= decay;
-            if (!motionPlaying) renderThrottled(false);
+            if (!isMotionPlaying()) renderThrottled(false);
             if (Math.abs(spinYaw) + Math.abs(spinPitch) > 0.05f) {
                 postOnAnimation(this);
             } else {
@@ -229,6 +228,9 @@ public final class DmcRenderView extends View {
 
     // MOT playback: frames are MOT timeline units, 60 per second in DMC3.
     private static final float MOTION_FRAMES_PER_SECOND = 60.0f;
+    // The core's clock of it (NativeBridge.playback*) and when it was last moved.
+    private final float[] clock = {0.0f, 0.0f, Float.NaN, 0.0f, 0.0f};
+    private long clockMs;
     // Viewer settings (SettingsDialog): render size, motion frame interval
     // and speed, quality flags (native RenderFlag bits 9-12), shadows at open.
     private int maxRenderSide = 720;
@@ -242,7 +244,7 @@ public final class DmcRenderView extends View {
     private final Runnable roomTick = new Runnable() {
         @Override public void run() {
             if ((settingsFlags & RENDER_ROOM_ANIMATE) == 0 || session == 0 || staticImagePreview) return;
-            if (!touching && !motionPlaying && spinYaw == 0.0f && spinPitch == 0.0f
+            if (!touching && !isMotionPlaying() && spinYaw == 0.0f && spinPitch == 0.0f
                     && (renderFlags & RENDER_UV_LAYOUT) == 0 && NativeBridge.roomAnimated(session)) {
                 renderNow();
             }
@@ -255,27 +257,19 @@ public final class DmcRenderView extends View {
     private float motionSpeed = 1.0f;
     private int settingsFlags;
     private boolean shadowsAtOpen = true;
-    private boolean motionPlaying;
-    private long motionStartMs;
-    private float motionEndFrame;
-    private float motionLoopStartFrame;
     private final Runnable motionTick = new Runnable() {
         @Override public void run() {
-            if (!motionPlaying || session == 0) return;
+            if (!isMotionPlaying() || session == 0) return;
+            advanceMotion();
             final long now = SystemClock.uptimeMillis();
-            // A motion that plays once (a cutscene: its loop starts at its
-            // end) stops on its last frame.
-            final boolean once = motionEndFrame > 0.0f && motionLoopStartFrame >= motionEndFrame;
-            if (once && rawMotionFrame(now) >= motionEndFrame) {
-                lastMotionFrame = motionEndFrame;
-                requestFrame(lastMotionFrame);
-                pauseMotion();
+            // One that played to its end stands there, and that frame is shown.
+            if (!isMotionPlaying()) {
+                requestFrame(motionFrame());
                 return;
             }
             if (now - lastRequestMs >= motionMinFrameMs) {
-                lastMotionFrame = currentMotionFrame(now);
-                requestFrame(lastMotionFrame);  // posed on the render thread
-                vibrate(NativeBridge.demoVibration(session, lastMotionFrame), now);
+                requestFrame(motionFrame());  // posed on the render thread
+                vibrate(NativeBridge.demoVibration(session, motionFrame()), now);
             }
             postOnAnimation(this);
         }
@@ -336,11 +330,11 @@ public final class DmcRenderView extends View {
                     return false;
                 }
                 if (!pick(e.getX(), e.getY(), false).startsWith("model")) return false;
-                if (motionPlaying) {
+                if (isMotionPlaying()) {
                     pauseMotion();
                     notice("\u23f8 Paused");
                 } else {
-                    resumeMotionAt(lastMotionFrame);
+                    resumeMotion();
                     notice("\u25b6 Playing");
                 }
                 return true;
@@ -387,9 +381,9 @@ public final class DmcRenderView extends View {
                 if (outcome == null) return;
                 if (outcome.step == ActionOutcome.STEP_START_SCRUB) {
                     scrubbing = true;
-                    scrubWasPlaying = motionPlaying;
+                    scrubWasPlaying = isMotionPlaying();
                     pauseMotion();
-                    scrubFrame = lastMotionFrame;
+                    scrubFrame = motionFrame();
                 }
                 if (outcome.step == ActionOutcome.STEP_NONE && outcome.message.isEmpty()) return;
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -452,17 +446,36 @@ public final class DmcRenderView extends View {
         return hit == null ? "none|" : hit;
     }
 
-    /** Continue the bound MOT from `frame` (after a pause or a scrub). */
+    /** Continue the bound MOT from `frame` (after a scrub, a benchmark, a new sound). */
     public void resumeMotionAt(float frame) {
-        if (session == 0 || staticImagePreview || !NativeBridge.hasMotion(session)) return;
-        motionEndFrame = NativeBridge.motionEndFrame(session);
-        motionLoopStartFrame = NativeBridge.motionLoopStartFrame(session);
-        motionStartMs = SystemClock.uptimeMillis()
-                - Math.round(Math.max(0.0f, frame) * 1000.0f / (MOTION_FRAMES_PER_SECOND * motionSpeed));
-        cutsceneAudio.play(session, Math.max(0.0f, frame), motionSpeed);
-        if (!motionPlaying) {
-            motionPlaying = true;
-            postOnAnimation(motionTick);
+        if (session == 0 || staticImagePreview) return;
+        NativeBridge.playbackBind(session, clock);
+        NativeBridge.playbackSeek(clock, frame);
+        resumeMotion();
+    }
+
+    /** Plays the bound MOT on from where it stands; one that ended plays from the start. */
+    public boolean resumeMotion() {
+        if (session == 0 || staticImagePreview) return false;
+        if (Float.isNaN(clock[NativeBridge.CLOCK_FRAME])) NativeBridge.playbackBind(session, clock);
+        if (!NativeBridge.playbackStart(clock)) return false;
+        clockMs = SystemClock.uptimeMillis();
+        cutsceneAudio.play(session, motionFrame(), motionSpeed);
+        removeCallbacks(motionTick);
+        postOnAnimation(motionTick);
+        return true;
+    }
+
+    /** The clock to now, with what its end or its loop brings. */
+    private void advanceMotion() {
+        final long now = SystemClock.uptimeMillis();
+        final int step = NativeBridge.playbackAdvance(clock, (now - clockMs) / 1000.0f, motionSpeed);
+        clockMs = now;
+        if ((step & NativeBridge.CLOCK_SOUND_AGAIN) != 0) cutsceneAudio.play(session, motionFrame(), motionSpeed);
+        if ((step & NativeBridge.CLOCK_ENDED) != 0) {
+            cutsceneAudio.stop();
+            removeCallbacks(fullFrame);
+            postDelayed(fullFrame, 150);
         }
     }
 
@@ -506,11 +519,9 @@ public final class DmcRenderView extends View {
         state.dolly = dolly;
         state.follow = follow;
         state.flags = renderFlags | settingsFlags | lineFlags(plan[0], plan[1]);
-        if (motionPlaying) {
-            state.motionFrame = currentMotionFrame(SystemClock.uptimeMillis());
-            if (motionEndFrame > 0.0f && motionLoopStartFrame >= motionEndFrame) {
-                state.motionFrame = Math.min(state.motionFrame, motionEndFrame);
-            }
+        if (isMotionPlaying()) {
+            advanceMotion();
+            state.motionFrame = motionFrame();
             state.motionFps = MOTION_FRAMES_PER_SECOND * motionSpeed;
         }
         state.subtitle = subtitle;
@@ -613,7 +624,7 @@ public final class DmcRenderView extends View {
     }
 
     private boolean moving() {
-        return touching || motionPlaying || spinYaw != 0.0f || spinPitch != 0.0f;
+        return touching || isMotionPlaying() || spinYaw != 0.0f || spinPitch != 0.0f;
     }
 
     private Bitmap writableBitmap(int width, int height) {
@@ -638,21 +649,15 @@ public final class DmcRenderView extends View {
         invalidate();
     }
 
-    private float rawMotionFrame(long nowMs) {
-        return (nowMs - motionStartMs) * (MOTION_FRAMES_PER_SECOND * motionSpeed / 1000.0f);
-    }
-
     /** Applies the viewer settings; a playing motion keeps its frame. */
     public void applySettings(int maxSide, long frameMs, float speed, int flags, boolean shadows,
                               boolean preview, int meshLine, int collisionLine) {
         meshLineUnits = Math.max(1, Math.min(16, meshLine));
         collisionLineUnits = Math.max(1, Math.min(16, collisionLine));
         fastPreview = preview;
-        final long now = SystemClock.uptimeMillis();
-        if (motionPlaying && speed > 0.0f && speed != motionSpeed) {
-            final float frame = rawMotionFrame(now);
-            motionStartMs = now - Math.round(frame * 1000.0f / (MOTION_FRAMES_PER_SECOND * speed));
-            cutsceneAudio.play(session, frame, speed);
+        if (isMotionPlaying() && speed > 0.0f && speed != motionSpeed) {
+            advanceMotion();  // what has passed, at the speed it passed at
+            if (isMotionPlaying()) cutsceneAudio.play(session, motionFrame(), speed);
         }
         maxRenderSide = Math.max(128, Math.min(7680, maxSide));
         motionMinFrameMs = Math.max(8, frameMs);
@@ -664,33 +669,17 @@ public final class DmcRenderView extends View {
         if (!staticImagePreview) renderNow();
     }
 
-    private float currentMotionFrame(long nowMs) {
-        final float elapsed = rawMotionFrame(nowMs);
-        if (motionEndFrame <= 0.0f || elapsed <= motionEndFrame) return elapsed;
-        final float loopSpan = motionEndFrame - motionLoopStartFrame;
-        if (loopSpan <= 0.0f) return motionEndFrame;
-        return motionLoopStartFrame + ((elapsed - motionEndFrame) % loopSpan);
-    }
-
-    /** Start looping the MOT currently bound to the native session. */
+    /** Play the MOT the native session has just been given, from its start. */
     public boolean startMotion() {
-        if (session == 0 || staticImagePreview || !NativeBridge.hasMotion(session)) return false;
-        motionEndFrame = NativeBridge.motionEndFrame(session);
-        motionLoopStartFrame = NativeBridge.motionLoopStartFrame(session);
-        motionStartMs = SystemClock.uptimeMillis();
-        lastMotionFrame = 0.0f;
-        cutsceneAudio.play(session, 0.0f, motionSpeed);
-        if (!motionPlaying) {
-            motionPlaying = true;
-            postOnAnimation(motionTick);
-        }
-        return true;
+        if (session == 0 || staticImagePreview) return false;
+        NativeBridge.playbackBind(session, clock);
+        return resumeMotion();
     }
 
     /** Freeze on the current pose (the motion stays bound). */
     public void pauseMotion() {
-        final boolean was = motionPlaying;
-        motionPlaying = false;
+        final boolean was = isMotionPlaying();
+        clock[NativeBridge.CLOCK_PLAYING] = 0.0f;
         cutsceneAudio.stop();
         removeCallbacks(motionTick);
         if (was) {
@@ -700,16 +689,17 @@ public final class DmcRenderView extends View {
     }
 
     public boolean isMotionPlaying() {
-        return motionPlaying;
+        return clock[NativeBridge.CLOCK_PLAYING] != 0.0f;
     }
 
-    /** The frame the motion (or cutscene) stands at. */
+    /** The frame the motion (or cutscene) stands at, 0 without one. */
     public float motionFrame() {
-        return lastMotionFrame;
+        return Float.isNaN(clock[NativeBridge.CLOCK_FRAME]) ? 0.0f : clock[NativeBridge.CLOCK_FRAME];
     }
 
     public void setSession(long newSession) {
         pauseMotion();
+        clock[NativeBridge.CLOCK_FRAME] = Float.NaN;
         if (flyMode) leaveFly();
         NativeBridge.resetCamera();
         ++generation;
@@ -960,36 +950,30 @@ public final class DmcRenderView extends View {
         }
     }
 
-    public void toggleWireframe() {
-        if (staticImagePreview || isUvLayoutVisible()) return;
-        renderFlags ^= RENDER_WIREFRAME;
+    /** One of the bar's switches (NativeBridge.TOOL_*): the line to show, "" when it is none of this file's. */
+    public String pressSwitch(int tool) {
+        if (staticImagePreview || isUvLayoutVisible()) return "";
+        final int[] flags = {renderFlags};
+        final String line = NativeBridge.pressSwitch(session, tool, flags);
+        if (line == null || line.isEmpty()) return "";
+        // The base room's collision brings the room with it.
+        if ((flags[0] & RENDER_ROOM) != 0) roomVisible = true;
+        if (tool == NativeBridge.TOOL_STAGE_COLLISION) roomCollisionVisible = (flags[0] & RENDER_ROOM_COLLISION) != 0;
+        renderFlags = flags[0];
         renderNow();
+        return line;
     }
+
+    public boolean isRoomDrawn() { return (renderFlags & RENDER_ROOM) != 0; }
 
     public boolean isWireframe() {
         return !staticImagePreview && !isUvLayoutVisible() &&
                 (renderFlags & RENDER_WIREFRAME) != 0;
     }
 
-    public void toggleBounds() { toggleModelLines(RENDER_BOUNDS); }
-
-    public void toggleNormals() { toggleModelLines(RENDER_NORMALS); }
-
-    private void toggleModelLines(int flag) {
-        if (staticImagePreview || isUvLayoutVisible()) return;
-        renderFlags ^= flag;
-        renderNow();
-    }
-
     public boolean areBoundsVisible() { return (renderFlags & RENDER_BOUNDS) != 0; }
 
     public boolean areNormalsVisible() { return (renderFlags & RENDER_NORMALS) != 0; }
-
-    public void toggleHierarchy() {
-        if (staticImagePreview || isUvLayoutVisible() || !hierarchyAvailable) return;
-        renderFlags ^= RENDER_HIERARCHY;
-        renderNow();
-    }
 
     public void setHierarchyAvailable(boolean available) {
         final boolean hierarchyWasRequested = (renderFlags & RENDER_HIERARCHY) != 0;
@@ -1005,12 +989,6 @@ public final class DmcRenderView extends View {
                 (renderFlags & RENDER_HIERARCHY) != 0;
     }
 
-    public void toggleShadows() {
-        if (staticImagePreview || isUvLayoutVisible()) return;
-        renderFlags ^= RENDER_SHADOWS;
-        renderNow();
-    }
-
     public void setRoomVisible(boolean visible) {
         roomVisible = visible;
         if (isUvLayoutVisible()) return;
@@ -1019,18 +997,6 @@ public final class DmcRenderView extends View {
         } else {
             renderFlags &= ~RENDER_ROOM;
             roomCollisionVisible = false;
-            renderFlags &= ~RENDER_ROOM_COLLISION;
-        }
-        if (!staticImagePreview) renderNow();
-    }
-
-    public void setRoomCollisionVisible(boolean visible) {
-        roomCollisionVisible = visible;
-        if (isUvLayoutVisible()) return;
-        if (visible) {
-            roomVisible = true;
-            renderFlags |= RENDER_ROOM | RENDER_ROOM_COLLISION;
-        } else {
             renderFlags &= ~RENDER_ROOM_COLLISION;
         }
         if (!staticImagePreview) renderNow();
@@ -1336,8 +1302,8 @@ public final class DmcRenderView extends View {
         subtitleStyle = request.subtitleStyle;
         finderGeometry = request.finder;
         finderStatus = request.finderStatus;
-        if (status == 2 && motionPlaying) {
-            motionPlaying = false;
+        if (status == 2 && isMotionPlaying()) {
+            clock[NativeBridge.CLOCK_PLAYING] = 0.0f;
             removeCallbacks(motionTick);
         }
         lastRenderMs = SystemClock.uptimeMillis();
@@ -1392,11 +1358,9 @@ public final class DmcRenderView extends View {
         request.follow = follow;
         // While a motion plays, every frame shows where it stands: frequent
         // camera-only requests (the gyroscope, a drag) must not hold it still.
-        if (Float.isNaN(motionFrame) && motionPlaying) {
-            final float now = currentMotionFrame(SystemClock.uptimeMillis());
-            lastMotionFrame = motionEndFrame > 0.0f && motionLoopStartFrame >= motionEndFrame
-                    ? Math.min(now, motionEndFrame) : now;
-            motionFrame = lastMotionFrame;
+        if (Float.isNaN(motionFrame) && isMotionPlaying()) {
+            advanceMotion();
+            motionFrame = motionFrame();
         }
         request.motionFrame = motionFrame;
         lastRequestMs = SystemClock.uptimeMillis();
@@ -1429,8 +1393,8 @@ public final class DmcRenderView extends View {
      */
     public boolean runBenchmark(float seconds, String settings, BenchmarkListener listener) {
         if (session == 0 || staticImagePreview || getWidth() <= 0 || getHeight() <= 0) return false;
-        final boolean wasPlaying = motionPlaying;
-        final float motionStart = wasPlaying ? lastMotionFrame : Float.NaN;
+        final boolean wasPlaying = isMotionPlaying();
+        final float motionStart = wasPlaying ? motionFrame() : Float.NaN;
         if (wasPlaying) pauseMotion();
         final long handle = session;
         final int width = renderWidth();
@@ -1783,10 +1747,8 @@ public final class DmcRenderView extends View {
                     }
                 } else if (scrubbing) {
                     // About 8 px per frame, clamped to the motion.
-                    scrubFrame = Math.max(0.0f, scrubFrame + (x - lastX) / (8.0f * density / 2.5f));
-                    final float end = NativeBridge.motionEndFrame(session);
-                    if (end > 0.0f && scrubFrame > end) scrubFrame = end;
-                    lastMotionFrame = scrubFrame;
+                    NativeBridge.playbackSeek(clock, scrubFrame + (x - lastX) / (8.0f * density / 2.5f));
+                    scrubFrame = motionFrame();
                     requestFrame(scrubFrame);
                 } else if (edgeStart == EDGE_NONE && !scaleDetector.isInProgress()) {
                     if (Math.hypot(x - downX, y - downY) > 8.0f * density) claimCamera();

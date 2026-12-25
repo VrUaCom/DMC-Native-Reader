@@ -180,7 +180,6 @@ public final class NativeBridge {
     public static native int[] exportImageSize(long handle);
     public static native boolean renderExportImage(long handle, Bitmap target);
     /** HITS sources of a stage scene session. */
-    public static native int stageCollisionSourceCount(long handle);
     // handles[0] = character PAC, the rest are added (plwp_*.pac weapons hang
     // from the body joint the game records for them).
     public static native long assemblePacs(long[] handles, String[] names, int variant);
@@ -204,8 +203,28 @@ public final class NativeBridge {
     public static native String loadLibraryMotion(long handle, int index);
     public static native String loadMotion(long handle, int fd, String filename);
     public static native boolean hasMotion(long handle);
-    public static native float motionEndFrame(long handle);
-    public static native float motionLoopStartFrame(long handle);
+    // The clock of the playing motion, kept here, moved by the core
+    // (spider/playback.h): {end, loop start, frame (NaN: no motion), playing, sound}.
+    public static final int CLOCK_FRAME = 2, CLOCK_PLAYING = 3;
+    public static final int CLOCK_SOUND_AGAIN = 1, CLOCK_ENDED = 2;
+    public static native void playbackBind(long handle, float[] clock);
+    public static native boolean playbackStart(float[] clock);
+    public static native void playbackSeek(float[] clock, float frame);
+    /** Moves the clock on; CLOCK_SOUND_AGAIN and CLOCK_ENDED bits. */
+    public static native int playbackAdvance(float[] clock, float seconds, float speed);
+
+    // A button that switches part of the view (a tool's id of the bar):
+    // renderFlags[0] changes; the line to show, "" when this file has no such button.
+    public static final int TOOL_WIREFRAME = 4, TOOL_BONES = 5, TOOL_SHADOWS = 6, TOOL_STAGE_COLLISION = 9,
+            TOOL_BOUNDS = 25, TOOL_NORMALS = 26;
+    public static native String pressSwitch(long handle, int tool, int[] renderFlags);
+
+    // Self-timer and burst (spider/picture_run.h): {format, quality, shots, taken, wait}.
+    public static final int RUN_SHOTS = 2, RUN_TAKEN = 3;
+    public static native float[] pictureBegin(int viewWidth, int viewHeight);
+    /** Null: nothing yet; "": take a picture now; else the timer's line. */
+    public static native String pictureAdvance(float[] run, float seconds);
+    public static native String pictureLine(int taken, int shots, String saved);
 
     // SHW shadow hulls bound to the assembled models (drawn with RENDER_SHADOWS).
 

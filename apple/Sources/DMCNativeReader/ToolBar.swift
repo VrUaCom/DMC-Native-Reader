@@ -19,12 +19,12 @@ extension ViewerModel {
     var tools: [ToolItem] {
         var facts = dmc_tool_facts()
         facts.uv_view = session?.state.contains(.uvMapView) ?? false
-        facts.wireframe = wireframeShown
-        facts.bones = bonesShown
+        facts.wireframe = switched(RenderFlag.wireframe)
+        facts.bones = switched(RenderFlag.hierarchy)
         facts.shadows = shadowsShown
-        facts.bounds = boundsShown
-        facts.normals = normalsShown
-        facts.stage_collision = stageCollisionShown
+        facts.bounds = switched(RenderFlag.bounds)
+        facts.normals = switched(RenderFlag.normals)
+        facts.stage_collision = switched(RenderFlag.roomCollision)
         facts.sound_playing = soundOn
         facts.flying = flying
         facts.info_shown = isShown(.info)
@@ -43,12 +43,10 @@ extension ViewerModel {
         case Int(DMC_TOOL_OPEN): OpenPanel.choose { [weak self] in self?.open(url: $0) }
         case Int(DMC_TOOL_RESET): resetCamera()
         case Int(DMC_TOOL_EXPORT_PNG): askSave(suffix: ".png", types: [.png]) { exportPNG(to: $0) }
-        case Int(DMC_TOOL_WIREFRAME): toggleWireframe()
-        case Int(DMC_TOOL_BONES): toggleBones()
-        case Int(DMC_TOOL_SHADOWS): toggleShadows()
+        case Int(DMC_TOOL_WIREFRAME), Int(DMC_TOOL_BONES), Int(DMC_TOOL_SHADOWS), Int(DMC_TOOL_BOUNDS),
+             Int(DMC_TOOL_NORMALS), Int(DMC_TOOL_STAGE_COLLISION): pressSwitch(id)
         case Int(DMC_TOOL_HITBOXES): cycleHitboxes()
         case Int(DMC_TOOL_BODY_COLLISION): toggleBodyCollision()
-        case Int(DMC_TOOL_STAGE_COLLISION): toggleStageCollision()
         case Int(DMC_TOOL_SOUND): if soundOn { stopSound() } else if let first = sounds.first { playSound(first) }
         case Int(DMC_TOOL_FLY): toggleFly()
         case Int(DMC_TOOL_BREAK_ROOM): setRoomBroken(!roomBroken)
@@ -64,8 +62,6 @@ extension ViewerModel {
         case Int(DMC_TOOL_FOCUS_FAR): focusRing(1)
         case Int(DMC_TOOL_FOCUS_LOCK): focusLock()
         case Int(DMC_TOOL_LEVEL): levelCamera()
-        case Int(DMC_TOOL_BOUNDS): toggleBounds()
-        case Int(DMC_TOOL_NORMALS): toggleNormals()
         case Int(DMC_TOOL_LIGHTS): cameraStep(session.flatMap { dmc_lights_view($0.handle) })
         case Int(DMC_TOOL_LIGHT_BEFORE): cameraStep(session.flatMap { dmc_lights_step($0.handle, -1) })
         case Int(DMC_TOOL_LIGHT_NEXT): cameraStep(session.flatMap { dmc_lights_step($0.handle, 1) })

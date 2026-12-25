@@ -66,8 +66,13 @@ final class ViewerModel: ObservableObject {
     @Published private(set) var activeCard: Int?
     @Published private(set) var playing = false
     /// The motion frame shown (60 per second), NaN: the pose as it is.
-    private(set) var motionFrame: Float = .nan
-    private var motionRange: (end: Float, loopStart: Float)?
+    var motionFrame: Float { clock.frame }
+    /// The motion's clock, moved by the core (spider/playback.h).
+    private var clock = dmc_playback_bind(nil) {
+        didSet { motionPosition.set(clock) }
+    }
+    /// Where it stands, for the slider alone: the window is not rebuilt with every frame.
+    let motionPosition = MotionPosition()
     private var playTimer: Timer?
     /// A cutscene's sound and the subtitle shown now (both the core's).
     private let cutsceneAudio = CutsceneAudio()
@@ -204,8 +209,7 @@ final class ViewerModel: ObservableObject {
         keepList = false
         stopMotion()
         subtitle = nil
-        motionFrame = .nan
-        motionRange = nil
+        clock = dmc_playback_bind(nil)
         activeCard = nil
         motionCards = isPicture ? [] : next.motionCards(staged: stagedMotionNames)
         let menu = next.companionRows(shellFacts())
@@ -221,11 +225,7 @@ final class ViewerModel: ObservableObject {
         classEvents = isPicture ? [] : next.classEvents()
         dualPreview = next.hasDualPreview
         infoPreviewShown = dualPreview && next.infoPreviewActive
-        stageCollisionShown = false
-        wireframeShown = false
-        bonesShown = false
-        boundsShown = false
-        normalsShown = false
+        switches = 0
         attackIDs = next.state.contains(.canShowHitboxes) ? next.attackIDs() : []
         camera = startCamera(of: next)  // draws the first frame of a 3D session
     }
@@ -325,10 +325,9 @@ final class ViewerModel: ObservableObject {
         let report = script.map { session.loadScriptedMotion(script: $0.scriptIndex, motion: card.libraryIndex) }
             ?? session.loadLibraryMotion(card.libraryIndex)
         if !report.isEmpty { message = report }
-        motionRange = session.motionRange()
+        clock = dmc_playback_bind(session.handle)
         activeCard = card.id
-        motionFrame = motionRange == nil ? .nan : 0
-        if motionRange != nil { startMotion() } else { requestFrame() }
+        if !startMotion() { requestFrame() }
     }
 
     /// A motion file the user picked onto the model.
@@ -341,53 +340,63 @@ final class ViewerModel: ObservableObject {
             return
         }
         message = session.loadMotion(name: url.lastPathComponent, bytes: data)
-        motionRange = session.motionRange()
+        clock = dmc_playback_bind(session.handle)
         motionCards = session.motionCards(staged: stagedMotionNames)
-        motionFrame = motionRange == nil ? .nan : 0
-        if motionRange != nil { startMotion() } else { requestFrame() }
+        if !startMotion() { requestFrame() }
     }
 
     func togglePlaying() {
-        if playing { stopMotion() } else if motionRange != nil { startMotion() }
+        if playing { stopMotion() } else { startMotion() }
     }
 
-    private func startMotion() {
+    /// To a frame of the motion, standing (the slider, a step).
+    func seekMotion(to frame: Float) {
+        guard clock.frame.isFinite else { return }
+        if playing { stopMotion() }
+        dmc_playback_seek(&clock, frame)
+        showSubtitle()
+        requestFrame()
+    }
+
+    /// Plays on from where it stands; one that ended plays from the start. False: no motion.
+    @discardableResult
+    private func startMotion() -> Bool {
         stopMotion()
+        guard dmc_playback_start(&clock) else { return false }
         playing = true
         lastTick = Date()
-        if let session { cutsceneAudio.play(session, frame: motionFrame.isFinite ? motionFrame : 0) }
+        if let session { cutsceneAudio.play(session, frame: motionFrame) }
         playTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        return true
     }
 
     private func stopMotion() {
+        dmc_playback_stop(&clock)
         playTimer?.invalidate()
         playTimer = nil
         playing = false
         cutsceneAudio.stop()
     }
 
-    /// One step of the playing motion: 60 game frames per second, looping like Android.
+    /// One step of the playing motion: the core's clock, as in every shell.
     private func tick() {
-        guard playing, let range = motionRange else { return }
+        guard playing else { return }
         let now = Date()
-        let dt = Float(min(0.1, now.timeIntervalSince(lastTick)))
+        let seconds = Float(now.timeIntervalSince(lastTick))
         lastTick = now
-        // Settings → playback speed, as on Android; a cutscene keeps the
-        // game's, because its sound cannot be stretched.
-        let speed = settings.speed > 0 && session?.cutsceneAudioFormat() == nil ? settings.speed : 1
-        var frame = (motionFrame.isFinite ? motionFrame : 0) + dt * 60 * speed
-        if range.end > 0, frame > range.end {
-            let span = range.end - range.loopStart
-            frame = span > 0 ? range.loopStart + (frame - range.end).truncatingRemainder(dividingBy: span) : range.end
-        }
-        let looped = frame < motionFrame
-        motionFrame = frame
-        if looped, let session { cutsceneAudio.play(session, frame: frame) }  // the sound loops with the motion
+        // Settings → playback speed; the sound of a cutscene cannot be stretched here.
+        let step = Int(dmc_playback_advance(&clock, seconds, settings.speed, false))
+        if step & Int(DMC_PLAYBACK_SOUND_AGAIN) != 0, let session { cutsceneAudio.play(session, frame: motionFrame) }
+        if step & Int(DMC_PLAYBACK_ENDED) != 0 { stopMotion() }
+        showSubtitle()
+        requestFrame()
+    }
+
+    private func showSubtitle() {
         let shown = session?.subtitle()
         if shown != subtitle { subtitle = shown }
-        requestFrame()
     }
 
     // MARK: Base room, effects, export
@@ -455,7 +464,6 @@ final class ViewerModel: ObservableObject {
 
     /// Hitboxes: nil off, -1 every attack, else the attack shown.
     @Published private(set) var hitboxAttack: Int?
-    @Published private(set) var stageCollisionShown = false
     @Published private(set) var attackIDs: [Int] = []
     @Published var collisionReport: CollisionReport?
     var canShowHitboxes: Bool { session?.state.contains(.canShowHitboxes) ?? false }
@@ -537,54 +545,24 @@ final class ViewerModel: ObservableObject {
     @Published private var shadowsHere: Bool?
     var shadowsShown: Bool { shadowsHere ?? settings.shadows }
 
-    func toggleShadows() {
-        shadowsHere = !shadowsShown
-        message = shadowsShown ? "Shadows shown" : "Shadows hidden"
-        requestFrame()
-    }
-
     // MARK: Meshes and bones (the Android W and bone buttons)
 
-    @Published private(set) var wireframeShown = false
-    @Published private(set) var bonesShown = false
-    @Published private(set) var boundsShown = false
-    @Published private(set) var normalsShown = false
+    /// The bar's switches that are on, as render flags.
+    @Published private var switches: UInt32 = 0
+    func switched(_ flag: UInt32) -> Bool { switches & flag != 0 }
     private var photoTask: Task<Void, Never>?
-    var canWireframe: Bool { !isPicture && (session?.state.contains(.canWireframe) ?? false) }
-    var canShowBones: Bool { !isPicture && (session?.state.contains(.canShowHierarchy) ?? false) }
 
-    func toggleWireframe() {
-        guard canWireframe else { return }
-        wireframeShown.toggle()
-        message = wireframeShown ? "Wireframe" : "Wireframe off"
-        requestFrame()
-    }
-
-    func toggleBones() {
-        guard canShowBones else { return }
-        bonesShown.toggle()
-        message = bonesShown ? "Bones shown" : "Bones hidden"
-        requestFrame()
-    }
-
-    func toggleBounds() {
-        guard has3D else { return }
-        boundsShown.toggle()
-        message = boundsShown ? "Bounds shown" : "Bounds hidden"
-        requestFrame()
-    }
-
-    func toggleNormals() {
-        guard has3D else { return }
-        normalsShown.toggle()
-        message = normalsShown ? "Normals shown" : "Normals hidden"
-        requestFrame()
-    }
-
-    func toggleStageCollision() {
-        guard canShowStageCollision else { return }
-        stageCollisionShown.toggle()
-        message = stageCollisionShown ? "Stage collision shown" : "Stage collision hidden (still active)"
+    /// A switch of the bar (DMC_TOOL_*): the core turns it and says the line.
+    func pressSwitch(_ tool: Int) {
+        guard let session else { return }
+        var flags = switches | (shadowsShown ? RenderFlag.shadows : 0)
+        let line = (takeString(dmc_press_switch(session.handle, Int32(tool), &flags)) ?? "")
+        if line.isEmpty { return }
+        if tool == Int(DMC_TOOL_SHADOWS) { shadowsHere = flags & RenderFlag.shadows != 0 }
+        // The base room's collision brings the room with it.
+        if flags & RenderFlag.room != 0, !roomShown { roomShown = true }
+        switches = flags & ~(RenderFlag.shadows | RenderFlag.room)
+        message = line
         requestFrame()
     }
 
@@ -713,7 +691,11 @@ final class ViewerModel: ObservableObject {
         }
         defer { dmc_outcome_free(&result) }
         message = String(cString: result.message)
-        if playing { startMotion() }  // the new sound joins the playing cutscene
+        // The new sound joins the cutscene where it stands.
+        let (frame, was) = (motionFrame, playing)
+        clock = dmc_playback_bind(session.handle)
+        dmc_playback_seek(&clock, frame)
+        if was { startMotion() }
     }
 
     func runCard(button: MenuRow) {
@@ -753,18 +735,14 @@ final class ViewerModel: ObservableObject {
         let flat = session.state.contains(.uvMapView)
         if flat { flags = RenderFlag.uvLayout } else if shadowsShown { flags |= RenderFlag.shadows }
         if hitboxAttack != nil { flags |= RenderFlag.collision }
-        if wireframeShown { flags |= RenderFlag.wireframe }
-        if bonesShown { flags |= RenderFlag.hierarchy }
-        if boundsShown { flags |= RenderFlag.bounds }
-        if normalsShown { flags |= RenderFlag.normals }
-        if stageCollisionShown { flags |= RenderFlag.roomCollision }
+        flags |= switches
         // The base room is drawn around the model only when the shell asks
         // (Android's setRoomVisible); without it a loaded room stayed unseen.
         if roomName != nil, roomShown, !flat { flags |= RenderFlag.room }
         return flags
     }
 
-    /// dmc_camera_plan.format of a picture.
+    /// dmc_picture_run.format.
     private enum PhotoFormat { static let png: Int32 = 0, jpeg: Int32 = 1, webp: Int32 = 2, raw: Int32 = 3, rawAndJpeg: Int32 = 4 }
 
     /// The photo camera's picture as its settings say: PNG, JPEG, RAW or both,
@@ -772,24 +750,25 @@ final class ViewerModel: ObservableObject {
     func takePhoto(raw: Bool = false) {
         guard session != nil, !isPicture, photoTask == nil else { return }
         let (width, height) = frameSize()
-        let plan = dmc_camera_plan_of(false, Int32(width), Int32(height))
-        let format = raw ? PhotoFormat.raw : plan.format
-        let suffix = format >= PhotoFormat.raw ? ".dng" : format == PhotoFormat.jpeg ? " photo.jpg"
-            : format == PhotoFormat.webp ? " photo.webp" : " photo.png"
-        askSave(suffix: suffix, types: []) { url in
+        let begun = dmc_picture_begin(Int32(width), Int32(height), raw)
+        askSave(suffix: " photo" + String(cString: dmc_picture_extension(begun.format)), types: []) { url in
             photoTask = Task { @MainActor [weak self] in
-                for left in stride(from: plan.timer_seconds, to: 0, by: -1) {
-                    self?.message = "Picture in \(left)"
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                }
-                let shots = max(1, Int(plan.burst))
-                for shot in 1...shots {
-                    guard let self, self.session != nil else { break }
-                    let name = url.deletingPathExtension().lastPathComponent + (shot > 1 ? "-\(shot)" : "")
-                    let file = url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
-                    let line = self.shoot(to: file, format: format, quality: Int(plan.quality))
-                    self.message = shots > 1 ? "\(shot) of \(shots): \(line)" : line
-                    if shot < shots { try? await Task.sleep(nanoseconds: 250_000_000) }
+                // The self-timer's count and the shots of a burst, as the core says.
+                var run = begun
+                var last: Date?
+                while let self, self.session != nil, dmc_picture_running(&run) {
+                    let now = Date()
+                    var line: UnsafeMutablePointer<CChar>?
+                    if dmc_picture_advance(&run, Float(now.timeIntervalSince(last ?? now)), &line) {
+                        let name = (takeString(dmc_picture_file(url.lastPathComponent, run.taken)) ?? "")
+                        let saved = self.shoot(to: url.deletingLastPathComponent().appendingPathComponent(name),
+                                               format: run.format, quality: Int(run.quality))
+                        self.message = (takeString(dmc_picture_line(&run, saved)) ?? "")
+                    } else if line != nil {
+                        self.message = (takeString(line) ?? "")
+                    }
+                    last = now
+                    try? await Task.sleep(nanoseconds: 40_000_000)
                 }
                 self?.photoTask = nil
             }

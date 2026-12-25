@@ -34,6 +34,11 @@ for i, part in enumerate(parts):
     struct.pack_into('<I', pac, 8 + 4 * i, len(pac)); pac += part
 open(sys.argv[1] + '/lamps.pac', 'wb').write(pac)
 open(sys.argv[1] + '/note.txt', 'wb').write(text)
+# The triangle and the ten-frame motion of motion_playback_test.cpp.
+import base64, zlib
+for name, packed in (('move.mod', 'eNrz9XdRWOfeaM8ABYzMDKiAiQEvYGSAaGhgIA8wM3ACzWAC0ixg/gWEwWBgAKUdoHQAI6r+B3hNb7DHz8clh4sNBQJIJBqQB8OhAxSAWAWINUBhjUX+PygBMCEHuoIjdjYGcIBiLGCBAyqNGwAAlZwOpA=='),
+                     ('move.mot', 'eNozYGBg8PUPYYAABUdkmpnBgQEdMAKxBAMTEMLUQdRyMfz/D6IBqzYFDQ==')):
+    open(sys.argv[1] + '/' + name, 'wb').write(zlib.decompress(base64.b64decode(packed)))
 PY
 
 device() {  # the newest system's device whose name starts with $1
@@ -57,7 +62,10 @@ shoot() {  # device, picture, file, panel
     [[ "$running" == *"$id"* ]] || { echo "The app closed by itself: $2" >&2; exit 1; }
 }
 
-for name in "iPhone 16" iPad; do
+# Intel simulators starve the runner that hosts them: one device there.
+devices=("iPhone 16" iPad)
+[ "$(uname -m)" = arm64 ] || devices=("iPhone 16")
+for name in "${devices[@]}"; do
     sim="$(device "$name")"
     [ -n "$sim" ] || { echo "No $name simulator" >&2; exit 1; }
     xcrun simctl boot "$sim" || true
@@ -71,6 +79,7 @@ for name in "iPhone 16" iPad; do
     shoot "$sim" "$short-settings" lamps.lig settings
     shoot "$sim" "$short-fly" lamps.lig fly
     shoot "$sim" "$short-text" note.txt ""
+    shoot "$sim" "$short-motion" move.mod motion
     xcrun simctl shutdown "$sim"
 done
 echo "iOS check: ok"
