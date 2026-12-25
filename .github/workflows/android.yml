@@ -196,6 +196,7 @@ jobs:
           grep -Fq 'formats.collision.index-reader' /tmp/native-markers.txt
           grep -Fq 'formats.effect-bank.reader' /tmp/native-markers.txt
           grep -Fq 'formats.mot.motion-reader' /tmp/native-markers.txt
+          grep -Fq 'formats.stage-txt.lexer' /tmp/native-markers.txt
           grep -Fq 'native.motion.skeleton-rig' /tmp/native-markers.txt
           grep -Fq 'spider.crusader' /tmp/native-markers.txt
           grep -Fq 'spider.cpp23' /tmp/native-markers.txt
@@ -209,7 +210,6 @@ jobs:
 
           for legacy in \
             'formats.hits.collision-reader' \
-            'formats.stage-txt.lexer' \
             'formats.dca.record-reader' \
             'formats.lig2.record-reader' \
             'formats.nbz.container-reader' \
@@ -236,7 +236,7 @@ jobs:
           grep -Fq 'image/vnd-ms.dds' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.eventtbl' /tmp/manifest.txt
           ! grep -Fq 'application/vnd.dmc.hits' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.pac' /tmp/manifest.txt
+          grep -Fq 'application/vnd.dmc.pac' /tmp/manifest.txt
           ! grep -Fq 'application/vnd.dmc.pnst' /tmp/manifest.txt
 
       - uses: actions/upload-artifact@v4
