@@ -175,6 +175,10 @@ std::string line(const LightTable& table, const LightRecord& light) {
     return text + ", RGB " + std::to_string(light.rgb[0]) + " " + std::to_string(light.rgb[1]) + " " + std::to_string(light.rgb[2]);
 }
 
+int shown_count(const LightTable& table, View view) {
+    return static_cast<int>(std::ranges::count_if(table.records, [view](const LightRecord& r) { return r.active && shows(view, r); }));
+}
+
 constexpr const char* kNoLamps = "No lamps: only the table's ambient light";
 
 std::mutex g_mutex;
@@ -240,6 +244,11 @@ View view(const Session* session) noexcept {
     return demo::is_demo(session) || session->stage == nullptr ? View::hidden : View::lamps;
 }
 
+bool shows(View view, const LightRecord& light) noexcept {
+    const unsigned who = light.flags & 3U;
+    return view == View::stage ? who == 1U || who == 3U : view == View::models ? who == 1U || who == 2U : view != View::hidden;
+}
+
 float reach(const LightRecord& light) noexcept {
     // Without fading it ends where the game no longer chooses it.
     const float lit = game_lights::lit_reach(light);
@@ -295,7 +304,7 @@ Vec3 drawn_at(const LightTable& table, const LightRecord& light) noexcept {
     return {s.middle.x + off.x * k, s.middle.y + off.y * k, s.middle.z + off.z * k};
 }
 
-Mesh lamps(const LightTable& table, int selected) {
+Mesh lamps(const LightTable& table, int selected, View view) {
     Mesh mesh;
     const auto s = space(table);
     // 128 is a texel as it is (the scene's one texture is white).
@@ -323,7 +332,7 @@ Mesh lamps(const LightTable& table, int selected) {
     };
     const float radius = std::clamp(s.radius * 0.018F, 4.0F, 60.0F);
     for (const auto& light : table.records) {
-        if (!light.active) continue;
+        if (!light.active || !shows(view, light)) continue;
         auto colour = is_dark(light) ? Colour{12U, 12U, 16U} : hue(light);
         for (auto& c : colour) c = static_cast<std::uint8_t>(c / 2U + (is_dark(light) ? 0U : 1U));
         ball(drawn_at(table, light), radius, 14, 8, [&](Vec3) { return colour; });
@@ -396,6 +405,8 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
     const float lamp = std::clamp(s.radius * 0.02F, 5.0F, 70.0F);
     const auto grid = grid_of(table);
     const float floor = grid.floor;
+    // The grid's numbers give way to the lamps' names: they come last.
+    std::vector<OverlayLabel> numbers;
     if (alone) {
         // The stage's own coordinates: a grid of round steps, X and Z written
         // along its edges.
@@ -406,12 +417,12 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
         int at = 0;
         for (float x = x0; x <= x1 + step * 0.5F; x += step, ++at) {
             add({x, floor, z0}, {x, floor, z1}, kGrid, 1U);
-            if (at % every == 0) out.labels.push_back({{x, floor, z1}, (x == x0 ? "X " : "") + number(static_cast<double>(x)), kText});
+            if (at % every == 0) numbers.push_back({{x, floor, z1}, (x == x0 ? "X " : "") + number(static_cast<double>(x)), kText, false});
         }
         at = 0;
         for (float z = z0; z <= z1 + step * 0.5F; z += step, ++at) {
             add({x0, floor, z}, {x1, floor, z}, kGrid, 1U);
-            if (at % every == 0 && z < z1 - step * 0.5F) out.labels.push_back({{x0, floor, z}, (z == z0 ? "Z " : "") + number(static_cast<double>(z)), kText});
+            if (at % every == 0 && z < z1 - step * 0.5F) numbers.push_back({{x0, floor, z}, (z == z0 ? "Z " : "") + number(static_cast<double>(z)), kText, false});
         }
     }
     if (alone) {
@@ -423,7 +434,7 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
     const bool one = record(table, selected) != nullptr;
     const auto crowd = crowd_of(table);
     for (const auto& light : table.records) {
-        if (!light.active) continue;
+        if (!light.active || !shows(shown, light)) continue;
         const bool chosen = light.index == selected;
         const Vec3 at = drawn_at(table, light);
         const bool far = is_far(crowd, light);
@@ -442,32 +453,52 @@ stage_markers::Overlay overlay(const LightTable& table, View shown, int selected
             for (const Vec3 side : {Vec3{w, 0, 0}, Vec3{-w, 0, 0}, Vec3{0, w, 0}, Vec3{0, -w, 0}, Vec3{0, 0, w}, Vec3{0, 0, -w}})
                 add(tip, {back.x + side.x, back.y + side.y, back.z + side.z}, colour, 2U);
         } else {
-            if (const float r = reach(light); r > 0.0F && !far && !is_off(light) && (shown == View::reach || chosen) && (!one || chosen))
+            if (const float r = reach(light); r > 0.0F && !far && !is_off(light) && (shown != View::lamps || chosen) && (!one || chosen))
                 sphere(at, r, chosen ? colour : dim(colour, 70), width, 64, is_dark(light));
             if (alone) add(at, {at.x, floor, at.z}, dim(colour, 40), 1U);
         }
         std::string text = std::to_string(light.index) + " " + type_name(light) + (far ? ", far away" : "");
         if (chosen) text = name(light) + "  " + place(light);
-        out.labels.push_back({{at.x, at.y + lamp * 1.5F, at.z}, text, chosen ? Colour{255U, 255U, 255U} : colour});
+        OverlayLabel label{{at.x, at.y + lamp * 1.5F, at.z}, std::move(text), chosen ? Colour{255U, 255U, 255U} : colour};
+        // The chosen one's name has its place before the others'.
+        out.labels.insert(chosen ? out.labels.begin() : out.labels.end(), std::move(label));
     }
+    out.labels.insert(out.labels.end(), std::make_move_iterator(numbers.begin()), std::make_move_iterator(numbers.end()));
     return out;
 }
 
 // The scene of a light file under all its lights, or the chosen one alone.
-void relight(Session* session) {
-    if (session->lights->file != nullptr) session->render_mesh = lamps(*session->lights->file, session->lights->selected);
+void relight(State& state, View shown) {
+    if (state.file != nullptr && state.scene != nullptr) *state.scene = lamps(*state.file, state.selected, shown);
 }
+void relight(Session* session) { relight(*session->lights, view(session)); }
 
 std::string next_view(Session* session) {
-    if (lights(session) == nullptr) return "This file has no lights";
-    const View now = view(session);
-    const View next = now == View::reach ? View::lamps : now == View::lamps ? View::hidden : View::reach;
-    session->lights->view = next;
-    if (next == View::hidden) {
-        session->lights->selected = -1;
-        relight(session);
+    const auto table = lights(session);
+    if (table == nullptr) return "This file has no lights";
+    constexpr std::array kOrder{View::reach, View::stage, View::models, View::lamps, View::hidden};
+    const int all = shown_count(*table, View::reach);
+    std::size_t at = static_cast<std::size_t>(std::ranges::find(kOrder, view(session)) - kOrder.begin());
+    View next{};
+    int count = 0;
+    do {
+        at = (at + 1U) % kOrder.size();
+        next = kOrder[at];
+        count = shown_count(*table, next);
+        // Those for the stage or the characters only where that is some of them.
+    } while ((next == View::stage || next == View::models) && (count == 0 || count == all));
+    auto& state = *session->lights;
+    state.view = next;
+    if (const auto* chosen = record(*table, state.selected); chosen == nullptr || !shows(next, *chosen)) state.selected = -1;
+    relight(session);
+    const std::string some = std::to_string(count) + " of " + std::to_string(all);
+    switch (next) {
+        case View::reach: return "Lights and how far each shines";
+        case View::stage: return "Lights of the stage: " + some;
+        case View::models: return "Lights of the characters: " + some;
+        case View::lamps: return "Lights";
+        default: return "Lights hidden";
     }
-    return next == View::reach ? "Lights and how far each shines" : next == View::lamps ? "Lights" : "Lights hidden";
 }
 
 std::string step(Session* session, int way) {
@@ -479,7 +510,7 @@ std::string step(Session* session, int way) {
     const int count = static_cast<int>(table->records.size());
     int next = state.selected < 0 ? (way < 0 ? count : -1) : state.selected;
     do next += way < 0 ? -1 : 1;
-    while (next >= 0 && next < count && record(*table, next) == nullptr);
+    while (next >= 0 && next < count && (record(*table, next) == nullptr || !shows(view(session), *record(*table, next))));
     state.selected = next < 0 || next >= count ? -1 : next;
     relight(session);
     const auto* light = record(*table, state.selected);
@@ -514,8 +545,10 @@ std::unique_ptr<Session> open_file(int marker) {
     if (bytes == nullptr) return nullptr;
     auto session = open_session(member, bytes->data(), bytes->size());
     // The lamp held is the one chosen there.
-    if (session != nullptr && session->lights->file != nullptr && record(*session->lights->file, marker - kFirstMarker) != nullptr)
+    if (session != nullptr && session->lights->file != nullptr && record(*session->lights->file, marker - kFirstMarker) != nullptr) {
         session->lights->selected = marker - kFirstMarker;
+        relight(session.get());
+    }
     return session;
 }
 
@@ -525,6 +558,7 @@ std::string choose(int marker) {
     const auto* light = g_held == nullptr || marker < kFirstMarker ? nullptr : record(*g_held, marker - kFirstMarker);
     if (state == nullptr || light == nullptr) return {};
     state->selected = light->index;
+    relight(*state, state->view.value_or(View::reach));
     return line(*g_held, *light);
 }
 

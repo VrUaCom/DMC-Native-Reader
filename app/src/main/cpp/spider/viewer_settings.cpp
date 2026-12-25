@@ -94,7 +94,7 @@ std::vector<Setting> viewer_settings(const Capabilities& caps) {
     auto renderer = toggle("set.gpu", kGraphics, "Renderer", {"GPU (graphics chip)", "CPU (software)"}, true, true);
     renderer.hint =
         "GPU draws the model, the room, the floor, shadows and effects on the graphics chip (OpenGL ES 3 on "
-        "Android, Metal on macOS); lines, bones and the wireframe view are lines over it. The UV view "
+        "Android, Metal on macOS and iOS); lines, bones and the wireframe view are lines over it. The UV view "
         "uses the CPU. Now: " +
         caps.renderer;
     if (caps.max_samples > 0) {
@@ -154,7 +154,7 @@ std::vector<Setting> viewer_settings(const Capabilities& caps) {
         "Enhanced: the same lights as the game, worked out for every pixel instead of every corner, so the "
         "light does not follow the triangles, with soft highlights and a faint rim on models, and models "
         "whose vertex colours are all their light also get the camera's light, so their shape reads. Not how "
-        "the game looks. Per pixel on macOS (Metal); elsewhere the extra light is worked out per corner.";
+        "the game looks. Per pixel with Metal (macOS, iOS); elsewhere the extra light is worked out per corner.";
     rows.push_back(std::move(shading));
 
     auto side = numbers("set.maxSide", kGraphics, "Resolution (longest side, px; 2K-8K render larger than the screen)",

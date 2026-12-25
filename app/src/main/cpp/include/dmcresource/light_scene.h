@@ -25,7 +25,9 @@ struct Session;
 
 namespace dmcresource::light_scene {
 
-enum class View : std::uint8_t { hidden, lamps, reach };  // reach: with the sphere each lights
+// reach: with the sphere each lights; stage, models: only those that light the
+// stage's objects or the characters, with their spheres.
+enum class View : std::uint8_t { hidden, lamps, reach, stage, models };
 
 // What a session keeps of its lights view.
 struct State final {
@@ -35,6 +37,9 @@ struct State final {
     std::shared_ptr<const std::vector<std::uint8_t>> bytes;
     std::optional<View> view;  // none: a light file its reach, a stage its lamps, a cutscene or a model in its room nothing
     int selected{-1};          // the record's index; -1: all
+    // The light file's drawn scene (its session's own mesh), lit again when a
+    // lamp is chosen from its card.
+    Mesh* scene{};
 };
 
 // The one light table of an archive (nested PACs to depth 3) with its member's
@@ -50,6 +55,8 @@ struct Member final {
 // configuration holds, or those of the base room a model stands in. Null: none.
 [[nodiscard]] std::shared_ptr<const game_lights::LightTable> lights(const Session* session);
 [[nodiscard]] View view(const Session* session) noexcept;
+// Whether the view shows this light (stage, models: those for them).
+[[nodiscard]] bool shows(View view, const game_lights::LightRecord& light) noexcept;
 
 // How far a point light shines: where it has faded to nothing
 // (game_lights::lit_reach) or, when it does not fade, where the game no
@@ -68,15 +75,15 @@ struct Member final {
 // lights do by the game's rule: a floor of plain stage colour and a white ball
 // lit as a character is (neither is in the file). A table without lamps shows
 // what its ambient light alone gives. `selected`: that light alone.
-[[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected);
+[[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected, View view = View::reach);
 [[nodiscard]] RenderScene scene(const game_lights::LightTable& table);
 [[nodiscard]] ImagePreview white();  // the scene's one texture
 // The lamps' lines and names. `alone`: a light file, with a floor grid that
 // shows the coordinates and each lamp's height above it.
 [[nodiscard]] stage_markers::Overlay overlay(const game_lights::LightTable& table, View view, int selected, bool alone);
 
-// The buttons' steps, with the line to show. Lamps with their reach, lamps
-// alone, hidden:
+// The buttons' steps, with the line to show. Lamps with their reach, the
+// stage's, the characters' (each only where it differs), lamps alone, hidden:
 [[nodiscard]] std::string next_view(Session* session);
 // The next light (way 1) or the one before (-1); past the last: all of them.
 // The view turns about the chosen one.

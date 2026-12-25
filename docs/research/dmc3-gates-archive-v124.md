@@ -716,3 +716,14 @@ Not covered:
 - lights made at run time (`0x1402EE9F0`, the secondary list): effects and
   weapons;
 - the classes behind the indirect mask calls.
+
+### Gate 49, addition 2026-12-25: the model's query node
+
+`0x1402F9570` sets up a model from its file (`[model+0x108]`): at
+`0x1402F960E..0x1402F9616` it copies header byte `+0x13` to the u16
+`[model+0xFA]`, beside `+0x10` (to `+0xE8`) and `+0x11` (to `+0xEA`). Gate 47
+reads the query point from that node's world matrix. So a model asks for its
+lights at the node of MOD header `+0x13`. In the 11 character and enemy
+archives checked it is node 1. `0x1403025E0(model)` returns `[model+0x198]`:
+where it is set, that model's matrices are used with this model's number. What
+sets it is not read here.

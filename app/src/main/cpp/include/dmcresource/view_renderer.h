@@ -63,6 +63,8 @@ struct OverlayLabel final {
     Vec3 at{};
     std::string text;
     std::array<std::uint8_t, 3> color{255U, 255U, 255U};
+    // Where another label stands: moved beside it, or (false) left out.
+    bool moves{true};
 };
 
 struct ViewState {
@@ -124,6 +126,9 @@ struct ViewState {
     // drawn: it lights the models when the stage lights are on
     // (set_game_lights_enabled). Null: none.
     std::shared_ptr<const game_lights::LightTable> stage_lights;
+    // Where the model asks for them: its node MOD header +0x13, as the game
+    // takes it (model space). None: the model's centre.
+    std::optional<Vec3> light_query;
     // The room's vertex colours under those lights (stage_room::lit_colours),
     // drawn instead of its own; the number tells one set from another.
     const std::vector<std::array<std::uint8_t, 4>>* room_colours{};

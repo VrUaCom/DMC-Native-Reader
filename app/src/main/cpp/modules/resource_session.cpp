@@ -623,6 +623,7 @@ void assess_health(Session* session, std::string_view name, std::span<const std:
 namespace {
 // A light scene's own colours, over one white texture.
 void dress_light_scene(Session* session) {
+    session->lights->scene = &session->render_mesh;
     session->attached_textures.assign(1U, light_scene::white());
     session->render_triangle_texture_slots.assign(session->render_mesh.indices.size() / 3U, 0U);
 }
@@ -2569,6 +2570,12 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
         } else if (out->room != nullptr) {
             view.stage_lights = stage_markers::stage_lights(out->room->name);
         }
+        // The model's own part asks at its node, where the pose has it.
+        const auto& own = session.composite_parts.empty() ? session.scene : session.composite_parts.front().scene;
+        if (const auto& joints = session.hierarchy_overlay; view.stage_lights != nullptr && own.default_attachment_selector && joints.available() &&
+            *own.default_attachment_selector < std::min(own.nodes.size(), joints.points.size())) {
+            view.light_query = joints.points[*own.default_attachment_selector];
+        }
         // As the game does it, the stage's light is in its vertex colours.
         const stage_room::Room* lit = session.stage != nullptr ? &stage_room::shown(*session.stage) : out->room.get();
         if (game_lights_enabled() && !view.unlit && lit != nullptr && view.room_mesh == &lit->mesh) {
@@ -2850,7 +2857,7 @@ SessionPick pick_session(const Session* session, int requested_width, int reques
         std::vector<Vec3> lamps;
         std::vector<std::size_t> owners;
         for (const auto& light : prepared.lights->records) {
-            if (!light.active) continue;
+            if (!light.active || !light_scene::shows(light_scene::view(session), light)) continue;
             lamps.push_back(light_scene::drawn_at(*prepared.lights, light));
             owners.push_back(light.index);
         }

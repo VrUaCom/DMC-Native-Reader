@@ -174,8 +174,10 @@ jobs:
           # package-size budgets and duplicate-payload metrics. This step keeps
           # capability/module checks readable in CI.
           mapfile -t LIBS < <(zipinfo -1 "$APK" | grep '^lib/.*\.so$')
-          test "${#LIBS[@]}" -eq 1
-          test "${LIBS[0]}" = 'lib/arm64-v8a/libdmcviewer.so'
+          # The reader's own library and the two of ARCore (AR walk), no others.
+          printf '%s\n' "${LIBS[@]}" | LC_ALL=C sort > /tmp/libs.txt
+          printf '%s\n' lib/arm64-v8a/libarcore_sdk_c.so lib/arm64-v8a/libarcore_sdk_jni.so \
+            lib/arm64-v8a/libdmcviewer.so | diff - /tmp/libs.txt
           unzip -p "$APK" lib/arm64-v8a/libdmcviewer.so > /tmp/libdmcviewer.so
           strings /tmp/libdmcviewer.so > /tmp/native-markers.txt
 
@@ -223,7 +225,10 @@ jobs:
           AAPT2="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt2"
           "$AAPT2" dump badging "$APK" > /tmp/core-badging.txt
           grep -Fq "package: name='com.dmcrengine.nativereader'" /tmp/core-badging.txt
-          grep -Fq "versionCode='72' versionName='1.0.45'" /tmp/core-badging.txt
+          CODE="$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)"
+          NAME="$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)"
+          test -n "$CODE" && test -n "$NAME"
+          grep -Fq "versionCode='$CODE' versionName='$NAME'" /tmp/core-badging.txt
           "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | tee /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.scm' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.mod' /tmp/manifest.txt
