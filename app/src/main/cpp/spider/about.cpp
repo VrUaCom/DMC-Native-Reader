@@ -1,6 +1,7 @@
 #include "dmcresource/spider/about.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <map>
 #include <vector>
@@ -75,6 +76,16 @@ std::vector<std::string> kinds(const Session& session) {
     return out;
 }
 
+// What a stage configuration places, by kind; before `more`.
+constexpr std::array kPlaces{stage_config::Kind::Pos, stage_config::Kind::Eve, stage_config::Kind::Cam, stage_config::Kind::Itm, stage_config::Kind::Ste};
+std::vector<std::string> placed(const Session& session, std::vector<std::string> more) {
+    std::vector<std::string> out;
+    for (const auto kind : kPlaces)
+        if (const auto n = place_scene::count(*session.places->config, kind); n > 0U) out.push_back(place_scene::counted(kind, n));
+    out.insert(out.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+    return out;
+}
+
 Seen look(const Session& session, std::string_view name) {
     Seen out;
     const auto words = format_words(session.probe.format);
@@ -101,9 +112,13 @@ Seen look(const Session& session, std::string_view name) {
     } else if (session.lights != nullptr && session.lights->file != nullptr) {
         if (archive) {
             out.what = "stage configuration";
-            out.sentence = "What stands and happens in a stage: lights, spawn points, zones, items, enemy waves. The lights are drawn; every other file opens from the list.";
+            out.sentence = "What stands and happens in a stage: lights, spawn points, zones, cameras, items, effects, enemy waves. Whatever has a place is drawn there; every file also opens on its own from the list.";
         }
         out.facts.push_back(count(lamps(session), "light", "lights"));
+        if (session.places->config != nullptr) out.facts = placed(session, std::move(out.facts));
+    } else if (session.places->config != nullptr) {
+        if (archive) out.what = "stage configuration";
+        out.facts = placed(session, {});
     } else if (archive && session.renderable && triangles > 0U) {
         out.what = "models in an archive";
         switch (library_group(bare(name))) {
@@ -114,7 +129,7 @@ Seen look(const Session& session, std::string_view name) {
         }
         out.sentence = "Put together from its archive: models, textures and motions, as the game joins them.";
     }
-    if (session.stage == nullptr && !cutscene && session.renderable && (session.lights == nullptr || session.lights->file == nullptr) && triangles > 0U) {
+    if (session.stage == nullptr && !cutscene && session.renderable && !session.plan_scene() && triangles > 0U) {
         if (session.composite_parts.size() > 1U) out.facts.push_back(count(session.composite_parts.size(), "part", "parts"));
         // Objects the game keeps hidden are in the file and not on the screen.
         std::size_t held = 0;
@@ -225,8 +240,8 @@ std::string about_line(const Session* session, std::string_view name) {
     }
     // A long list of kinds is for Info; the line names the first ones.
     auto facts = seen.facts;
-    const bool cut = facts.size() > 5U;
-    if (cut) facts.resize(5U);
+    const bool cut = facts.size() > 6U;
+    if (cut) facts.resize(6U);
     return capital(seen.what) + (facts.empty() ? "" : ": " + joined(facts)) + (cut ? ", ..." : "");
 }
 
@@ -246,12 +261,19 @@ std::string about_text(const Session* session, std::string_view name) {
     out += "\nON THE SCREEN\n";
     if (demo::is_demo(session)) out += "The cutscene, with the game's own camera.\n";
     else if (session->stage != nullptr) out += "The stage in 3D.\n";
-    else if (session->lights != nullptr && session->lights->file != nullptr) out += "The lights in 3D: a ball at each lamp, a ring as far as it reaches, the floor as they light it.\n";
+    else if (session->lights != nullptr && session->lights->file != nullptr) out += session->places->config != nullptr ? "The stage's plan in 3D: a ball at each lamp, and the floor as the lamps light it.\n" : "The lights in 3D: a ball at each lamp, a ring as far as it reaches, the floor as they light it.\n";
+    else if (session->places->config != nullptr) out += "The places in 3D, over a floor with the stage's coordinates.\n";
     else if (session->renderable) out += session->probe.format == Format::Hits ? "The collision in 3D, coloured by kind.\n" : "The model in 3D.\n";
     else if (!session->children.empty()) out += "The files of the archive.\n";
     else if (session->probe.format == Format::Dds || session->probe.format == Format::Ptx) out += "The picture.\n";
     else if (session->probe.format == Format::Mot) out += "A chart of the motion. To see it move, open its model or its archive.\n";
     else out += "A picture of what the file holds.\n";
+
+    // Each colour's meaning, where places are drawn.
+    if (const auto& config = session->places->config; config != nullptr)
+        for (const auto kind : kPlaces)
+            if (const auto n = place_scene::count(*config, kind); n > 0U)
+                out += "- " + place_scene::counted(kind, n) + ": " + std::string{place_scene::drawn_as(kind)} + "\n";
 
     if (session->renderable) can.emplace_back("turn, move and zoom the view");
     if (motion::has_motion(session) || !session->motion_library.empty()) can.emplace_back("play its motions and step through their frames");
@@ -259,6 +281,8 @@ std::string about_text(const Session* session, std::string_view name) {
     if (!session->children.empty()) can.emplace_back("open every file inside on its own");
     if (has(Tool::wireframe)) can.emplace_back("see the wireframe");
     if (has(Tool::bones)) can.emplace_back("see the bones; hold one for its name and number");
+    if (has(Tool::places)) can.emplace_back("press Places to see one kind at a time; hold a place for what it is and its numbers");
+    if (has(Tool::lights)) can.emplace_back("press Lights and Light - / + to go through the lights; hold one for its numbers");
     if (has(Tool::fly)) can.emplace_back("fly through it");
     if (!can.empty()) {
         out += "\nYOU CAN\n";

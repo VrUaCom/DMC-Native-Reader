@@ -1944,6 +1944,13 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_turnFilter(JNIEnv* env, jclass) {
     try { return utf(env, dmcresource::spider::turn_filter()); } catch (...) { return nullptr; }
 }
 
+// The Places button of a stage configuration (place_scene.h).
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_placesView(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::place_scene::next_view(from_handle(handle))); } catch (...) { return nullptr; }
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_lightsView(JNIEnv* env, jclass, jlong handle) {
     const SessionLock jni_lock{session_mutex()};

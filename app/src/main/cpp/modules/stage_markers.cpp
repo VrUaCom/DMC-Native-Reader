@@ -43,7 +43,8 @@ using stage_config::Vec3;
     marker.shape = shape;
     marker.offset = offset;
     marker.color = kind_color(kind);
-    marker.label = std::string{stage_config::kind_name(kind)} + " " + std::to_string(record);
+    const char* word = kind == Kind::Pos ? "Spawn" : kind == Kind::Eve ? "Event" : kind == Kind::Cam ? "Camera" : kind == Kind::Itm ? "Item" : "Effect";
+    marker.label = std::string{word} + " " + std::to_string(record);
     return marker;
 }
 
@@ -151,7 +152,7 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
         for (std::size_t i = 0; i < doc.paths.size(); ++i) {
             const auto& p = doc.paths[i];
             auto m = make(kind, i, Shape::Path, p.offset);
-            m.label = "CAM path " + std::to_string(i);
+            m.label = "Camera path " + std::to_string(i);
             m.title = "Camera path " + std::to_string(i);
             m.points = p.points;
             m.fields = {{"Points", std::to_string(p.points.size())}, {"First", point_text(p.points.front())},
@@ -185,10 +186,16 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
             auto m = make(kind, i, Shape::Point, r.offset);
             m.points = {r.position};
             m.heading_degrees = r.rotation_degrees.y;
-            m.title = "Stage element " + std::to_string(i);
-            m.fields = {{"Kind", std::to_string(r.kind)}, {"Number", std::to_string(r.number)},
-                        {"Position", point_text(r.position)},
-                        {"Rotation", point_text(r.rotation_degrees) + " deg"}, {"Scale", point_text(r.scale)}};
+            m.title = "Placed effect " + std::to_string(i);
+            // The kinds of the stage's effect bank (placed_effects).
+            if (r.kind < 4U) {
+                m.label = std::string{"Effect "} + "PEGV"[r.kind] + " " + std::to_string(r.number);
+                m.fields.emplace_back("Effect", std::string{"PEGV"[r.kind]} + " " + std::to_string(r.number) + " of the stage's effect bank (stNNN_effect.pac)");
+            }
+            for (auto& field : std::vector<std::pair<std::string, std::string>>{
+                     {"Kind", std::to_string(r.kind)}, {"Number", std::to_string(r.number)}, {"Position", point_text(r.position)},
+                     {"Rotation", point_text(r.rotation_degrees) + " deg"}, {"Scale", point_text(r.scale)}})
+                m.fields.push_back(std::move(field));
             record_field(m, r.offset, "STE");
             markers.push_back(std::move(m));
         }
@@ -411,14 +418,14 @@ bool visible() noexcept { return g_visible.load(); }
 void set_selected(int marker) noexcept { g_selected.store(marker); }
 int selected() noexcept { return g_selected.load(); }
 
-Overlay build_overlay(const StageConfig& config, int selected_marker) {
+Overlay build_overlay(const StageConfig& config, int selected_marker, int only) {
     Overlay out;
     // A post about as tall as a person on a stage of this span.
     const float post = std::clamp(config.extent * 0.04F, 10.0F, 400.0F);
     const float foot = post * 0.25F;
     for (std::size_t index = 0; index < config.markers.size(); ++index) {
         const auto& m = config.markers[index];
-        if (m.points.empty()) continue;
+        if (m.points.empty() || (only >= 0 && only != static_cast<int>(m.source))) continue;
         const bool chosen = static_cast<int>(index) == selected_marker;
         const auto color = chosen ? std::array<std::uint8_t, 3>{255U, 255U, 255U} : rgb3(m.color);
         const std::uint8_t width = chosen ? 3U : 1U;

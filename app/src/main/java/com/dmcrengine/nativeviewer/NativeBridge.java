@@ -302,6 +302,8 @@ public final class NativeBridge {
     public static native String lightsView(long handle);
     /** The next light (way 1) or the one before (-1), which the view turns about; the line to show. */
     public static native String lightsStep(long handle, int way);
+    /** The Places button of a stage configuration (place_scene.h): all, each kind in turn, hidden; the line to show. */
+    public static native String placesView(long handle);
     public static final int HITBOXES_HIDDEN = -2;
     /** The next step of the hitbox button (or the body one) from `view`: {the view after it, the message}. */
     public static native String[] nextHitboxes(long handle, int view, boolean body);

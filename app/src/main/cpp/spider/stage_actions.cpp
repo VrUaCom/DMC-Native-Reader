@@ -230,6 +230,19 @@ ActionOutcome hold_view(const Session* session, int width, int height, float yaw
 
 MarkerCard marker_card(int marker) {
     MarkerCard card;
+    if (marker >= place_scene::kFirstMarker) {
+        const auto config = place_scene::held();
+        const auto index = static_cast<std::size_t>(marker - place_scene::kFirstMarker);
+        if (config == nullptr || index >= config->markers.size()) return card;
+        const auto& m = config->markers[index];
+        card.title = m.title;
+        card.rows = m.fields;
+        if (m.member < config->members.size()) card.rows.emplace_back("File", config->members[m.member].name);
+        card.actions = {{kCardGoTo, "Turn about it"}};
+        if (config->members.size() > 1U) card.actions.push_back({kCardOpenFile, "Open file"});
+        card.actions.push_back({kCardClose, "Close"});
+        return card;
+    }
     if (marker >= light_scene::kFirstMarker) {
         auto light = light_scene::card(marker);
         if (light.title.empty()) return card;
@@ -256,7 +269,12 @@ MarkerCard marker_card(int marker) {
 
 ActionOutcome run_marker_card_action(int marker, int id, std::unique_ptr<Session>* opened) noexcept {
     try {
-        if (marker >= light_scene::kFirstMarker) {
+        if (marker >= place_scene::kFirstMarker && id != kCardOpenFile) {
+            const auto text = id == kCardGoTo ? place_scene::turn_about() : std::string{};
+            if (id != kCardGoTo) place_scene::release();
+            return outcome(true, ShellStep::None, text);
+        }
+        if (marker >= light_scene::kFirstMarker && marker < place_scene::kFirstMarker) {
             if (id == kCardOpenFile) {
                 auto file = light_scene::open_file(marker);
                 if (file == nullptr || opened == nullptr) return outcome(false, ShellStep::None, "Could not open the file");
@@ -278,7 +296,8 @@ ActionOutcome run_marker_card_action(int marker, int id, std::unique_ptr<Session
         if (id == kCardOpenFile) {
             const auto card = marker_card(marker);
             auto file = open_stage_marker_file(marker);
-            stage_markers::set_selected(-1);
+            if (marker >= place_scene::kFirstMarker) place_scene::release();
+            else stage_markers::set_selected(-1);
             if (file == nullptr || opened == nullptr) return outcome(false, ShellStep::None, "Could not open the file");
             *opened = std::move(file);
             return outcome(true, ShellStep::OpenSession, {}, -1, card.title + " \xC2\xB7 file");

@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/place_scene.h"
+#include "dmcresource/spider/about.h"
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/dmc_resource.h"
 #include "dmcresource/inspection_format.h"
@@ -315,8 +317,44 @@ int main() {
     assert(config->markers[2].member == 1U && config->markers[2].source == stage_config::Kind::Eve);
     assert(!stage_markers::load_stage_config("noise.bin", std::vector<std::uint8_t>(64, 7U)));
 
+    {
+        // The archive opened by itself is the scene of its places.
+        const auto scene = open_session("st100cfg.pac", cfg.data(), cfg.size());
+        assert(scene && scene->renderable && scene->plan_scene() && scene->children.size() == 3U);
+        auto& places = *scene->places;
+        assert(places.config->markers.size() == 6U);
+        assert(place_scene::overlay(places, false).labels.size() == 6U);
+        assert(place_scene::overlay(places, true).labels.size() > 6U);
+        // The button: all, spawn points, event zones, cameras, hidden, all.
+        assert(place_scene::next_view(scene.get()).starts_with("2 spawn points: green posts"));
+        assert(place_scene::overlay(places, false).labels.size() == 2U);
+        assert(place_scene::next_view(scene.get()).starts_with("1 event zone: "));
+        assert(place_scene::next_view(scene.get()).starts_with("3 camera zones and paths: "));
+        assert(place_scene::next_view(scene.get()) == "Places hidden" && place_scene::overlay(places, false).lines.empty());
+        assert(place_scene::next_view(scene.get()).starts_with("All places: 2 spawn points, 1 event zone"));
+        // A held place: its card, turned about, let go.
+        namespace act = dmcresource::spider::actions;
+        place_scene::hold(*scene, 1);
+        const int marker = place_scene::kFirstMarker + 1;
+        const auto card = act::marker_card(marker);
+        assert(card.title == "Spawn point 1" && card.actions.size() == 3U);
+        std::unique_ptr<Session> opened;
+        assert(act::run_marker_card_action(marker, card.actions[0].id, &opened).message.find("Spawn point 1") != std::string::npos && places.about);
+        places.about = false;
+        assert(act::run_marker_card_action(marker, card.actions[2].id, &opened).ok && places.selected == -1);
+        place_scene::hold(*scene, 1);
+        assert(act::run_marker_card_action(marker, card.actions[1].id, &opened).ok && opened && opened->places->config);
+        const auto text = dmcresource::spider::about_text(scene.get(), "st100cfg.pac");
+        assert(text.find("- 2 spawn points: green posts") != std::string::npos);
+        // A place far away does not stretch the floor.
+        auto wide = *places.config;
+        const auto before = place_scene::extent(wide);
+        wide.markers.push_back(wide.markers.front());
+        wide.markers.back().points.front().x = 900000.0F;
+        assert(before && place_scene::extent(wide)->high.x < 100000.0F);
+    }
     const auto overlay = stage_markers::build_overlay(*config, 1);
-    assert(overlay.labels.size() == 6U && overlay.labels[0].text == "POS 0");
+    assert(overlay.labels.size() == 6U && overlay.labels[0].text == "Spawn 0");
     // The chosen marker is white and wider; the others keep their kind colour.
     bool white = false, green = false;
     for (const auto& line : overlay.lines) {
@@ -370,7 +408,9 @@ int main() {
         }
         assert(card.title == "Spawn point 1" && heading && file_row);
         auto file = open_stage_marker_file(1);
-        assert(file && file->image_preview.available());
+        // One file of places opens in space, with its own places and cards.
+        assert(file && file->renderable && file->places->config != nullptr && file->places->config->markers.size() == 2U);
+        assert(dmcresource::spider::about_line(file.get(), "x.pos") == "2 spawn points");
         assert(stage_config_summary().find("2 spawn points") != std::string::npos);
         assert(dmcresource::spider::actions::marker_card(99).title.empty() && !open_stage_marker_file(-1));
         stage_markers::set_current(nullptr);
@@ -477,9 +517,8 @@ int main() {
         const auto open = act::run_marker_card_action(1, spider_card.actions[1].id, &opened);
         assert(open.step == act::ShellStep::OpenSession && opened && open.title == "Spawn point 1 \xC2\xB7 file");
         assert(stage_markers::selected() == -1);
-        // The opened POS exports its map at the map's size.
-        assert(act::export_image_size(opened.get()).first == 1080);
-        assert(act::render_export_image(opened.get()).width == 1080);
+        // The opened POS is a scene in space, no longer a flat map.
+        assert(opened->renderable && opened->places->config != nullptr && act::export_image_size(opened.get()).first == 0);
         // Sky: nothing held, no scrub without a motion.
         const auto sky = act::hold_view(&stage, 320, 240, 0.4F, -0.6F, 1.0F, 0U, controls, 2.0F, 2.0F, true, true);
         assert(sky.step == act::ShellStep::None && sky.message.empty());

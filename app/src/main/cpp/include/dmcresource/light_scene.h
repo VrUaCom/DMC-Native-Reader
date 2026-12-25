@@ -16,6 +16,7 @@
 #include "dmcresource/game_lights.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/mesh.h"
+#include "dmcresource/place_scene.h"
 #include "dmcresource/render_scene.h"
 #include "dmcresource/stage_markers.h"
 
@@ -40,6 +41,8 @@ struct State final {
     // The light file's drawn scene (its session's own mesh), lit again when a
     // lamp is chosen from its card.
     Mesh* scene{};
+    // The places the archive also holds: the floor reaches under them.
+    std::optional<place_scene::Extent> around;
 };
 
 // The one light table of an archive (nested PACs to depth 3) with its member's
@@ -75,12 +78,14 @@ struct Member final {
 // lights do by the game's rule: a floor of plain stage colour and a white ball
 // lit as a character is (neither is in the file). A table without lamps shows
 // what its ambient light alone gives. `selected`: that light alone.
-[[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected, View view = View::reach);
-[[nodiscard]] RenderScene scene(const game_lights::LightTable& table);
+[[nodiscard]] Mesh lamps(const game_lights::LightTable& table, int selected, View view = View::reach,
+                         const place_scene::Extent* around = nullptr);
+[[nodiscard]] RenderScene scene(const game_lights::LightTable& table, const place_scene::Extent* around = nullptr);
 [[nodiscard]] ImagePreview white();  // the scene's one texture
 // The lamps' lines and names. `alone`: a light file, with a floor grid that
 // shows the coordinates and each lamp's height above it.
-[[nodiscard]] stage_markers::Overlay overlay(const game_lights::LightTable& table, View view, int selected, bool alone);
+[[nodiscard]] stage_markers::Overlay overlay(const game_lights::LightTable& table, View view, int selected, bool alone,
+                                             const place_scene::Extent* around = nullptr);
 
 // The buttons' steps, with the line to show. Lamps with their reach, the
 // stage's, the characters' (each only where it differs), lamps alone, hidden:

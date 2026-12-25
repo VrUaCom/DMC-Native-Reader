@@ -1230,7 +1230,8 @@ enum {
     DMC_TOOL_POLARIZER = 29,
     DMC_TOOL_LIGHTS = 30,
     DMC_TOOL_LIGHT_BEFORE = 31,
-    DMC_TOOL_LIGHT_NEXT = 32
+    DMC_TOOL_LIGHT_NEXT = 32,
+    DMC_TOOL_PLACES = 33
 };
 /* The character's collision on the view: an attack's id, or one of these. */
 #define DMC_HITBOXES_ALL (-1)
@@ -1269,6 +1270,9 @@ char* dmc_turn_filter(void);
  * which the view then turns about. Draw a new frame after either. */
 char* dmc_lights_view(dmc_session* session);
 char* dmc_lights_step(dmc_session* session, int way);
+/* The Places button of a stage configuration (place_scene.h): all, each kind in
+ * turn, hidden; the line to show. Draw a new frame after it. */
+char* dmc_places_view(dmc_session* session);
 /* The next step of the hitbox button and of the body one from *view, selected
  * in the session; the message to show. Draw the collision unless *view
  * becomes DMC_HITBOXES_HIDDEN. */
