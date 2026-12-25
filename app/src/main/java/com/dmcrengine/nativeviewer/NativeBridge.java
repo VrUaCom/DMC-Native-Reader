@@ -224,7 +224,10 @@ public final class NativeBridge {
     public static native void touchScrub(long touch);
     public static native void touchClear(long touch);
 
-    /** The check before the game (preflight.h): SHA-256 of the files, every slot's route, three verdicts. */
+    /** What the opened file is, in one plain line (spider/about.h). */
+    public static native String aboutLine(long handle, String name);
+
+    /** The file check (preflight.h): SHA-256 of the files, every slot's reader, what is open. */
     public static native String preflight(long handle);
 
     // The clock of the playing motion, kept here, moved by the core

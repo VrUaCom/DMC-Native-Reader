@@ -168,6 +168,15 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     if model.variants.count > 1, !model.barsHidden { VariantBar(model: model) }
                     main
+                    if !model.about.isEmpty, !model.barsHidden {
+                        Text(model.about)
+                            .font(.callout)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.barBackground)
+                    }
                     if let message = model.message {
                         // The status line: below the view, never over it.
                         Text(message)

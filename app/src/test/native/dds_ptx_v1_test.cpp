@@ -365,7 +365,7 @@ int main() {
         info::InfoContext context;
         context.title = "community.ptx";
         const auto shown_info = info::session_info_text(shown.get(), context);
-        assert(shown_info.rfind("community.ptx\n\nSTRUCTURE\n", 0) == 0U);
+        assert(shown_info.rfind("community.ptx\n\nWHAT THIS IS\nTexture set.", 0) == 0U && shown_info.find("\nSTRUCTURE\n") != std::string::npos);
         assert(shown_info.find("NOT CANONICAL") != std::string::npos);
         assert(shown_info.find("- " + shown->non_canonical_notes.front()) != std::string::npos);
         assert(shown_info.find("\nSESSION / EVIDENCE\n") != std::string::npos);

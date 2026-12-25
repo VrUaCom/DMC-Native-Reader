@@ -1529,9 +1529,10 @@ void App::draw() {
     canvas_.fill(status, kBar);
     canvas_.fill({0, status.y, status.w, 1}, kEdge);
     if (session_) {
-        std::string line = list_owner_ ? std::to_string(children_.size()) + " files" : "";
+        std::string line = about_;
+        if (list_owner_) line += (line.empty() ? "" : "   ") + std::to_string(children_.size()) + " files";
         if (!room_name_.empty()) line += (line.empty() ? "" : "   ") + std::string{"room "} + room_name_ + (room_shown_ ? "" : " (hidden)");
-        canvas_.text(status.x + 8, status.y + 6, line, kDim, status.w - 16);
+        canvas_.text(status.x + 8, status.y + 6, line, kText, status.w - 16);
     }
     if (!message_.empty()) {
         const auto lines = wrap(message_, static_cast<std::size_t>(std::max(20, (view_rect_.w - 48) / kGlyphWidth)));

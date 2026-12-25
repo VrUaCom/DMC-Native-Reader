@@ -90,7 +90,7 @@ struct OpenedResource final {
 
 [[nodiscard]] OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes,
                                            std::size_t size) noexcept;
-// Notes the opened file's SHA-256 and slots for the check before the game
+// Notes the opened file's SHA-256 and slots for the file check
 // (preflight.h); open_resource does it itself.
 void receive_file(Session* session, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept;
 // The same file as its description only (open_description_session): the

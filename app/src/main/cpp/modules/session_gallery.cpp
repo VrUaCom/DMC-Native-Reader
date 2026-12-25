@@ -1,3 +1,4 @@
+#include "dmcresource/spider/about.h"
 #include "dmcresource/demo.h"
 #include "dmcresource/demo_session.h"
 #include "dmcresource/resource_session.h"
@@ -280,7 +281,16 @@ std::size_t session_child_count(const Session* session) noexcept {
 
 std::string session_child_title(const Session* session, int index) {
     if (!valid_child(session, index)) return {};
-    if (!session->uv_gallery) return session->children[index].title;
+    if (!session->uv_gallery) {
+        // "#0 · PTX · 162 KiB" says its kind in words too.
+        const auto& child = session->children[static_cast<std::size_t>(index)];
+        constexpr std::string_view dot = " \xC2\xB7 ";
+        const auto from = child.title.starts_with('#') ? child.title.find(dot) : std::string::npos;
+        const auto to = from == std::string::npos ? from : child.title.find(dot, from + dot.size());
+        if (to == std::string::npos || !child.probe.recognized) return child.title;
+        const auto kind = child.title.substr(from + dot.size(), to - from - dot.size());
+        return child.title.substr(0, from + dot.size()) + spider::labelled(child.probe.format, kind) + child.title.substr(to);
+    }
     const auto& map = session->uv_gallery->maps[index];
     return "UV · Slot " + std::to_string(map.texture_slot) + " · " +
            uv_map_proportion(map) + " · " +

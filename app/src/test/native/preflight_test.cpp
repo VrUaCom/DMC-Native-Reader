@@ -1,4 +1,4 @@
-// The check before the game: exact bytes, every slot's route, companions, and
+// The file check: exact bytes, every slot's route, companions, and
 // verdicts that never promise more than was looked at.
 #include <algorithm>
 #include <cstdint>
@@ -103,7 +103,7 @@ int main() {
     spider::actions::receive_textures(opened.session.get(), -1, "one.ptx", others.data(), others.size());
     next = preflight::check(opened.session.get());
     assert(next.changed == "one.ptx has other bytes" && next.files.size() == 2U);
-    assert(preflight::text(next).find("no longer counts") != std::string::npos);
+    assert(preflight::text(next).find("no longer counts") != std::string::npos && preflight::text(next).find("Original game") == std::string::npos);
 
     // A slot nobody reads: unknown, never a pass.
     opened = spider::actions::open_resource("mixed.pac", mixed.data(), mixed.size());

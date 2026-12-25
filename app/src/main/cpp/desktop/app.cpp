@@ -191,6 +191,8 @@ void App::show(Session next, std::string title) {
     session_ = std::move(next);
     title_ = std::move(title);
     host_.set_title(title_ + " - DMC Native Reader");
+    // What it is, in plain words, every time something opens.
+    about_ = take(dmc_about_line(session_.get(), title_.c_str()));
 
     picture_.reset();
     int width = 0, height = 0;
@@ -620,7 +622,7 @@ void App::run_companion(int id) {
         case kStageCloth: return stage_files("Cloth");
         case kStageOther: return stage_files("Other");
         case kDiagnostics: return show_text("Diagnostics", take(dmc_diagnostics(session_.get())));
-        case kPreflight: return show_text("Check before the game", take(dmc_preflight(session_.get(), false)));
+        case kPreflight: return show_text("File check", take(dmc_preflight(session_.get(), false)));
         case kPhoto: return take_photo(false);
         case kVideo: return toggle_recording();
         case kSettings: return show_panel("Settings", [this] { return settings_rows(); });

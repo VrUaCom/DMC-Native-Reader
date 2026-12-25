@@ -1,3 +1,4 @@
+#include "dmcresource/spider/about.h"
 #include "dmcresource/preflight.h"
 
 #include <algorithm>
@@ -314,15 +315,18 @@ Report check(Session* session) {
 }
 
 std::string text(const Report& report) {
-    std::string out = "CHECK BEFORE THE GAME\n";
+    // The Reader inspects files: what it did not run (the engine, the game) is
+    // in the JSON for the tools that do.
+    std::string out = "FILE CHECK\n";
     if (!report.changed.empty()) out += "\nThe report before this one no longer counts: " + report.changed + ".\n";
-    const auto verdict = [&out](const char* title, const Verdict& v) {
-        out += std::string{"\n"} + title + ": " + std::string{status_name(v.status)} + "\n  " + v.operation + "\n";
-        for (const auto& reason : v.reasons) out += "  \xE2\x80\xA2 " + reason + "\n";
-    };
-    verdict("Structure", report.structure);
-    verdict("Engine", report.engine);
-    verdict("Original game", report.original_game);
+    out += report.structure.status == Status::pass   ? "\nAll read: every file in it is whole and of a known kind.\n"
+           : report.structure.status == Status::fail ? "\nDamaged or not what its name says:\n"
+                                                     : "\nRead, with open points:\n";
+    for (const auto& reason : report.structure.reasons) {
+        // "[S3 route] ..." is a rule's number, for the JSON.
+        const auto rule = reason.find("] ");
+        out += "\xE2\x80\xA2 " + (reason.starts_with('[') && rule != std::string::npos ? reason.substr(rule + 2U) : reason) + "\n";
+    }
     out += "\nFILES\n";
     for (const auto& file : report.files) {
         out += bare(file->name) + " (" + file->role + "), " + std::to_string(file->size) + " bytes" +
@@ -338,8 +342,8 @@ std::string text(const Report& report) {
                 ++empty;
                 continue;
             }
-            out += slot.path + "  " + (slot.route.empty() ? std::string{state_name(slot.state)} : slot.route) + ", " + std::to_string(slot.size) +
-                   " bytes" + (slot.compressed ? " (compressed)" : "") + ": " + slot.reason + "\n";
+            out += slot.path + "  " + (slot.route.empty() ? std::string{state_name(slot.state)} : spider::labelled(slot.route)) + ", " + std::to_string(slot.size) +
+                   " bytes" + (slot.compressed ? " (compressed)" : "") + (slot.reason == "its contents" ? "" : ": " + slot.reason) + "\n";
         }
         if (empty > 0U) out += number(empty, "slot is", "slots are") + " empty\n";
     }

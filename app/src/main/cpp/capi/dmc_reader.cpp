@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dmcresource/spider/picture_run.h"
+#include "dmcresource/spider/about.h"
 #include "dmcresource/spider/playback.h"
 #include "dmcresource/spider/touch.h"
 #include "dmcresource/spider/view_switches.h"
@@ -858,6 +859,13 @@ char* dmc_info_text(const dmc_session* session, const char* title, size_t naviga
             context.staged.push_back({text_or_empty(staged[index].role), text_or_empty(staged[index].name)});
         }
         return copy_string(actions::session_info_text(core(session), context));
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_about_line(const dmc_session* session, const char* name) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::spider::about_line(core(session), text_or_empty(name)));
     } catch (...) { return nullptr; }
 }
 

@@ -153,7 +153,7 @@ extension ViewerModel {
             diagnosticsTitle = "Diagnostics"
             diagnosticsText = session?.diagnostics() ?? ""
         case CompanionID.preflight:
-            diagnosticsTitle = "Check before the game"
+            diagnosticsTitle = "File check"
             diagnosticsText = takeString(dmc_preflight(session?.handle, false)) ?? ""
         case CompanionID.nextRoomSpot: nextSpot()
         case CompanionID.photo: takePhoto()

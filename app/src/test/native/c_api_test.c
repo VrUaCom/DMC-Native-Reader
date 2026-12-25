@@ -146,7 +146,7 @@ int main(void) {
     /* Info and health are written by the core. */
     const dmc_staged_file staged[1] = {{"Motion", "pl000_mot.pac"}};
     char* info = dmc_info_text(opened.session, "red.dds", 1, "pl000.pac", staged, 1);
-    assert(info != NULL && strncmp(info, "red.dds\n\nSTRUCTURE\n", 19) == 0);
+    assert(info != NULL && strncmp(info, "red.dds\n\nWHAT THIS IS\nTexture.", 30) == 0 && strstr(info, "\nSTRUCTURE\n") != NULL);
     assert(strstr(info, "Back returns to: pl000.pac") != NULL);
     assert(strstr(info, "- Motion: pl000_mot.pac") != NULL);
     dmc_string_free(info);
