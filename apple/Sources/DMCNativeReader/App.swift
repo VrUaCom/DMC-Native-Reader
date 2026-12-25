@@ -425,14 +425,14 @@ struct ContentView: View {
         HStack(spacing: 8) {
             Button { model.togglePlaying() } label: {
                 Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                    .foregroundStyle(model.activeCard == nil ? Color.white.opacity(0.35) : Color.white)
+                    .foregroundStyle(!model.hasMotion ? Color.white.opacity(0.35) : Color.white)
                     .frame(width: 34, height: 28)
-                    .background(model.activeCard == nil ? Self.buttonGreyDisabled : Self.buttonGrey,
+                    .background(!model.hasMotion ? Self.buttonGreyDisabled : Self.buttonGrey,
                                 in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
             .help(model.playing ? "Pause" : "Play")
-            .disabled(model.activeCard == nil)
+            .disabled(!model.hasMotion)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(model.motionCards) { card in
@@ -462,7 +462,7 @@ struct ContentView: View {
             Button { model.play(card: card) } label: { label }
                 .buttonStyle(.plain)
                 .help(card.description)
-                .disabled(card.libraryIndex < 0)
+                .disabled(card.libraryIndex < 0 && card.stagedIndex < 0)
         } else {
             Menu {
                 Section(card.name) {
