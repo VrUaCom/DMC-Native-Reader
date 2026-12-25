@@ -343,7 +343,7 @@ std::string text(const Report& report) {
                 continue;
             }
             out += slot.path + "  " + (slot.route.empty() ? std::string{state_name(slot.state)} : spider::labelled(slot.route)) + ", " + std::to_string(slot.size) +
-                   " bytes" + (slot.compressed ? " (compressed)" : "") + (slot.reason == "its contents" ? "" : ": " + slot.reason) + "\n";
+                   " bytes" + (slot.compressed ? " (compressed)" : "") + (slot.reason == "its contents" ? ", known by its contents" : ": " + slot.reason) + "\n";
         }
         if (empty > 0U) out += number(empty, "slot is", "slots are") + " empty\n";
     }

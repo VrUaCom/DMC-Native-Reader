@@ -3,13 +3,16 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "dmcresource/inspection_format.h"
 #include "dmcresource/native_module.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/spider/about.h"
 #include "dmcresource/spider/app_info.h"
+#include "dmcresource/spider/glossary.h"
 #include "dmcresource/spider/session_actions.h"
 
 #undef NDEBUG
@@ -45,7 +48,22 @@ int main() {
     assert(text.find("ON THE SCREEN\n") != std::string::npos && text.find("open every file inside") != std::string::npos);
     // Info: the plain part first, the exact one below.
     const auto info = spider::actions::session_info_text(opened.session.get(), {.title = "lamps.pac"});
-    assert(info.find("WHAT THIS IS") < info.find("DETAILS FOR RESEARCH") && info.find("DETAILS FOR RESEARCH") < info.find("STRUCTURE"));
+    assert(info.find("WHAT THIS IS") < info.find("FULL DESCRIPTION") && info.find("FULL DESCRIPTION") < info.find("\nSTRUCTURE\n"));
+
+    // The full description: every line of the tree is there as it was; words only
+    // follow a line, once for a name.
+    const auto tree = format_inspection_tree(opened.session->inspection);
+    std::size_t at = info.find("\nSTRUCTURE\n");
+    std::istringstream lines{tree};
+    for (std::string line; std::getline(lines, line);) {
+        at = info.find("\n" + line, at);
+        assert(at != std::string::npos);
+        ++at;
+    }
+    assert(spider::explained("  Width: 256  [X]\n  Width: 8\nBone 3\nno such\n") ==
+           "  Width: 256  [X]  \xE2\x80\x94 in pixels\n  Width: 8\nBone 3  \xE2\x80\x94 one bone\nno such\n");
+    assert(spider::field_words("  Family: PTX  [DATA_CONFIRMED]") == spider::format_words(Format::Ptx).sentence);
+    assert(spider::field_words("Header+0x1C: 0") == spider::field_words("Header+0x08") && !spider::field_words("Header+0x08").empty());
 
     // A light file with one lamp that is there.
     auto one = light;

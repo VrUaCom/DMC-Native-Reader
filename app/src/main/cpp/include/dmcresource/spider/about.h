@@ -24,6 +24,8 @@ struct FormatWords final {
 };
 [[nodiscard]] FormatWords format_words(Format format) noexcept;
 
+// The format of a technical name ("PTX"); Unknown when no format has it.
+[[nodiscard]] Format format_of(std::string_view kind) noexcept;
 // A technical name with its words in front: "Texture set (PTX)".
 [[nodiscard]] std::string labelled(Format format, std::string_view kind);
 [[nodiscard]] std::string labelled(std::string_view kind);

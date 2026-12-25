@@ -116,7 +116,11 @@ Seen look(const Session& session, std::string_view name) {
     }
     if (session.stage == nullptr && !cutscene && session.renderable && (session.lights == nullptr || session.lights->file == nullptr) && triangles > 0U) {
         if (session.composite_parts.size() > 1U) out.facts.push_back(count(session.composite_parts.size(), "part", "parts"));
-        out.facts.push_back(count(triangles, "triangle", "triangles"));
+        // Objects the game keeps hidden are in the file and not on the screen.
+        std::size_t held = 0;
+        for (const auto& part : session.composite_parts)
+            for (const auto& primitive : part.scene.meshes) held += primitive.mesh.indices.size() / 3U;
+        out.facts.push_back(held > triangles ? count(triangles) + " of " + count(held) + " triangles shown" : count(triangles, "triangle", "triangles"));
         if (session.hierarchy_overlay.available()) out.facts.push_back(count(session.hierarchy_overlay.points.size(), "bone", "bones"));
         const auto textures = static_cast<std::size_t>(std::ranges::count_if(session.attached_textures, [](const auto& t) { return t.available(); }));
         if (textures > 0U) out.facts.push_back(count(textures, "texture", "textures"));
@@ -197,13 +201,15 @@ FormatWords format_words(Format format) noexcept {
     return {"unknown file", "unknown files", "The Reader has no name for this kind of file yet."};
 }
 
-std::string labelled(std::string_view kind) {
-    for (int i = 0; i < 256; ++i) {
+Format format_of(std::string_view kind) noexcept {
+    for (int i = 1; i < 256; ++i) {
         const auto format = static_cast<Format>(i);
-        if (format != Format::Unknown && format_name(format) == kind && format_words(format).what != "unknown file") return labelled(format, kind);
+        if (format_words(format).what != "unknown file" && format_name(format) == kind) return format;
     }
-    return std::string{kind};
+    return Format::Unknown;
 }
+
+std::string labelled(std::string_view kind) { return labelled(format_of(kind), kind); }
 
 std::string labelled(Format format, std::string_view kind) {
     return format == Format::Unknown ? std::string{kind} : capital(std::string{format_words(format).what}) + " (" + std::string{kind} + ")";
