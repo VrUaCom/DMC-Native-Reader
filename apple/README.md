@@ -1,4 +1,4 @@
-# DMC Native Reader for macOS
+# DMC Native Reader for macOS and iOS
 
 A SwiftUI shell over the reader's C++ core, through its C API
 (`app/src/main/cpp/capi/include/dmc_reader.h`). The core decides everything
@@ -22,6 +22,25 @@ downloads and builds the core's minimal FFmpeg (WMV movies, a few minutes);
 
 Built and started on Apple M1 (macOS 15, Swift 6.1, Apple clang 17): the core passes its 56 host
 tests there and `apple/build-mac.sh` produces the app without Swift warnings.
+
+## iPhone and iPad
+
+The same sources (`Sources/DMCNativeReader`) build the iOS app; what the two
+systems do differently is in `Platform.swift` and a few `#if os(iOS)`.
+
+```sh
+apple/build-ios.sh simulator   # for the iOS simulator
+apple/build-ios.sh device      # an unsigned .ipa: sign it with your own Apple identity
+apple/ios-check.sh <folder>    # starts the simulator build, opens files, takes pictures
+```
+
+- iOS 16 or later. Open: the folder button, Files, or the share sheet.
+- The library reads the app's own folder (Files → On My iPhone → DMC Reader)
+  until a game folder is chosen in Settings.
+- One finger turns, two move the view, pinch zooms; a long press asks about a
+  place. Fly has two sticks. Saved files go to the app's folder, `Saved`.
+- The bar of view tools is the core's, as everywhere; the menus of the Mac's
+  menu bar are under ⋯.
 
 ## What it does now (0.1)
 

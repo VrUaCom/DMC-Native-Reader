@@ -52,7 +52,9 @@ shoot() {  # device, picture, file, panel
         sips -s format jpeg -s formatOptions 45 --resampleHeight 900 "$out/$2.png" --out "$files/$2.jpg" >/dev/null
         echo "PICTURE $2 $(base64 < "$files/$2.jpg" | tr -d '\n')"
     fi
-    xcrun simctl spawn "$1" launchctl list | grep -q "$id" || { echo "The app closed by itself: $2" >&2; exit 1; }
+    # Read whole: `grep -q` on a pipe would close it early and count as a failure.
+    local running; running="$(xcrun simctl spawn "$1" launchctl list)"
+    [[ "$running" == *"$id"* ]] || { echo "The app closed by itself: $2" >&2; exit 1; }
 }
 
 for name in "iPhone 16" iPad; do
