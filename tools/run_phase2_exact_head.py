@@ -112,6 +112,7 @@ EXPECTED_CTESTS = (
     "shell_steps",
     "tool_bar",
     "touch",
+    "preflight",
     "video",
     "view_benchmark",
     "view_gesture",

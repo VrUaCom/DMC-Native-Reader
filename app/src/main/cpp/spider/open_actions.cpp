@@ -28,14 +28,15 @@ namespace {
 
 }  // namespace
 
-OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
+namespace {
+OpenedResource open_bytes(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
     OpenedResource out;
     try {
         // An archive of zlib-compressed files opens as the archive they make
         // (assembled, as a stage, or as its files).
         if (bytes != nullptr) {
             if (auto inflated = slot_inflate::expand(std::span<const std::uint8_t>{bytes, size})) {
-                return open_resource(name, inflated->data(), inflated->size());
+                return open_bytes(name, inflated->data(), inflated->size());
             }
         }
         out.title = std::string{name};
@@ -77,6 +78,33 @@ OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes, s
         out.title = std::string{name} + "\nOpen failed in the core.";
         out.room_effects = false;
         return out;
+    }
+}
+
+}  // namespace
+
+OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
+    auto out = open_bytes(name, bytes, size);
+    receive_file(out.session.get(), name, bytes, size);
+    return out;
+}
+
+void receive_file(Session* session, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
+    if (session == nullptr || bytes == nullptr) return;
+    // As it was stored, before anything was inflated or taken apart.
+    if (auto file = preflight::placed(preflight::receive("file", name, {bytes, size}), *session)) session->receipts.assign(1U, std::move(file));
+}
+
+void receive_textures(Session* session, int part, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
+    if (session == nullptr || bytes == nullptr) return;
+    try {
+        const std::string role = part < 0 ? std::string{"textures"} : "textures of part " + std::to_string(part);
+        auto file = preflight::receive(role, name, {bytes, size});
+        if (file == nullptr) return;
+        // The last picked ones are the ones shown.
+        std::erase_if(session->receipts, [&role](const auto& had) { return had->role == role; });
+        session->receipts.push_back(std::move(file));
+    } catch (...) {
     }
 }
 

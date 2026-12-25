@@ -1104,6 +1104,7 @@ std::shared_ptr<Session> make_effect_host(std::string_view name, const std::uint
         if (!loaded || loaded->bank.records.empty()) return nullptr;
         auto host = std::make_shared<Session>();
         host->archive_name = std::string{name};
+        host->receipts.push_back(preflight::receive("stage effects", name, {bytes, size}));
         host->effect_banks.push_back(std::move(*loaded));
         return host;
     } catch (...) {
@@ -1141,6 +1142,7 @@ std::shared_ptr<const SoundHost> make_sound_host(std::string_view name, const st
         auto host = std::make_shared<SoundHost>();
         host->archive_name = std::string{name};
         host->count = session_sound_count(bank.get());
+        host->receipt = preflight::receive("stage sounds", name, {bytes, size});
         host->bank = std::move(bank);
         return host;
     } catch (...) {

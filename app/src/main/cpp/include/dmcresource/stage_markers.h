@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "dmcresource/preflight.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/view_renderer.h"
 #include "dmcresource/stage_config.h"
@@ -86,6 +87,7 @@ struct StageConfig final {
     std::shared_ptr<const game_lights::LightTable> lights;
     std::string light_member;
     std::shared_ptr<const std::vector<std::uint8_t>> light_bytes;
+    std::shared_ptr<const preflight::Receipt> receipt;
 };
 
 // Reads a stNNNcfg.pac (nested PACs to depth 3) or a single member; nullptr

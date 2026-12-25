@@ -369,6 +369,7 @@ std::shared_ptr<const StageConfig> load_stage_config(std::string_view name, std:
     config->name = std::string{name};
     collect(name, bytes, 0, *config);
     if (config->members.empty()) return nullptr;
+    config->receipt = preflight::receive("stage configuration", name, bytes);
     for (std::size_t member = 0; member < config->members.size(); ++member) {
         const auto& m = config->members[member];
         auto markers = read_markers(m.kind, *m.bytes);

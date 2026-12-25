@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/preflight.h"
 #include "dmcresource/game_lights.h"
 #include "dmcresource/image_preview.h"
 #include "dmcresource/mesh.h"
@@ -237,6 +238,7 @@ struct SoundHost final {
     std::string archive_name;
     std::shared_ptr<const Session> bank;  // the VAG: session_sound_count > 0
     std::size_t count{};
+    std::shared_ptr<const preflight::Receipt> receipt;
 };
 [[nodiscard]] std::shared_ptr<const SoundHost> make_sound_host(std::string_view name, const std::uint8_t* bytes,
                                                                std::size_t size) noexcept;

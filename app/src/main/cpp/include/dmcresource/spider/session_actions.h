@@ -34,6 +34,10 @@ namespace dmcresource::spider::actions {
     const std::uint8_t* bytes,
     std::size_t size) noexcept;
 
+// Notes textures the user picked for a model (part -1: the whole) as one of
+// its files.
+void receive_textures(Session* session, int part, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept;
+
 [[nodiscard]] bool attach_ptx_to_part(
     Session* session,
     int part_index,
@@ -86,6 +90,9 @@ struct OpenedResource final {
 
 [[nodiscard]] OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes,
                                            std::size_t size) noexcept;
+// Notes the opened file's SHA-256 and slots for the check before the game
+// (preflight.h); open_resource does it itself.
+void receive_file(Session* session, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept;
 // The same file as its description only (open_description_session): the
 // shell asks for it when the viewer closed on this file the last time.
 // `as` is Plain, the title says "description".
