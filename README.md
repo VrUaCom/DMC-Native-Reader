@@ -30,11 +30,11 @@ Choose a package for your operating system. Public artifacts, accepted source ba
 <!-- BEGIN GENERATED PUBLIC RELEASES -->
 | Platform | Most recently published package-bearing tag | Files | Release boundary |
 | --- | --- | ---: | --- |
-| Android | [android-v152-1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v152-1.1.0) | 2 | `.apk`; not accepted on a physical phone yet |
-| Windows | [windows-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.1.0) | 3 | installer and portable `.zip`; no paid signature |
-| Linux | [linux-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.1.0) | 4 | `.AppImage`, `.deb`, `.tar.gz` |
-| macOS | [macos-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/macos-v1.1.0) | 3 | `.dmg` for Apple silicon and Intel; no paid signature |
-| iOS | [ios-unsigned-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-v1.1.0) | 2 | `.ipa`, unsigned; signing required |
+| Android | [android-v152-1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v152-1.1.0) | 1 | Public release; check notes and validation |
+| Windows | [windows-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.1.0) | 1 | Public release; check notes and validation |
+| Linux | [linux-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.1.0) | 2 | Public release; check notes and validation |
+| iOS | [ios-unsigned-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-v1.1.0) | 1 | Unsigned; signing required |
+| macOS | [macos-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/macos-v1.1.0) | 2 | Public release; check notes and validation |
 <!-- END GENERATED PUBLIC RELEASES -->
 
 The table is generated from public GitHub release metadata. A tag may contain more than one package; select the exact asset and review its release notes. This is not a stable-release or physical-device acceptance registry.
