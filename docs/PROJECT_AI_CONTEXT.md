@@ -55,7 +55,7 @@ They may be candidate evidence only.
 Rengine remains canonical authority for reverse-engineered format/runtime semantics consumed by Native Reader.
 
 #### Narrow PTX-only copy exception
-Viktor explicitly authorized one bounded exception to the normal “consume, do not copy canonical runtime implementation” rule:
+The project owner explicitly authorized one bounded exception to the normal “consume, do not copy canonical runtime implementation” rule:
 
 Native Reader may read the PTX reverse source/evidence at read-only Rengine commit `50d070e158e484937238d9cb02b2bc6affb2f502`, copy only the PTX runtime slice approved by Project Review #50 into `VrUaCom/DMC-Native-Reader`, port/adapt it to ISO C++23, and maintain that Reader-owned compatibility projection locally.
 
@@ -453,7 +453,7 @@ Required promotion evidence eventually includes:
 5. physical Samsung scenarios + **path-correct** `StorageStats.getAppBytes()` <=4 MiB on the exact signed artifact;
 6. NativeActivity/managed-shim thread/lifetime and accessibility dispositions remain satisfied;
 7. publication consumes the exact reviewed signed artifact/hash through the single active release authority;
-8. Viktor explicitly approves merge/release.
+8. The project owner explicitly approves merge/release.
 
 ## 11. Mandatory Project task format
 

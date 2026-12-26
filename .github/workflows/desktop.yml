@@ -6,7 +6,7 @@ name: All shells (Linux, Windows MinGW / MSVC, macOS, Android)
 on:
   workflow_dispatch:
   push:
-    branches: ["NR-Luna-v73", "platform/linux", "v2/**"]
+    branches: ["main", "NR-Luna-v73", "platform/linux", "v2/**"]
     paths:
       - "app/src/main/cpp/**"
       - "app/src/main/java/**"

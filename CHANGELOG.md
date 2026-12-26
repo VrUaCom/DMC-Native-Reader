@@ -2,6 +2,22 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## After 1.1.0 — in `main`, not released yet
+
+- every file and archive says in plain words what it is; the full description explains itself line by line;
+- a stage configuration opens in 3D: spawn points, event zones, cameras, items, effects, lights;
+- 2D / 3D: a stage, its collision, its lights and its places from above or in space;
+- "Belongs with": from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back;
+- a guide with pictures in English and Ukrainian, and sample files of our own (`tools/samples`);
+- a published Android release is never replaced by a later build.
+
+## 1.1.0 — Android, Windows, Linux, macOS, iOS
+
+**Released:** 2026-12-25
+
+- one C++ core and the same viewing tools on every platform; installers for each;
+- release notes: `docs/releases/*-1.1.0.md`.
+
 ## Android v68 / 1.0.41 — accepted `main`
 
 **Released:** 2026-09-26  
