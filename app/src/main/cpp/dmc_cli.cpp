@@ -878,6 +878,7 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
 void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
+              << "  preflight <file> [--json]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
               << "  workspace-scan <folder> --json <out.json>\n"

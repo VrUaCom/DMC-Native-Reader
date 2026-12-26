@@ -93,10 +93,11 @@ jobs:
       - name: Test files
         run: |
           cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
-          cmake --build build -j 4 --target desktop_shell_test core_model_pipeline_test
+          cmake --build build -j 4 --target desktop_shell_test core_model_pipeline_test dmc_make_samples
           build/desktop_shell_test
           mkdir -p files shots room
           build/core_model_pipeline_test room
+          build/dmc_make_samples files
           cp "$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)" files/model.mod
           cp /tmp/dmc_desktop_shell_test/made/outer.pac files/outer.pac
           cp /tmp/dmc_desktop_shell_test/made/lights.lig files/lights.lig
@@ -120,7 +121,7 @@ jobs:
         run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
       - name: Buttons and panels
         if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac lights.lig
+        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac lights.lig st900cfg.pac
       - uses: actions/upload-artifact@v4
         if: always()
         with:

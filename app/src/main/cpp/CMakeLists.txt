@@ -706,6 +706,12 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
 
     # The desktop shell (Linux, Windows) driven without a window.
     if(TARGET dmc_native_reader_desktop_app)
+        # Files of our own for the guide and the phone test (docs/guide).
+        add_executable(dmc_make_samples ../../../../tools/samples/make_samples.cpp)
+        dmc_native_reader_require_cpp23(dmc_make_samples PRIVATE)
+        add_executable(dmc_make_pictures ../../../../tools/samples/make_pictures.cpp)
+        target_link_libraries(dmc_make_pictures PRIVATE dmc_native_reader_desktop_app)
+        dmc_native_reader_require_cpp23(dmc_make_pictures PRIVATE)
         add_executable(desktop_shell_test ../../test/native/desktop_shell_test.cpp)
         target_link_libraries(desktop_shell_test PRIVATE dmc_native_reader_desktop_app)
         dmc_native_reader_require_cpp23(desktop_shell_test PRIVATE)

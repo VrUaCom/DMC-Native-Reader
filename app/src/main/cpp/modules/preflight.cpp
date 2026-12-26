@@ -327,6 +327,8 @@ std::string text(const Report& report) {
         const auto rule = reason.find("] ");
         out += "\xE2\x80\xA2 " + (reason.starts_with('[') && rule != std::string::npos ? reason.substr(rule + 2U) : reason) + "\n";
     }
+    // A part of an archive: the archive is what is checked.
+    if (report.files.empty()) return out;
     out += "\nFILES\n";
     for (const auto& file : report.files) {
         out += bare(file->name) + " (" + file->role + "), " + std::to_string(file->size) + " bytes" +

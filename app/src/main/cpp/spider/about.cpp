@@ -151,6 +151,13 @@ Seen look(const Session& session, std::string_view name) {
         out.inside = kinds(session);
         if (out.facts.empty()) out.facts = out.inside;
     }
+    if (session.uv_gallery != nullptr) {
+        // The model's textures with its surface laid out flat over each.
+        out.what = session.uv_map_index ? "UV map" : "UV maps";
+        out.sentence = "How the surface of a model lies on its textures: every triangle where its piece of the picture is.";
+        if (!session.uv_map_index) out.facts = {count(session.uv_gallery->maps.size(), "texture", "textures")};
+        return out;
+    }
     if (session.probe.format == Format::Unknown && !archive && !session.renderable) {
         out.what = "file of a kind the Reader does not know";
         out.sentence = "Its bytes are shown as they are.";
@@ -260,7 +267,8 @@ std::string about_text(const Session* session, std::string_view name) {
     const auto bar = tool_bar(session, {});
     const auto has = [&bar](Tool tool) { return std::ranges::any_of(bar, [tool](const ToolButton& b) { return b.id == tool; }); };
     out += "\nON THE SCREEN\n";
-    if (flat_view::on(session)) out += "Its plan: seen straight from above, X to the right and Z down.\n";
+    if (session->uv_gallery != nullptr) out += session->uv_map_index ? "One UV map over its texture.\n" : "The UV maps, one for each texture.\n";
+    else if (flat_view::on(session)) out += "Its plan: seen straight from above, X to the right and Z down.\n";
     else if (demo::is_demo(session)) out += "The cutscene, with the game's own camera.\n";
     else if (session->stage != nullptr) out += "The stage in 3D.\n";
     else if (session->lights != nullptr && session->lights->file != nullptr) out += session->places->config != nullptr ? "The stage's plan in 3D: a ball at each lamp, and the floor as the lamps light it.\n" : "The lights in 3D: a ball at each lamp, a ring as far as it reaches, the floor as they light it.\n";

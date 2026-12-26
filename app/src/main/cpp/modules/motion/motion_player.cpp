@@ -1751,7 +1751,11 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
         report.animated_parts = state->parts.size();
         report.static_parts = state->static_parts;
         report.end_frame = state->end_frame;
-        report.detail = "Motion " + std::string{name} +
+        // First for everyone; then what a researcher asks of it.
+        char length[32];
+        std::snprintf(length, sizeof length, "%.1f", static_cast<double>(state->end_frame) / 60.0);
+        report.detail = "Plays " + std::string{name} + ": " + std::to_string(static_cast<int>(state->end_frame)) + " frames, " + length +
+            " seconds\nMotion " + std::string{name} +
             ": animatedParts=" + std::to_string(state->parts.size()) +
             " staticParts=" + std::to_string(state->static_parts) +
             " endFrame=" + std::to_string(static_cast<int>(state->end_frame)) +
