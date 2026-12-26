@@ -71,6 +71,12 @@ jobs:
       - name: Run package and installed-footprint policy regressions
         run: python3 tools/test_verify_device_apk.py
 
+      - name: Check JNI signatures and the session lock
+        run: >-
+          python3 tools/check_jni_signatures.py
+          app/src/main/java/com/dmcrengine/nativeviewer/NativeBridge.java
+          app/src/main/cpp/app_native.cpp
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -125,7 +131,6 @@ jobs:
             app/src/main/cpp/decode_hits.cpp \
             app/src/main/cpp/decode_text.cpp \
             app/src/main/cpp/decode_status.cpp \
-            app/src/main/cpp/modules/module_hits.cpp \
             app/src/main/cpp/modules/module_text.cpp \
             app/src/main/cpp/modules/module_structural.cpp \
             app/src/main/cpp/modules/module_catalog.cpp \
@@ -169,8 +174,10 @@ jobs:
           # package-size budgets and duplicate-payload metrics. This step keeps
           # capability/module checks readable in CI.
           mapfile -t LIBS < <(zipinfo -1 "$APK" | grep '^lib/.*\.so$')
-          test "${#LIBS[@]}" -eq 1
-          test "${LIBS[0]}" = 'lib/arm64-v8a/libdmcviewer.so'
+          # The reader's own library and the two of ARCore (AR walk), no others.
+          printf '%s\n' "${LIBS[@]}" | LC_ALL=C sort > /tmp/libs.txt
+          printf '%s\n' lib/arm64-v8a/libarcore_sdk_c.so lib/arm64-v8a/libarcore_sdk_jni.so \
+            lib/arm64-v8a/libdmcviewer.so | diff - /tmp/libs.txt
           unzip -p "$APK" lib/arm64-v8a/libdmcviewer.so > /tmp/libdmcviewer.so
           strings /tmp/libdmcviewer.so > /tmp/native-markers.txt
 
@@ -189,6 +196,7 @@ jobs:
           grep -Fq 'formats.collision.index-reader' /tmp/native-markers.txt
           grep -Fq 'formats.effect-bank.reader' /tmp/native-markers.txt
           grep -Fq 'formats.mot.motion-reader' /tmp/native-markers.txt
+          grep -Fq 'formats.stage-txt.lexer' /tmp/native-markers.txt
           grep -Fq 'native.motion.skeleton-rig' /tmp/native-markers.txt
           grep -Fq 'spider.crusader' /tmp/native-markers.txt
           grep -Fq 'spider.cpp23' /tmp/native-markers.txt
@@ -200,34 +208,20 @@ jobs:
           ! grep -Fq 'libdmcshim' /tmp/native-markers.txt
           ! grep -Fq 'libdmccore00' /tmp/native-markers.txt
 
-          for legacy in \
-            'formats.hits.collision-reader' \
-            'formats.stage-txt.lexer' \
-            'formats.dca.record-reader' \
-            'formats.lig2.record-reader' \
-            'formats.nbz.container-reader' \
-            'formats.efm.family-adapter' \
-            'formats.mrp.family-adapter' \
-            'formats.shw.family-adapter'; do
-            if grep -Fq "$legacy" /tmp/native-markers.txt; then
-              echo "legacy module leaked into core APK: $legacy"
-              exit 1
-            fi
-          done
-
           AAPT2="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt2"
           "$AAPT2" dump badging "$APK" > /tmp/core-badging.txt
           grep -Fq "package: name='com.dmcrengine.nativereader'" /tmp/core-badging.txt
-          grep -Fq "versionCode='72' versionName='1.0.45'" /tmp/core-badging.txt
+          CODE="$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)"
+          NAME="$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)"
+          test -n "$CODE" && test -n "$NAME"
+          grep -Fq "versionCode='$CODE' versionName='$NAME'" /tmp/core-badging.txt
           "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | tee /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.scm' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.mod' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.ptx' /tmp/manifest.txt
           grep -Fq 'image/vnd-ms.dds' /tmp/manifest.txt
           grep -Fq 'application/vnd.dmc.eventtbl' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.hits' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.pac' /tmp/manifest.txt
-          ! grep -Fq 'application/vnd.dmc.pnst' /tmp/manifest.txt
+          grep -Fq 'application/vnd.dmc.pac' /tmp/manifest.txt
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Presses the Android shell's buttons on a running emulator and reads what is
+# on the screen (uiautomator): the files panel (☰) with its two views, and the
+# bar of view tools. Run it after emulator_smoke.sh, which installs the app.
+#
+#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac] [lights.lig] [stNNNcfg.pac]
+set -uo pipefail
+ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"; LIGHTS="${6:-}"; PLACES="${7:-}"
+ADB="adb -s ${SERIAL}"
+PACKAGE=com.dmcrengine.nativereader
+failures=0
+mkdir -p "$SHOTS"
+
+look() {  # name: the screen's texts and a picture
+    for _ in 1 2 3; do
+        $ADB shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && break
+        sleep 2
+    done
+    $ADB exec-out cat /sdcard/ui.xml > /tmp/ui.xml
+    $ADB exec-out screencap -p > "$SHOTS/$1.png"
+    echo "-- $1"
+    python3 - <<'P'
+import re
+for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf-8", errors="replace").read()):
+    get = lambda k: (re.search(k + r'="([^"]*)"', node) or [None, ""])[1]
+    if get("text") or get("content-desc"):
+        print("   ", get("bounds"), repr(get("text")), "|", get("content-desc"))
+P
+}
+has() { if grep -qF -- "$1" /tmp/ui.xml; then echo "ok   $1"; else echo "FAIL: no \"$1\" on the screen"; failures=$((failures + 1)); fi; }
+has_not() { if grep -qF -- "$1" /tmp/ui.xml; then echo "FAIL: \"$1\" is on the screen"; failures=$((failures + 1)); else echo "ok   no $1"; fi; }
+tap() {  # a text or a description that contains $1
+    local at
+    at="$(python3 - "$1" <<'P'
+import re, sys
+for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf-8", errors="replace").read()):
+    if any(sys.argv[1] in (re.search(k + r'="([^"]*)"', node) or [None, ""])[1] for k in ("text", "content-desc")):
+        a, b, c, d = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups())
+        print((a + c) // 2, (b + d) // 2)
+        break
+P
+)"
+    [ -n "$at" ] || { echo "FAIL: nothing to press for \"$1\""; failures=$((failures + 1)); return; }
+    # shellcheck disable=SC2086
+    if [ -n "${HOLD:-}" ]; then $ADB shell input swipe $at $at "$HOLD"; else $ADB shell input tap $at; fi
+    sleep 3
+}
+open_file() {
+    $ADB shell am force-stop "$PACKAGE"
+    $ADB shell am start -W -a android.intent.action.VIEW -t "$2" -d "file:///data/user/0/${PACKAGE}/files/smoke/$1" \
+        -n "${PACKAGE}/com.dmcrengine.nativeviewer.DmcOpenActivity" >/dev/null 2>&1
+    sleep 12
+}
+FILES="Files of the opened archive"
+
+open_file "$ARCHIVE" application/vnd.dmc.pac
+look archive;          has "$FILES"; has_not "Game library"
+tap "$FILES"; look panel
+has "Panel, shown now"; has "Game library"; has "Open a file"; has "#0"
+$ADB shell input keyevent BACK; sleep 2; look panel-closed
+has "$FILES"; has_not "Game library"
+tap "$FILES"; look panel-again; tap "#0"; look file
+has_not "Game library"
+tap "$FILES"; look file-panel; has "#0"
+tap "Full screen"; look full-screen
+has "Full screen, shown now"
+tap "Panel"; look panel-from-full; has "Game library"
+
+open_file "$MODEL" application/vnd.dmc.mod
+look model
+has "Reset the view"; has "Wireframe"; has "Resource information"; has "$FILES"
+tap "Wireframe"; look wireframe; has "Wireframe"
+has "The model's bounds"; has "The surfaces' normals"; tap "The model's bounds"; tap "The surfaces' normals"; look model-lines
+# Fingers: a drag turns the model and it stays turned; a double tap brings the
+# view back, a hold and the edges leave the app alive. The middle of the
+# screen is compared, without the clock.
+middle() { $ADB exec-out screencap > "/tmp/$1.raw"; }
+apart() {  # two screens: how much of the middle differs, in thousandths
+    python3 - "/tmp/$1.raw" "/tmp/$2.raw" <<'P'
+import struct, sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:3])
+w, h = struct.unpack_from("<2I", a)
+start = len(a) - w * h * 4
+rows = range(h // 4, h * 6 // 10, 4)
+n = d = 0
+for y in rows:
+    for x in range(w // 6, w * 5 // 6, 4):
+        at = start + 4 * (y * w + x)
+        n += 1
+        d += any(abs(a[at + c] - b[at + c]) > 24 for c in range(3))
+print(1000 * d // max(1, n))
+P
+}
+finger() {  # what, two screens, "same" or "other"
+    local by; by="$(apart "$2" "$3")"
+    if { [ "$4" = other ] && [ "$by" -ge 5 ]; } || { [ "$4" = same ] && [ "$by" -lt 5 ]; }; then echo "ok   $1 ($by per mille differ)"
+    else echo "FAIL: $1 ($by per mille differ)"; failures=$((failures + 1)); fi
+}
+double_tap() { $ADB shell 'input tap 540 900; input tap 540 900'; sleep 4; }  # one shell: the second within the core's 0.3 s
+double_tap; middle start
+$ADB shell input swipe 400 1000 700 1000 1500; sleep 3; middle turned
+finger "a drag turns the model" start turned other
+double_tap; middle reset; look after-double-tap
+$ADB shell input swipe 540 1000 540 1000 900; sleep 2
+$ADB shell input swipe 1078 1000 500 1000 250; sleep 2; look after-gestures; has "Wireframe"
+tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
+$ADB shell input keyevent BACK
+
+sleep 2; look before-camera
+tap "Camera mode"; look camera
+has "Take a picture"; has "Record a video"; has "Camera settings"; has "Reset view"; has "Lock the focus"
+# A film of six seconds, and a picture: both files are there, the film with both tracks.
+tap "Record a video"; sleep 6; tap "Record a video"; sleep 6
+$ADB shell 'ls -l /sdcard/Movies/DMC*/' | tail -3
+film="$($ADB shell 'ls /sdcard/Movies/DMC*/*.mp4' | tr -d '\r' | tail -1)"
+rm -f shots/film.mp4
+if [ -n "$film" ] && $ADB pull "$film" shots/film.mp4 >/dev/null && grep -aq moov shots/film.mp4 && grep -aqE 'avc1|hvc1' shots/film.mp4 && grep -aq mp4a shots/film.mp4; then
+    echo "ok   film with picture and sound tracks ($(stat -c %s shots/film.mp4) bytes)"
+else
+    echo "FAIL: film with picture and sound tracks"; failures=$((failures + 1))
+fi
+look after-film; has "Take a picture"; tap "Take a picture"; sleep 5
+if $ADB shell 'ls /sdcard/Pictures/DMC*/' | grep -q .; then echo "ok   picture saved"; else echo "FAIL: picture saved"; failures=$((failures + 1)); fi
+look after-picture; tap "Lock the focus"
+$ADB shell input swipe 900 2226 300 2226 400; sleep 2; look camera-more; has "Level the camera"
+tap "Level the camera"
+$ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2
+look camera-end; has "Back to the scene"
+tap "Back to the scene"; look after-camera; has "Wireframe"; has_not "Take a picture"
+
+# A light file: its lamps in space, the three light buttons, the list of its lights.
+if [ -n "$LIGHTS" ]; then
+    open_file "$LIGHTS" application/octet-stream
+    look lights; has "The next light"; has "The light before"; has_not "Wireframe"
+    tap "The next light"; look light-first; tap "The next light"; look light-second
+    if cmp -s "$SHOTS/light-first.png" "$SHOTS/light-second.png"; then echo "FAIL: the next light shows the same"; failures=$((failures + 1)); else echo "ok   another light"; fi
+    HOLD=900 tap "Lights: with"; look light-list; has "Light 1 (chosen)"; has "Fades out at (the sphere)"
+    $ADB shell input keyevent BACK; sleep 2; look light-back; tap "Lights: with"; look lights-alone
+fi
+
+# A stage configuration: its places kind by kind, flat and in space again, and
+# a file of it.
+if [ -n "$PLACES" ]; then
+    open_file "$PLACES" application/vnd.dmc.pac
+    look places; has "3 spawn points"; has "Places: spawn points"; has "Flat: the plan from above"
+    tap "Places: spawn points"; look places-spawn
+    if cmp -s "$SHOTS/places.png" "$SHOTS/places-spawn.png"; then echo "FAIL: one kind of place shows the same"; failures=$((failures + 1)); else echo "ok   one kind of place"; fi
+    tap "Flat: the plan from above"; look places-flat; has "In space"; has_not "Places: spawn points"
+    tap "In space"; look places-space; has "Places: spawn points"
+fi
+
+# A base room kept by a version before (its own file and names) comes back, and
+# the five rooms switch.
+if [ -n "$ROOM" ]; then
+    $ADB shell am force-stop "$PACKAGE"
+    cat > /tmp/viewer.xml <<'P'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map><int name="room.preset" value="2" /><string name="room.p2.name">st001.pac</string><int name="room.p2.spawn" value="3" /></map>
+P
+    $ADB push "$ROOM" /data/local/tmp/room.bin >/dev/null; $ADB push /tmp/viewer.xml /data/local/tmp/viewer.xml >/dev/null
+    $ADB shell chmod 644 /data/local/tmp/room.bin /data/local/tmp/viewer.xml
+    $ADB shell "run-as $PACKAGE cp /data/local/tmp/room.bin files/room_p2.bin"
+    $ADB shell "run-as $PACKAGE cp /data/local/tmp/viewer.xml shared_prefs/viewer.xml"
+    kept() { $ADB shell "run-as $PACKAGE cat shared_prefs/viewer.xml" | tr -d '\r' | sed 's/&#9;/\t/g; s/&#10;/\n/g'; }
+    # The base rooms are below the picture settings: scrolled to.
+    rooms() {  # name: scrolled until the squares and the line under them show
+        look "$1" >/dev/null
+        for _ in $(seq 14); do
+            grep -qF 'content-desc="Base room 2"' /tmp/ui.xml && grep -qF 'text="Base room ' /tmp/ui.xml && break
+            $ADB shell input swipe 540 1700 540 1100 500; sleep 1; look "$1" >/dev/null
+        done
+        look "$1"
+    }
+    settings() { tap "Add or attach DMC resource"; look room-menu; has "Hide the room"; tap "Settings"; rooms "$1"; }
+    open_file "$MODEL" application/vnd.dmc.mod; look room-model
+    settings room-kept; has "Base room 2: st001.pac"
+    if kept | grep -q "room_p2.bin/st001.pac" && kept | grep -qP "2\tspawn\t3"; then echo "ok   the room before is kept in the core's text"; else echo "FAIL: the kept rooms"; kept; failures=$((failures + 1)); fi
+    tap "Base room 1"; sleep 3; rooms room-empty; has "Base room 1: empty"
+    tap "Base room 2"; sleep 3; rooms room-again; has "Base room 2: st001.pac"
+    open_file "$MODEL" application/vnd.dmc.mod; look room-restarted
+    settings room-second-start; has "Base room 2: st001.pac"
+fi
+
+if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
+echo "== result: $failures failure(s)"
+[ "$failures" -eq 0 ]

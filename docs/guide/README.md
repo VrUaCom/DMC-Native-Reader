@@ -1,0 +1,154 @@
+# DMC Native Reader: the guide
+
+[Українською](README.uk.md) · [Every tool, the command line included](TOOLS.md) · [Downloads](https://github.com/VrUaCom/DMC-Native-Reader/releases)
+
+A program for looking into the files of **Devil May Cry 3: Special Edition** from *Devil May Cry HD Collection*: open a
+file, see it in 3D, read in plain words what it is. It opens files and never changes them.
+
+The pictures show the Linux window with **sample files of our own** (a toy robot and a small yard). No game file or
+picture of one is in this repository. Phones, tablets, Mac and Windows have the same tools; where they stand is said below.
+
+**\*** in the text: newer than the public 1.1.0 packages; it is in the source and comes with the next release.
+
+## 1. Install and open
+
+| System | Package | First start |
+| --- | --- | --- |
+| Android 8+ | `.apk` | allow installing from your browser or file manager |
+| Windows 10+ | `-setup.exe` or the portable `.zip` | SmartScreen warns: *More info → Run anyway* |
+| macOS 13+ | `.dmg` (Apple silicon or Intel) | right click → *Open*, as the package has no paid signature |
+| Linux x86_64 | `.AppImage`, `.deb` or `.tar.gz` | make the AppImage executable |
+| iPhone, iPad (iOS 16+) | unsigned `.ipa` | has to be signed by you first |
+
+The files come from your own copy of the game. The game keeps them in `.nbz` archives: see
+[how to extract them](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
+
+- **Open**: the *Open* button, or on a phone *Open with* from the file manager. Dropping a file on the window works on computers.
+- **Archives** (`.pac`) open put together: a character with textures and motions, a stage as a place.
+- **The files inside** stand in the column on the left. On a phone the **☰** button shows them. *Back* returns to the archive.
+
+![A model](pictures/model.png)
+
+## 2. What is this file?
+
+The line at the bottom of the window (on Android under the name) says what is open: *Character: 2 parts, 40 motions*.\*
+
+**Info** tells more: what it is, what is inside, what is on the screen, what you can do, and then the full description of
+everything that was read. After "—" stands what a line means.\* Where nobody knows yet what a number means, Info says so.
+
+![Info](pictures/info.png)
+
+**File check** (menu *Model*, on a phone **⋮**) lists every file of the archive, how it was recognised, and its SHA-256, so that
+you can see whether a file is whole or has been changed.
+
+![File check](pictures/file-check.png)
+
+**Belongs with**\* (the same menu, with a file from an archive open) leads to the files it works with: from a model to its textures, shadow,
+cloth, hit shapes, motions and actions, and from each of them back.
+
+![Belongs with](pictures/belongs-with.png)
+
+## 3. Look at a model
+
+| Computer | Phone or tablet | What it does |
+| --- | --- | --- |
+| drag | one finger | turn |
+| wheel | pinch | nearer, farther |
+| middle button, or Shift + drag | two fingers | move the view |
+| hold on a joint | hold | what is there |
+| `0` | double tap | back to the start |
+
+The buttons below the view:
+
+- **Wire**: the triangles. **Bones**: the skeleton. **Bounds**, **Normals**: the model's box, the way its surface faces.
+- **Shadow**: the shadow the game would cast. **Hits**, **Body**: what hits and what is hit, for characters and enemies.
+- **UV**: how the surface lies on each texture.
+
+![Wireframe](pictures/wireframe.png)
+
+![UV map](pictures/uv.png)
+
+## 4. Play motions
+
+The motions stand in a strip under the model: press one to play it, press again to pause. Space also pauses; `[` and `]`
+go one frame back and forth; `M` takes the next motion. On a phone hold the model and drag sideways to go through the motion.
+
+![A motion with the bones shown](pictures/motion.png)
+
+## 5. Stages
+
+`stNNN.pac` opens as a place. With `stNNNcfg.pac` beside it, its lights and places are drawn in it.
+**Fly** moves through it: `W A S D` and the arrows, or the sticks on a phone.
+
+![A stage](pictures/stage.png)
+
+**Stage** shows what the game walks on and bumps into, coloured by kind.
+
+![Stage collision](pictures/stage-collision.png)
+
+### Flat or in space\*
+
+**2D** shows the same file from straight above, like a map: the higher, the lighter. **3D** goes back. It is there for
+stages, stage collision, lights and places; **PNG** saves the map as a picture.
+
+![A stage from above](pictures/stage-flat.png)
+
+## 6. What stands and happens in a stage\*
+
+`stNNNcfg.pac` opens as a plan of the stage:
+
+- **green posts**: where characters appear; the arrow is the way they face;
+- **orange boxes**: zones where something happens when you step in;
+- **blue boxes and lines**: where a camera is used, and how it moves;
+- **yellow posts**: items; **violet posts**: effects, with their number.
+
+![Places of a stage](pictures/places.png)
+
+**Places** shows one kind at a time. Hold a place for its card: what it is, its numbers, the file it comes from.
+
+![One kind](pictures/places-one-kind.png)
+
+![The same from above](pictures/places-flat.png)
+
+## 7. Lights
+
+A light file (`LIG2`) and `stNNNcfg.pac` show each lamp where it stands. **Lights** changes what is shown: how far each
+reaches, those for the stage, those for characters, the lamps alone, none. **Light -** and **Light +** go from one to the next.
+The white ball is lit as a character standing there would be.
+
+![A chosen light](pictures/lights.png)
+
+## 8. Pictures and video
+
+**Photo** turns the view into a camera with a viewfinder: lens, aperture, shutter, ISO, focus. **Picture** saves PNG, JPEG or WebP,
+**RAW** saves a DNG, **Video** records with sound. `P` takes a picture at any time.
+
+![The photo camera](pictures/camera.png)
+
+## 9. Settings
+
+Graphics (smooth edges, resolution, textures as pixels or smooth), the way models are lit, the background, the speed of motions,
+the game folder where the Reader looks for files that belong together.
+
+![Settings](pictures/settings.png)
+
+## 10. Keys on a computer
+
+| Key | | Key | |
+| --- | --- | --- | --- |
+| `O` | open | `Space` | play, pause |
+| `Backspace` | back | `[` `]` | one frame |
+| `I` | Info | `M` | next motion |
+| `0` | reset the view | `C` | next look |
+| `W` | wireframe | `F` | fly |
+| `T` | bones | `N` | next spot |
+| `H` `B` | hit shapes, body | `V` `P` | viewfinder, picture |
+| `Esc` | close the panel | `F11` | full screen |
+
+These are the keys of Linux and Windows; the Mac has a menu bar with its own.
+
+## What it does not do
+
+- It does not edit or repack files; that is the work of [DMC Rengine](https://github.com/VrUaCom/dmc-rengine-cpp).
+- "Reads well" is not "works in the game": the Reader does not run the game.
+- Some files are read but not understood in full; [the state of every format](../port/FORMATS.md).

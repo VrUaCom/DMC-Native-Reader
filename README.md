@@ -2,7 +2,11 @@
 
 **DMC Native Reader** is a native 3D model viewer, texture viewer, animation player and game asset inspector for **Devil May Cry 3: Special Edition**, as distributed in **Devil May Cry HD Collection (DMC3 HD)**. It helps modders and researchers open and inspect supported DMC3 resources without editing original game files, using a reusable **C++23** core and canonical DMC Rengine read-side architecture.
 
-Public package availability is tracked below by platform. Features, installation requirements and validation levels vary by build.
+![A model in the Reader: files on the left, tools below](docs/guide/pictures/model.png)
+
+**[Guide with pictures](docs/guide/README.md)** · **[Інструкція українською](docs/guide/README.uk.md)** · **[Every tool](docs/guide/TOOLS.md)**
+
+Android, Windows, Linux, macOS and iOS share one C++ core and the same viewing tools. The pictures show sample files of our own, not of the game.
 
 **[GitHub Releases](https://github.com/VrUaCom/DMC-Native-Reader/releases)** · **[Nexus Mods](https://www.nexusmods.com/devilmaycryhdcollection/mods/533)** · **[DMC Modding Hub](https://vruacom.github.io/dmc-rengine-cpp/)** · **[File format capabilities](https://vruacom.github.io/dmc-rengine-cpp/capabilities/)**
 
@@ -26,43 +30,37 @@ Choose a package for your operating system. Public artifacts, accepted source ba
 <!-- BEGIN GENERATED PUBLIC RELEASES -->
 | Platform | Most recently published package-bearing tag | Files | Release boundary |
 | --- | --- | ---: | --- |
-| Android | [android-v151-1.0.124](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) | 2 | Device-test APK; no physical-phone acceptance claimed |
-| Windows | [windows-v1.0.0-preview](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.0.0-preview) | 1 | Technical preview |
-| Linux | [linux-v1.0.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.0.0) | 1 | Public release; check notes and validation |
-| iOS | [ios-unsigned-latest](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-latest) | 1 | Unsigned; signing required |
-| macOS | No recognized public package | — | Not established |
+| Android | [android-v152-1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v152-1.1.0) | 2 | `.apk`; not accepted on a physical phone yet |
+| Windows | [windows-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v1.1.0) | 3 | installer and portable `.zip`; no paid signature |
+| Linux | [linux-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.1.0) | 4 | `.AppImage`, `.deb`, `.tar.gz` |
+| macOS | [macos-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/macos-v1.1.0) | 3 | `.dmg` for Apple silicon and Intel; no paid signature |
+| iOS | [ios-unsigned-v1.1.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-v1.1.0) | 2 | `.ipa`, unsigned; signing required |
 <!-- END GENERATED PUBLIC RELEASES -->
 
 The table is generated from public GitHub release metadata. A tag may contain more than one package; select the exact asset and review its release notes. This is not a stable-release or physical-device acceptance registry.
 
 - Accepted Android v68 / 1.0.41 baseline: [release notes](docs/releases/android-v68-1.0.41.md).
-- The Windows v1.0.0 technical preview is an earlier snapshot; do not assume parity with Android development builds.
-- The initial Linux v1.0.0 notes describe an AppImage, but that release attached a portable archive rather than a separate AppImage when reviewed on 2026-11-28.
 - See [all releases](https://github.com/VrUaCom/DMC-Native-Reader/releases) for exact downloads and available checksums.
 
 ## Quick start: open DMC3 game assets
 
-1. Download the appropriate package from the table above and read its release notes.
-2. Prepare resources from your own copy of Devil May Cry HD Collection. If you need to extract an NBZ archive first, follow the separate [NBZ extraction guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
-3. On Windows, extract the preview ZIP and launch the included application. Open a supported MOD, SCM, DDS or PTX resource. The optional `Register-OpenWith.ps1` adds per-user Explorer integration; `Unregister-OpenWith.ps1` reverses it.
-4. On Android or Linux, follow the corresponding release instructions and select a supported resource. The iOS IPA needs signing before it can be installed.
-
-For examples, see the [MOD model guide](https://vruacom.github.io/dmc-rengine-cpp/guides/inspect-mod/), [SCM scene guide](https://vruacom.github.io/dmc-rengine-cpp/guides/inspect-scm/) and [DDS/PTX texture guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-textures/).
+1. Download the package for your system from the table above. The first start is described in the [guide](docs/guide/README.md#1-install-and-open).
+2. Take the files from your own copy of Devil May Cry HD Collection. To extract an NBZ archive first, follow the [NBZ extraction guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
+3. Open a file: a whole archive (`pl000.pac`, `st001.pac`, `st001cfg.pac`) or one of the files inside.
+4. Read the line that says what it is, and **Info** for the rest.
 
 ## What it does
 
-DMC Native Reader is designed for fast, safe inspection of game resources without editing the original files.
+| | |
+| --- | --- |
+| ![A motion with the skeleton](docs/guide/pictures/motion.png) | **Models and motions.** Characters, enemies and weapons put together from their archives, with textures, shadow, skeleton, hit shapes and their motions. |
+| ![A stage](docs/guide/pictures/stage.png) | **Stages.** Walk or fly through them, see their collision, their lights and the places where things happen. |
+| ![A stage from above](docs/guide/pictures/stage-flat.png) | **Flat or in space.** The same stage as a map from above. |
+| ![Info](docs/guide/pictures/info.png) | **Plain words.** What a file is and what is inside, then everything that was read, explained line by line. |
+| ![The photo camera](docs/guide/pictures/camera.png) | **Pictures and video.** A photo camera with a viewfinder, RAW and video with sound. |
 
-Core capabilities include:
-
-- native structural parsing and inspection;
-- interactive 3D viewing for supported model/scene resources;
-- texture preview and texture-slot inspection;
-- animation and motion playback where supported;
-- PAC/PNST resource browsing and assembled-model workflows;
-- UV, hierarchy, collision, shadow and effect inspection where the corresponding native module is available;
-- fail-closed handling for unknown or unsupported data;
-- read-only operation.
+It reads and never writes to the files you open; what it does not know it says. Some of this is newer than the public
+packages: the [guide](docs/guide/README.md) marks it.
 
 ## DMC3 file formats and viewing capabilities
 
@@ -75,44 +73,23 @@ Core capabilities include:
 | `.pac`, `.pnst` | Resource browsing and assembly where supported |
 | `.mot` | Motion and animation inspection/playback where supported |
 | `.shw`, `.tsc`, `.clt`, `.efm` | Specialized inspection via supported native modules |
+| `stNNNcfg.pac`: `POS`, `EVE`, `CAM`, `ITM`, `STE`, `LIG2` | A stage's spawn points, zones, cameras, items, effects and lights in 3D |
+| `HITS` | Stage collision in 3D |
+| `VAG`, `OGG`, cutscene archives | Sounds; cutscenes with their camera |
 
-This is a discovery summary, not a claim that every release supports every format or all semantic fields. Windows v1.0.0 Preview covers MOD, SCM, DDS and PTX; consult the exact build's documentation for other formats.
+[The state of every format](docs/port/FORMATS.md), what is not understood yet included.
 
 ## Frequently asked questions
 
-**How do I open DMC3 MOD files?** Use DMC Native Reader with a supported Devil May Cry 3 HD MOD resource. The Windows preview includes interactive model viewing, and the [MOD guide](https://vruacom.github.io/dmc-rengine-cpp/guides/inspect-mod/) explains the workflow. No Blender import is required for this standalone preview.
+**How do I open DMC3 MOD files?** Open it in DMC Native Reader. The [MOD guide](https://vruacom.github.io/dmc-rengine-cpp/guides/inspect-mod/) explains the workflow. No Blender import is required.
 
 **How do I view DMC3 SCM scenes and PTX textures?** Open a supported SCM or PTX resource in the reader. See the [SCM guide](https://vruacom.github.io/dmc-rengine-cpp/guides/inspect-scm/) and [texture guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-textures/).
 
-**Can I play DMC3 animations or browse PAC files?** Supported development builds provide motion playback and PAC/PNST assembly or browsing. Check the specific release notes before downloading; the older Windows preview does not promise these newer features.
+**Can I play DMC3 animations or browse PAC files?** Yes, on every platform since 1.1.0. The older v1.0.0 packages do not have it.
 
 **Can Native Reader extract NBZ archives or edit game files?** No. It is a read-only viewer and inspector. Archive extraction is a separate workflow, and editing/repacking belongs to [DMC Rengine](https://github.com/VrUaCom/dmc-rengine-cpp).
 
 **Where can I download DMC Native Reader?** Use the platform-specific [GitHub Releases](https://github.com/VrUaCom/DMC-Native-Reader/releases) or the [Nexus Mods page](https://www.nexusmods.com/devilmaycryhdcollection/mods/533), checking the version and release status.
-
-## Current native registry
-
-The current Android `main` registry contains bounded native modules for:
-
-- **MOD**
-- **SCM**
-- **DDS**
-- **PTX**
-- **EventTbl**
-- **PAC**
-- **MOT**
-- **PNST**
-- **SHW**
-- **TSC**
-- **CLT**
-- **EFM**
-- motion scripts
-- collision shape/index data
-- effect banks
-
-Legacy `.tm2` logical names that contain the DMC wrapped-DDS form use the validated DDS path; they are not treated as a fabricated standalone TIM2 implementation.
-
-Platform releases do not necessarily expose every current `main` capability. Check the release notes for the exact platform/version being used.
 
 ## Architecture
 
@@ -125,7 +102,8 @@ resource bytes
   -> resource session / typed inspection / renderer
   -> platform shell
        -> Android
-       -> Windows
+       -> Windows, Linux
+       -> macOS, iOS
 ```
 
 DMC Native Reader consumes canonical read-side format knowledge from **DMC Rengine** rather than reimplementing format semantics separately in each UI.
@@ -146,30 +124,18 @@ Use the official product names consistently:
 
 Do **not** use “Devil May Cry 3 HD Collection” as a product title.
 
-## Android
+## Platforms
 
-Accepted baseline (not the newest public test APK):
+| Platform | Release notes of 1.1.0 |
+| --- | --- |
+| Android 8+ (arm64) | [v152 / 1.1.0](docs/releases/android-v152-1.1.0.md) |
+| Windows 10+ (x64) | [1.1.0](docs/releases/windows-v1.1.0.md) |
+| Linux (x86_64) | [1.1.0](docs/releases/linux-v1.1.0.md) |
+| macOS 13+ | [1.1.0](docs/releases/macos-v1.1.0.md) |
+| iOS 16+ (unsigned) | [1.1.0](docs/releases/ios-unsigned-v1.1.0.md) |
 
-- versionCode: **68**
-- versionName: **1.0.41**
-- ABI: **arm64-v8a**
-- minSdk / targetSdk: **26 / 36**
-- package: `com.dmcrengine.nativereader`
-- native language: target-scoped **C++23**
-
-See [Android v68 release notes](docs/releases/android-v68-1.0.41.md). The [v151 / 1.0.124 device-test APK](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v151-1.0.124) is published from `NR-Luna-v73` and is not a production release.
-
-## Windows
-
-The **Windows v1.0.0 Preview** is a documented public baseline; see the generated release table for newer packages.
-
-It is a portable Windows x64 technical preview with read-only MOD / SCM / DDS / PTX viewing from the shared native architecture. Windows parity with the newer Android line is active work and should be described as such until a newer Windows release is published.
-
-See the [Windows preview overview and practical guides](docs/releases/windows-v1.0.0-preview.md).
-
-## Linux and iOS
-
-Linux has an initial [x86_64 release](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v1.0.0) with a portable archive. The [unsigned iOS preview](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-latest) requires signing and lists SCM, MOD, HITS, stage TXT and index resources in its release notes. These packages have their own validation status; this README does not assert cross-platform feature parity.
+Each was built, installed and started on GitHub's machines. None is accepted on a physical device yet, and 1.1.0 is not v2.0.
+The accepted Android baseline stays [v68 / 1.0.41](docs/releases/android-v68-1.0.41.md).
 
 ## Related project
 
@@ -179,6 +145,8 @@ Linux has an initial [x86_64 release](https://github.com/VrUaCom/DMC-Native-Read
 
 Start here:
 
+- [Guide with pictures](docs/guide/README.md), [українською](docs/guide/README.uk.md)
+- [Every tool and the command line](docs/guide/TOOLS.md)
 - [Documentation index](docs/README.md)
 - [Current status](docs/STATUS.md)
 - [Roadmap](docs/ROADMAP.md)

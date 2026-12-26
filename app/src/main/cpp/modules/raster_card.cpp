@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "dmcresource/text_glyphs.h"
+
 namespace dmcresource::raster {
 namespace {
 
@@ -69,6 +71,47 @@ constexpr std::array<Rgb, 5> kEvidence{{
     {240, 120, 120},
 }};
 
+// Punctuation of the western texts as the 5x7 font has it.
+[[nodiscard]] char plain(char32_t code) noexcept {
+    switch (code) {
+        case '\t': case 0x00A0: return ' ';
+        case 0x2018: case 0x2019: return '\'';
+        case 0x201C: case 0x201D: return '"';
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: return '-';
+        default: return code < 0x80U ? static_cast<char>(code) : '\0';
+    }
+}
+
+// One line of text through `fill(x0, y0, x1, y1)`; returns the x after it.
+template <typename Fill>
+int write(int x, int y, std::string_view s, int scale, int limit, Fill&& fill) {
+    char previous = ' ';
+    for (std::size_t at = 0U; at < s.size() && x <= limit;) {
+        const char32_t code = text::next(s, &at);
+        const char raw = plain(code);
+        const auto* g = raw != '\0' ? glyph_for(raw, previous) : nullptr;
+        previous = raw;
+        if (g != nullptr) {
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 5; ++col)
+                    if ((g->rows[static_cast<std::size_t>(row)] >> (4 - col)) & 1U)
+                        fill(x + col * scale, y + row * scale, x + (col + 1) * scale, y + (row + 1) * scale);
+        } else if (const auto big = raw == '\0' ? text::glyph(code) : text::Glyph{}; big.bits != nullptr) {
+            // As it was drawn where it fits (scale 3), else as high as the line.
+            const int side = scale == 3 ? text::kGlyphSide : 8 * scale;
+            for (int gy = 0; gy < side; ++gy)
+                for (int gx = 0; gx < side; ++gx)
+                    if (text::dot_at(big, side, gx, gy)) fill(x + gx, y + gy, x + gx + 1, y + gy + 1);
+            if (big.wide) x += 6 * scale;
+        } else {
+            // Unknown glyph: small box.
+            fill(x + scale, y + 2 * scale, x + 4 * scale, y + 6 * scale);
+        }
+        x += 6 * scale;
+    }
+    return x;
+}
+
 }  // namespace
 
 Canvas::Canvas(int width, int height)
@@ -114,27 +157,29 @@ void Canvas::circle(int cx, int cy, int radius, Rgb c) {
 }
 
 int Canvas::text(int x, int y, std::string_view s, Rgb c, int scale) {
-    char previous = ' ';
-    for (const char raw : s) {
-        if (x > w_) break;
-        const auto* g = glyph_for(raw, previous);
-        previous = raw;
-        if (g == nullptr) {
-            // Unknown glyph: small box.
-            fill(x + scale, y + 2 * scale, x + 4 * scale, y + 6 * scale, c);
-        } else {
-            for (int row = 0; row < 7; ++row) {
-                for (int col = 0; col < 5; ++col) {
-                    if ((g->rows[row] >> (4 - col)) & 1U) {
-                        fill(x + col * scale, y + row * scale, x + (col + 1) * scale,
-                             y + (row + 1) * scale, c);
-                    }
-                }
+    return write(x, y, s, scale, w_, [&](int x0, int y0, int x1, int y1) { fill(x0, y0, x1, y1, c); });
+}
+
+int Canvas::text_width(std::string_view s, int scale) noexcept { return static_cast<int>(text::cells(s)) * 6 * scale; }
+
+int draw_text(std::span<std::uint8_t> rgba, int width, int height, int x, int y, std::string_view s, Rgb c,
+              int scale) {
+    if (width <= 0 || height <= 0 ||
+        rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U) {
+        return x;
+    }
+    const auto fill = [&](int x0, int y0, int x1, int y1) {
+        for (int py = std::max(0, y0); py < std::min(height, y1); ++py) {
+            for (int px = std::max(0, x0); px < std::min(width, x1); ++px) {
+                const auto o = (static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + px) * 4U;
+                rgba[o] = c.r;
+                rgba[o + 1U] = c.g;
+                rgba[o + 2U] = c.b;
+                rgba[o + 3U] = 255U;
             }
         }
-        x += 6 * scale;
-    }
-    return x;
+    };
+    return write(x, y, s, scale, width, fill);
 }
 
 ImagePreview Canvas::take() {
@@ -155,7 +200,7 @@ int wrapped(Canvas& canvas, int x, int y, std::string_view text, Rgb c, int scal
     const int chars = std::max(8, (canvas.width() - x - 8) / (6 * scale));
     int lines = 0;
     while (!text.empty() && lines < max_lines && y + line_h <= canvas.height()) {
-        const auto take = std::min<std::size_t>(text.size(), static_cast<std::size_t>(chars));
+        const auto take = text::prefix(text, static_cast<std::size_t>(chars));
         canvas.text(x, y, text.substr(0U, take), c, scale);
         text.remove_prefix(take);
         y += line_h;

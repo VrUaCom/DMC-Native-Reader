@@ -1,0 +1,303 @@
+name: All shells (Linux, Windows MinGW / MSVC, macOS, Android)
+
+# The shells beside Android that share the core: the Linux native shell,
+# the Win32 shell and CLI with MinGW (GCC, libstdc++) and MSVC, and the SwiftUI app for macOS.
+# Builds and host tests only; nothing is signed or published.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "NR-Luna-v73", "platform/linux", "v2/**"]
+    paths:
+      - "app/src/main/cpp/**"
+      - "app/src/main/java/**"
+      - "app/src/test/**"
+      - "tools/**"
+      - "apple/**"
+      - "linux/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jni:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: JNI signatures
+        run: >-
+          python3 tools/check_jni_signatures.py
+          app/src/main/java/com/dmcrengine/nativeviewer/NativeBridge.java
+          app/src/main/cpp/app_native.cpp
+
+  # Compiles the Android shell. The evidence gate stays android.yml.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;30.0.16248370" "cmake;3.22.1"
+      - name: Debug APK and unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-android-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+  # The Android shell running: made files only, nothing of the game.
+  android-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK, NDK, CMake and an emulator
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;30.0.16248370" "cmake;3.22.1" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
+      - name: APK for the emulator
+        run: gradle --no-daemon :app:assembleDebug -PdmcAbi=x86_64
+      - name: Test files
+        run: |
+          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
+          cmake --build build -j 4 --target desktop_shell_test core_model_pipeline_test dmc_make_samples
+          build/desktop_shell_test
+          mkdir -p files shots room
+          build/core_model_pipeline_test room
+          build/dmc_make_samples files
+          cp "$(ls /tmp/dmc_desktop_shell_test/made/*.mod | head -1)" files/model.mod
+          cp /tmp/dmc_desktop_shell_test/made/outer.pac files/outer.pac
+          cp /tmp/dmc_desktop_shell_test/made/lights.lig files/lights.lig
+      - name: Start the emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          # avdmanager and the emulator look for the device in different folders by default.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          trap 'tail -40 emulator.log; adb devices' ERR
+          echo no | avdmanager create avd -n reader -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
+          nohup "$ANDROID_HOME/emulator/emulator" -avd reader -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          sleep 15
+          kill -0 $!
+          timeout 420 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global hide_error_dialogs 1
+      - name: Opens files, survives a crash
+        id: smoke
+        run: SMOKE_SETTLE_SECONDS=12 tools/emulator_smoke.sh app/build/outputs/apk/debug/*.apk files
+      - name: Buttons and panels
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        run: tools/emulator_ui.sh outer.pac model.mod shots emulator-5554 room/st001.pac lights.lig st900cfg.pac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libx11-dev libxext-dev libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+      - name: Build and test
+        run: |
+          linux/build-linux.sh --test
+          ctest --test-dir linux/.build -R "^video$" -V | grep -E "wmv|WMV|FFmpeg|Passed|skipped" || true
+      - name: Verify binaries
+        run: |
+          test -x linux/.build/bin/dmc_native_reader_linux
+          test -x linux/.build/bin/dmc_native_reader_cli
+          linux/.build/bin/dmc_native_reader_cli || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-linux-x86_64-dev
+          path: linux/.build/bin
+  windows-mingw:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            make
+            diffutils
+      - name: Configure
+        run: >-
+          cmake -S app/src/main/cpp -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DDMC_NATIVE_READER_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Host tests
+        run: |
+          ctest --test-dir build --output-on-failure -j 2
+          ctest --test-dir build -R "^gpu_view$" -V | grep -E "mean difference|focus|Metal|skipped"
+          ctest --test-dir build -R "^gpu_view$" -V | grep -E "mean difference|focus|OpenGL|Direct3D|skipped"
+      - name: Shell and CLI exist
+        run: |
+          test -f build/dmc_native_reader_desktop.exe
+          test -f build/dmc_native_reader_win.exe
+          test -f build/dmc_native_reader_cli.exe
+      - name: Window opens and draws a model
+        shell: pwsh
+        run: |
+          $env:PATH = "$(msys2 -c 'cygpath -w /ucrt64/bin');$env:PATH"
+          New-Item -ItemType Directory -Force out/shots | Out-Null
+          & build/desktop_shell_test.exe
+          $made = Join-Path ([IO.Path]::GetTempPath()) "dmc_desktop_shell_test/made"
+          $model = Get-ChildItem $made -Filter *.mod | Select-Object -First 1
+          $p = Start-Process build/dmc_native_reader_desktop.exe -ArgumentList "`"$($model.FullName)`"" -PassThru
+          Start-Sleep 6
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD/out/shots/windows.png")
+          $p.Refresh()
+          if ($p.HasExited) { throw "the window closed by itself: $($p.ExitCode)" }
+          "title: $($p.MainWindowTitle)"
+          if ($p.MainWindowTitle -notlike "*DMC Native Reader*") { throw "no window" }
+          $null = $p.CloseMainWindow()
+          if (-not $p.WaitForExit(5000)) { $p.Kill(); throw "the window did not close" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-window-screenshot
+          path: out/shots
+
+  windows-msvc:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Tools for FFmpeg's configure
+        run: C:/msys64/usr/bin/bash.exe -lc "pacman -S --noconfirm --needed make diffutils"
+      - name: Configure
+        run: >-
+          cmake -S app/src/main/cpp -B build
+          -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          -DDMC_NATIVE_READER_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build --config Release -j 4
+      - name: Host tests
+        run: |
+          ctest --test-dir build -C Release --output-on-failure -j 2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ctest --test-dir build -C Release -R "^gpu_view$" -V | Select-String "mean difference|focus|Direct3D|skipped"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-windows-x64-dev
+          path: |
+            build/Release/dmc_native_reader_desktop.exe
+            build/Release/dmc_native_reader_cli.exe
+
+  macos:
+    # Two kinds of Mac: when GitHub has no free machine of one, the other still answers.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Host tests
+        run: |
+          cmake -S app/src/main/cpp -B build -DDMC_NATIVE_READER_BUILD_TESTS=ON
+          cmake --build build -j 4
+          ctest --test-dir build --output-on-failure -j 2
+      - name: macOS app
+        run: |
+          apple/build-mac.sh
+          ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" DMC-Native-Reader-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-${{ matrix.os }}-dev
+          path: DMC-Native-Reader-macos.zip
+          if-no-files-found: error
+
+  ios:
+    # The macOS app's sources for iPhone and iPad: run on a simulator, and an
+    # unsigned .ipa for a device.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Simulator build
+        run: apple/build-ios.sh simulator
+      - name: Run on simulators
+        run: DMC_PRINT_PICTURES=1 apple/ios-check.sh ios-pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DMC-Native-Reader-ios-pictures-${{ matrix.os }}
+          path: ios-pictures
+          if-no-files-found: warn
+      - name: Device build
+        run: apple/build-ios.sh device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DMC-Native-Reader-iOS-unsigned-${{ matrix.os }}-dev
+          path: apple/.build-ios/device/DMC-Native-Reader-iOS-unsigned.ipa
+          if-no-files-found: error

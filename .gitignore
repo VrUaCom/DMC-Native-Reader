@@ -7,3 +7,6 @@ local.properties
 captures/
 .externalNativeBuild/
 dist/
+build*/
+linux/.build/
+__pycache__/

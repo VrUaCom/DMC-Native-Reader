@@ -269,53 +269,69 @@ ImagePreview render_clt_view(const std::vector<motion::ClothParams>& blocks) {
 
 namespace {
 
-// Enemy form (mode 1): every action with the MOT id(s) it plays, per bank.
+// Enemy form (mode 1): a tile per action with the MOT id it plays, how far its
+// script runs and whether it loops, per bank.
 ImagePreview render_action_grid(const motion::MotionScriptFile& file) {
     Canvas canvas{kViewWidth, kViewHeight};
     const int scale = raster::card_scale(kViewWidth);
     const int small = std::max(1, scale - 1);
     std::size_t total = 0U;
-    for (std::size_t b = 0U; b < file.bank_count(); ++b) total += file.script_count(b);
+    int longest = 1;
+    for (std::size_t b = 0U; b < file.bank_count(); ++b) {
+        total += file.script_count(b);
+        for (std::size_t a = 0U; a < file.script_count(b); ++a)
+            if (const auto summary = file.summarize(b, a)) longest = std::max<int>(longest, summary->last_frame);
+    }
     canvas.text(10, 8, "MOTION SCRIPT  " + std::to_string(file.bank_count()) + " BANKS  " +
                            std::to_string(total) + " ACTIONS",
                 raster::kAccent, scale);
-    canvas.text(10, 8 + 9 * scale, "ACTION>MOT ID (GROUP*100+SLOT)  L = LOOP  * = WEAPON STATE",
-                raster::kDim, small);
+    canvas.text(10, 8 + 9 * scale, "ACTION AND THE MOTION IT PLAYS; BAR = LAST FRAME THE SCRIPT WAITS FOR (LONGEST " +
+                                       std::to_string(longest) + ")", raster::kDim, small);
+    canvas.text(10, 8 + 9 * scale + 9 * small, "L = LOOP   * = SETS A WEAPON STATE   GREY = PLAYS NONE", raster::kDim, small);
     static constexpr std::array<Rgb, 6> kGroup{{
         {140, 230, 150}, {120, 200, 255}, {250, 190, 90}, {220, 140, 250}, {250, 130, 130}, {200, 200, 120}}};
-    int y = 8 + 9 * scale + 9 * small + 10;
-    const int line_h = 9 * small + 2;
-    for (std::size_t bank = 0U; bank < file.bank_count() && y + line_h < kViewHeight; ++bank) {
+    const int top = 8 + 9 * scale + 18 * small + 10;
+    const int head = 9 * small + 6;
+    // The largest tiles with which every bank fits the page.
+    int columns = 6, tile_h = 0;
+    for (; columns <= 24; ++columns) {
+        std::size_t lines = 0U;
+        for (std::size_t b = 0U; b < file.bank_count(); ++b)
+            lines += (file.script_count(b) + static_cast<std::size_t>(columns) - 1U) / static_cast<std::size_t>(columns);
+        tile_h = std::min(64, (kViewHeight - top - 10 - static_cast<int>(file.bank_count()) * (head + 6)) /
+                                  std::max(1, static_cast<int>(lines)));
+        if (tile_h >= 40) break;
+    }
+    tile_h = std::max(tile_h, 14);
+    columns = std::min(columns, 24);
+    const int tile_w = (kViewWidth - 20) / columns;
+    const int text = columns <= 9 ? small : 1;
+    int y = top;
+    for (std::size_t bank = 0U; bank < file.bank_count() && y + head < kViewHeight; ++bank) {
         const auto count = file.script_count(bank);
-        canvas.fill(10, y, kViewWidth - 10, y + line_h, raster::kPanel);
-        canvas.text(14, y + 1, "BANK " + std::to_string(bank) + "  " + std::to_string(count) + " ACTIONS",
-                    raster::kLabel, small);
-        y += line_h + 2;
-        int x = 14;
+        canvas.fill(10, y, kViewWidth - 10, y + head, raster::kPanel);
+        canvas.text(14, y + 3, "BANK " + std::to_string(bank) + "  " + std::to_string(count) + " ACTIONS", raster::kLabel, small);
+        y += head + 2;
         for (std::size_t a = 0U; a < count; ++a) {
-            const auto res = file.resources(bank, a);
-            std::string cell = std::to_string(a) + ">";
-            Rgb colour = raster::kDim;
-            if (res.empty()) {
-                cell += "-";
-            } else {
-                cell += std::to_string(res.front().id);
-                if (res.front().loop == 1U) cell += "L";
-                colour = kGroup[res.front().group() % kGroup.size()];
-            }
+            const int x = 10 + static_cast<int>(a % static_cast<std::size_t>(columns)) * tile_w;
+            if (a != 0U && a % static_cast<std::size_t>(columns) == 0U) y += tile_h;
+            if (y + tile_h > kViewHeight) break;
+            const auto played = file.resources(bank, a);
             const auto summary = file.summarize(bank, a);
-            if (summary && !summary->states.empty()) cell += "*";
-            cell += " ";
-            const int w = Canvas::text_width(cell, small);
-            if (x + w > kViewWidth - 10) {
-                x = 14;
-                y += line_h;
-                if (y + line_h > kViewHeight) break;
-            }
-            canvas.text(x, y, cell, colour, small);
-            x += w;
+            const Rgb colour = played.empty() ? raster::kGrid : kGroup[played.front().group() % kGroup.size()];
+            canvas.fill(x + 1, y + 1, x + tile_w - 2, y + tile_h - 2, raster::kPanel);
+            canvas.fill(x + 1, y + 1, x + 5, y + tile_h - 2, colour);
+            canvas.text(x + 10, y + 5, std::to_string(a), raster::kDim, text);
+            std::string plays = played.empty() ? "-" : std::to_string(played.front().id);
+            if (!played.empty() && played.front().loop == 1U) plays += "L";
+            if (summary && !summary->states.empty()) plays += "*";
+            canvas.text(x + tile_w - 8 - Canvas::text_width(plays, text), y + 5, plays, played.empty() ? raster::kDim : colour, text);
+            const int room = tile_w - 20;
+            canvas.fill(x + 10, y + tile_h - 12, x + 10 + room, y + tile_h - 7, raster::kGrid);
+            if (summary && summary->last_frame > 0U)
+                canvas.fill(x + 10, y + tile_h - 12, x + 10 + std::max(1, room * summary->last_frame / longest), y + tile_h - 7, colour);
         }
-        y += line_h + 6;
+        y += tile_h + 6;
     }
     return canvas.take();
 }
@@ -552,29 +568,40 @@ ImagePreview render_attack_index_view(const std::vector<collision::AttackEntry>&
     Canvas canvas{kViewWidth, kViewHeight};
     const int scale = raster::card_scale(kViewWidth);
     const int small = std::max(1, scale - 1);
-    std::size_t used = 0U;
-    for (const auto& e : entries) used += e.mask != 0U ? 1U : 0U;
+    const auto used = std::ranges::count_if(entries, [](const auto& e) { return e.mask != 0U; });
     canvas.text(10, 8, "ATTACK INDEX  " + std::to_string(entries.size()) + " IDS  " + std::to_string(used) + " USED",
                 raster::kAccent, scale);
-    canvas.text(10, 8 + 9 * scale, "ID:MASK/BONE>SHAPE   MASK 1/2/4 = TARGET LAYERS (0x1402CCD60)", raster::kDim,
-                small);
-    int x = 14, y = 8 + 9 * scale + 9 * small + 12;
-    const int line_h = 9 * small + 2;
+    // Mask 1/2/4 = target layers (0x1402CCD60).
+    static constexpr std::array<Rgb, 3> kLayer{{{250, 130, 130}, {120, 200, 255}, {140, 230, 150}}};
+    int legend = 10;
+    for (std::size_t bit = 0U; bit < kLayer.size(); ++bit) {
+        canvas.fill(legend, 10 + 9 * scale, legend + 14, 24 + 9 * scale, kLayer[bit]);
+        legend = canvas.text(legend + 20, 10 + 9 * scale, "TARGET LAYER " + std::to_string(1U << bit), raster::kDim, small) + 24;
+    }
+    const int top = 9 * scale + 9 * small + 24;
+    int columns = 5, tile_h = 0;
+    for (; columns <= 24; ++columns) {
+        const int lines = (static_cast<int>(entries.size()) + columns - 1) / columns;
+        tile_h = std::min(120, (kViewHeight - top - 10) / std::max(1, lines));
+        if (tile_h >= 60) break;
+    }
+    columns = std::min(columns, 24);
+    tile_h = std::max(tile_h, 16);
+    const int tile_w = (kViewWidth - 20) / columns, text = columns <= 7 ? small : 1;
     for (std::size_t i = 0U; i < entries.size(); ++i) {
         const auto& e = entries[i];
-        std::string cell = std::to_string(i) + ":" +
-                           (e.mask == 0U ? std::string{"-"}
-                                         : std::to_string(e.mask) + "/" + std::to_string(e.bone) + ">" +
-                                               std::to_string(e.shape)) +
-                           "  ";
-        const int w = Canvas::text_width(cell, small);
-        if (x + w > kViewWidth - 10) {
-            x = 14;
-            y += line_h;
-            if (y + line_h > kViewHeight) break;
+        const int x = 10 + static_cast<int>(i % static_cast<std::size_t>(columns)) * tile_w;
+        const int y = top + static_cast<int>(i / static_cast<std::size_t>(columns)) * tile_h;
+        if (y + tile_h > kViewHeight) break;
+        canvas.fill(x + 1, y + 1, x + tile_w - 2, y + tile_h - 2, raster::kPanel);
+        canvas.text(x + 8, y + 6, std::to_string(i), e.mask == 0U ? raster::kGrid : raster::kAccent, text);
+        if (e.mask == 0U) continue;
+        for (std::size_t bit = 0U; bit < kLayer.size(); ++bit) {
+            const int left = x + tile_w - 10 - 16 * static_cast<int>(kLayer.size() - bit);
+            canvas.fill(left, y + 6, left + 12, y + 18, (e.mask >> bit & 1U) != 0U ? kLayer[bit] : raster::kGrid);
         }
-        canvas.text(x, y, cell, e.mask == 0U ? raster::kDim : kGood, small);
-        x += w;
+        canvas.text(x + 8, y + 10 + 9 * text, "BONE " + std::to_string(e.bone), raster::kLabel, text);
+        if (tile_h > 14 + 27 * text) canvas.text(x + 8, y + 12 + 19 * text, "SHAPE " + std::to_string(e.shape), kGood, text);
     }
     return canvas.take();
 }
@@ -1164,8 +1191,8 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
         const auto* linked_item = find_link(kind, entry.id);
         if (linked_item != nullptr && linked_item->preview != nullptr &&
             linked_item->preview->available()) {
-            draw_texture_fit(canvas, *linked_item->preview,
-                             x - half, y - half, x + half, y + half);
+            (void)draw_texture_fit(canvas, *linked_item->preview,  // the fitted box is not needed here
+                                   x - half, y - half, x + half, y + half);
             outline(canvas, x - half, y - half, x + half, y + half,
                     raster::kAccent);
         } else {

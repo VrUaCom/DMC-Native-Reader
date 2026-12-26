@@ -25,20 +25,16 @@ When an older evidence document conflicts with current code or `STATUS.md`, the 
 
 Historical evidence remains authoritative for the build/revision it originally documented.
 
+## For users
+
+- [`guide/README.md`](guide/README.md): the guide with pictures; [`guide/README.uk.md`](guide/README.uk.md): українською.
+- [`guide/TOOLS.md`](guide/TOOLS.md): every button, menu entry, command and repository tool.
+- [`port/FORMATS.md`](port/FORMATS.md): the state of every format.
+
 ## Current releases
 
-### Android
-
-- **v68 / 1.0.41**
-- promoted to `main` on 2026-09-26
-- release notes: [`releases/android-v68-1.0.41.md`](releases/android-v68-1.0.41.md)
-
-### Windows
-
-- **v1.0.0 Preview**
-- public technical preview
-- older capability baseline than Android v68
-- Windows parity work must not be represented as released until a newer Windows artifact is published
+1.1.0 for Android, Windows, Linux, macOS and iOS: `releases/*-1.1.0.md`. The accepted Android baseline is
+[v68 / 1.0.41](releases/android-v68-1.0.41.md).
 
 ## Naming policy
 
