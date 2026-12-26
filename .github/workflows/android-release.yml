@@ -3,7 +3,8 @@ name: Android release
 # Publishes an installable Android APK as a GitHub release. The release tag
 # is android-v<versionCode>-<versionName> from app/build.gradle.kts and needs
 # release notes at docs/releases/<tag>.md; adding or editing those notes on a
-# pushed branch (or running the workflow by hand) publishes that commit. The
+# pushed branch (or running the workflow by hand) publishes that commit, once:
+# a published release is never replaced. The
 # APK is the debug build signed with the repository's stable test signer
 # (keys/dmc-native-reader-test.jks), so it installs over earlier test builds.
 # Production signing stays external.
@@ -94,8 +95,9 @@ jobs:
           sha256sum "$APK" | tee "$APK.sha256"
           NOTES="docs/releases/${TAG}.md"
           test -f "$NOTES"
+          # What is published stays as people downloaded it: a new build is a new version.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$APK.sha256" --clobber
+            echo "$TAG: already published, left as it is"
           else
             gh release create "$TAG" "$APK" "$APK.sha256" \
               --title "DMC Native Reader for Android — ${NAME}" \

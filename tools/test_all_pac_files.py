@@ -144,6 +144,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=30, help="Per-file timeout in seconds")
     parser.add_argument("--out-json", type=str, default="build_release/pac_test_results.json", help="Output JSON path")
     parser.add_argument("--out-md", type=str, default="docs/port/PAC_COMPREHENSIVE_TEST_REPORT.md", help="Output Markdown report path")
+    parser.add_argument("folders", nargs="+", help="Folders with the .pac files of your own copy of the game")
     args = parser.parse_args()
 
     cli_path = find_cli_binary()
@@ -153,11 +154,7 @@ def main():
     print(f"Using CLI binary: {cli_path}")
 
     # Discover PAC files
-    search_dirs = [
-        "/Users/mariayavdoshnyak/orca/projects/dmc3-clean-engine-mac/assets/void",
-        "/Users/mariayavdoshnyak/Desktop/Dante Awakening Dirty Room.app/Contents/Resources",
-        "/Users/mariayavdoshnyak/Library/CloudStorage/GoogleDrive-rusak.viktor.vr@gmail.com/Mi unidad/DMC Rengine/DMC HD Vanilla/GData afs",
-    ]
+    search_dirs = args.folders
 
     discovered = []
     seen = set()
