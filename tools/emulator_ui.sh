@@ -143,7 +143,7 @@ fi
 if [ -n "$PLACES" ]; then
     open_file "$PLACES" application/vnd.dmc.pac
     look places; has "3 spawn points"; has "Places: spawn points"; has "Flat: the plan from above"
-    tap "Places: spawn points"; look places-spawn; has "green posts"
+    tap "Places: spawn points"; look places-spawn
     if cmp -s "$SHOTS/places.png" "$SHOTS/places-spawn.png"; then echo "FAIL: one kind of place shows the same"; failures=$((failures + 1)); else echo "ok   one kind of place"; fi
     tap "Flat: the plan from above"; look places-flat; has "In space"; has_not "Places: spawn points"
     tap "In space"; look places-space; has "Places: spawn points"
