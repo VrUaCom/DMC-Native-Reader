@@ -295,6 +295,7 @@ ImagePreview render_plan(std::span<const Marker> markers, std::string_view title
                 const auto [ax, ay] = to_px(m.points[i]);
                 const auto [bx, by] = to_px(m.points[(i + 1U) % m.points.size()]);
                 canvas.line(ax, ay, bx, by, color);
+                canvas.line(ax + 1, ay + 1, bx + 1, by + 1, color);  // still there in a smaller window
             }
             Vec3 centre{};
             for (const auto& p : m.points) { centre.x += p.x / 4.0F; centre.z += p.z / 4.0F; }

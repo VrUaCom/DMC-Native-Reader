@@ -3,9 +3,9 @@
 # on the screen (uiautomator): the files panel (☰) with its two views, and the
 # bar of view tools. Run it after emulator_smoke.sh, which installs the app.
 #
-#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac] [lights.lig]
+#   tools/emulator_ui.sh <archive.pac> <model.mod> <pictures dir> [adb serial] [room.pac] [lights.lig] [stNNNcfg.pac]
 set -uo pipefail
-ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"; LIGHTS="${6:-}"
+ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"; LIGHTS="${6:-}"; PLACES="${7:-}"
 ADB="adb -s ${SERIAL}"
 PACKAGE=com.dmcrengine.nativereader
 failures=0
@@ -136,6 +136,17 @@ if [ -n "$LIGHTS" ]; then
     if cmp -s "$SHOTS/light-first.png" "$SHOTS/light-second.png"; then echo "FAIL: the next light shows the same"; failures=$((failures + 1)); else echo "ok   another light"; fi
     HOLD=900 tap "Lights: with"; look light-list; has "Light 1 (chosen)"; has "Fades out at (the sphere)"
     $ADB shell input keyevent BACK; sleep 2; look light-back; tap "Lights: with"; look lights-alone
+fi
+
+# A stage configuration: its places kind by kind, flat and in space again, and
+# a file of it.
+if [ -n "$PLACES" ]; then
+    open_file "$PLACES" application/vnd.dmc.pac
+    look places; has "3 spawn points"; has "Places: spawn points"; has "Flat: the plan from above"
+    tap "Places: spawn points"; look places-spawn; has "green posts"
+    if cmp -s "$SHOTS/places.png" "$SHOTS/places-spawn.png"; then echo "FAIL: one kind of place shows the same"; failures=$((failures + 1)); else echo "ok   one kind of place"; fi
+    tap "Flat: the plan from above"; look places-flat; has "In space"; has_not "Places: spawn points"
+    tap "In space"; look places-space; has "Places: spawn points"
 fi
 
 # A base room kept by a version before (its own file and names) comes back, and
