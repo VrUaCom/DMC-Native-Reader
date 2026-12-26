@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "dmc_rengine/formats/mod.hpp"
+#include "dmcresource/file_links.h"
 #include "dmcresource/archive_entry.h"
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/effect_bank.h"
@@ -325,6 +326,14 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         std::vector<std::size_t> model_entry;
         std::vector<std::optional<std::size_t>> texture_for_model;
         std::vector<Session::MotionPayload> motions;
+        // Who belongs to whom, for file_links.h: entries, and slots of the archive.
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> cloth_pairs;
+        std::vector<std::pair<std::size_t, std::size_t>> shadow_pairs;
+        struct HitFiles final {
+            std::size_t model{};
+            std::uint32_t attacks{}, shapes{};
+        };
+        std::optional<HitFiles> hit_files;
 
         for (std::size_t index = 0U; index < entries.size(); ++index) {
             const auto& entry = entries[index];
@@ -848,6 +857,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                         }
                     }
                     if (nodes > 0U) {
+                        cloth_pairs.emplace_back(*entry.slot, *clt_slot);
                         ++report.cloth_parts;
                         report.detail_attachments += " cloth slot" + std::to_string(*entry.slot) +
                             "<-clt" + std::to_string(*clt_slot) + "(" + std::to_string(nodes) +
@@ -1175,6 +1185,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                 binding.rig = rigs[*owner];
                 binding.hulls = std::move(*hulls);
                 assembled->shadow_bindings.push_back(std::move(binding));
+                shadow_pairs.emplace_back(*source, index);
                 ++report.shadows_bound;
                 report.detail_attachments += " " + entry.name + "->" + model_names[*owner];
             }
@@ -1209,6 +1220,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                 }
                 if (!owner || node_count[*owner] == 0U) continue;
                 auto binding = std::make_shared<collision::CollisionBinding>();
+                hit_files = {model_entry[*owner], *index_entry->slot, *shapes_entry.slot};
                 binding->name = index_entry->name + "+" + shapes_entry.name;
                 binding->attacks = collision::parse_attack_index(
                     std::span<const std::uint8_t>{index_entry->bytes->data(), index_entry->bytes->size()});
@@ -1474,6 +1486,41 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         // profiles remain effect-free until their provider is reversed.
         assembled->script_effect_bridge.prepare = motion::install_effect_bindings;
         assembled->children = pac.children;
+        {
+            // Only files that lie in the archive itself: those are listed.
+            const auto child_at = [&](std::optional<std::uint32_t> slot) {
+                for (std::size_t i = 0U; slot && i < assembled->children.size(); ++i)
+                    if (slot_of(assembled->children[i]) == slot) return static_cast<int>(i);
+                return -1;
+            };
+            const auto child_of = [&](std::size_t entry) {
+                const auto& e = entries[entry];
+                return e.archive == 0U && e.container.empty() ? child_at(e.slot) : -1;
+            };
+            auto& links = assembled->links;
+            for (std::size_t part = 0U; part < model_entry.size() && part < texture_for_model.size(); ++part)
+                if (texture_for_model[part]) file_links::add(links, child_of(model_entry[part]), child_of(*texture_for_model[part]), "its textures", "wears these textures");
+            for (const auto& [model, shadow] : shadow_pairs) file_links::add(links, child_of(model), child_of(shadow), "its shadow", "casts this shadow");
+            for (const auto& [model, cloth] : cloth_pairs) file_links::add(links, child_at(model), child_at(cloth), "how its loose parts hang and swing", "hangs and swings by these settings");
+            if (assembled->coat_states != nullptr && assembled->coat_part && *assembled->coat_part < model_entry.size())
+                file_links::add(links, child_of(model_entry[*assembled->coat_part]), child_at(motion::kPlayerCoatStatesSlot), "how it hangs in each move", "hangs by these settings");
+            if (hit_files) {
+                file_links::add(links, child_of(hit_files->model), child_at(hit_files->attacks), "its attacks", "attacks by this list");
+                file_links::add(links, child_of(hit_files->model), child_at(hit_files->shapes), "its hit shapes", "hits and is hit with these shapes");
+            }
+            for (std::size_t part = 0U; part < assembled->composite_parts.size() && part < model_entry.size(); ++part) {
+                const auto& placement = assembled->composite_parts[part].placement;
+                if (placement.resolved && placement.host_part_index < model_entry.size())
+                    file_links::add(links, child_of(model_entry[placement.host_part_index]), child_of(model_entry[part]), "hangs from it", "carries it");
+            }
+            if (!model_entry.empty()) {
+                const std::size_t body = std::min(assembled->enemy_body_part.value_or(0U), model_entry.size() - 1U);
+                const int owner = child_of(model_entry[body]);
+                for (const auto& script : assembled->motion_scripts) file_links::add(links, owner, child_at(script.archive_slot), "its actions", "acts by this script");
+                for (const auto& m : assembled->motion_library)
+                    if (m.pack_slot >= 0) file_links::add(links, owner, child_at(static_cast<std::uint32_t>(m.pack_slot)), "its motions", "moves by these motions");
+            }
+        }
         // Children keep the offsets module_archive validated against the
         // source archive. Carry that archive's span separately: inspection.root
         // is the composed model (single MOD keeps its own span), and must not

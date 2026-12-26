@@ -168,6 +168,7 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     add(menu.rows, Companion::OpenFile, "Open / replace resource");
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
     if (open) add(menu.rows, Companion::Preflight, "File check\xE2\x80\xA6");
+    if (!file_links::related(session).empty()) add(menu.rows, Companion::BelongsWith, "Belongs with\xE2\x80\xA6");
     // One browser for the archive the scene came from.
     if (facts.files_button) {
         // ☰ lists them.
@@ -250,6 +251,15 @@ ActionOutcome run_companion_action(Session* session, int id) noexcept {
     // The action works on the stage companions of the file it was picked for.
     if (session != nullptr) set_active_slot(slot_for(session));
     const auto picked = static_cast<Companion>(id);
+    if (picked == Companion::BelongsWith) {
+        ActionOutcome out;
+        if (session == nullptr || file_links::related(session).empty()) return out;
+        file_links::hold(*session);
+        out.ok = true;
+        out.step = ShellStep::ShowMarkerCard;
+        out.marker = file_links::kMarker;
+        return out;
+    }
     if (picked == Companion::CutsceneSound || picked == Companion::CutsceneMovie || picked == Companion::CutsceneSubtitles) {
         ActionOutcome out;
         out.ok = demo::is_demo(session);

@@ -61,6 +61,8 @@ enum class Companion : int {
     StageGameCamera = 33,
     // rows: what can be said of the file before the game takes it (preflight.h)
     Preflight = 34,
+    // The other files of its archive a file belongs with (file_links.h).
+    BelongsWith = 35,
 };
 
 // What only the shell knows.

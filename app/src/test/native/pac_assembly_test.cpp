@@ -1,4 +1,6 @@
 #include <algorithm>
+#include "dmcresource/file_links.h"
+#include "dmcresource/spider/companion_menu.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/part_attachment.h"
 #include "dmcresource/pac_assembly.h"
@@ -677,6 +679,28 @@ int main() {
     assert(assembled_open.as == act::OpenedAs::AssembledPac && assembled_open.session != nullptr);
     assert(assembled_open.title == "pl_test.pac \u00b7 assembled");
     assert(assembled_open.session->motion_library.size() == 1U && !assembled_open.room_effects);
+    {
+        // Files that belong together lead to each other (file_links.h).
+        auto& archive = *assembled_open.session;
+        archive.links.clear();
+        dmcresource::file_links::add(archive.links, 0, 1, "its motions", "moves by these motions");
+        dmcresource::file_links::add(archive.links, 0, 1, "its motions", "moves by these motions");
+        dmcresource::file_links::add(archive.links, 0, 0, "itself", "itself");
+        assert(archive.links.size() == 1U && dmcresource::file_links::archive_text(&archive).find("its motions") != std::string::npos);
+        const auto model = dmcresource::open_session_child(&archive, 0), motion_file = dmcresource::open_session_child(&archive, 1), third = dmcresource::open_session_child(&archive, 2);
+        const auto from_model = dmcresource::file_links::related(model.get()), from_motion = dmcresource::file_links::related(motion_file.get());
+        assert(from_model.size() == 1U && from_model[0].words == "its motions" && from_motion.size() == 1U && from_motion[0].words == "moves by these motions");
+        assert(dmcresource::file_links::related(third.get()).empty() && dmcresource::file_links::related(&archive).empty() && model->group == motion_file->group);
+        // From the menu to the card to the other file, and on from there.
+        const auto shown = act::run_companion_action(motion_file.get(), static_cast<int>(act::Companion::BelongsWith));
+        assert(shown.step == act::ShellStep::ShowMarkerCard && shown.marker == dmcresource::file_links::kMarker);
+        const auto card = act::marker_card(shown.marker);
+        assert(card.title.starts_with("Belongs with") && card.actions.size() == 1U);
+        std::unique_ptr<dmcresource::Session> next;
+        assert(act::run_marker_card_action(shown.marker, card.actions[0].id, &next).step == act::ShellStep::OpenSession && next && next->renderable);
+        assert(dmcresource::file_links::related(next.get()).size() == 1U);
+        assert(!act::run_marker_card_action(shown.marker, 1999, &next).ok && act::run_marker_card_action(shown.marker, 0, &next).ok);
+    }
     const auto plain_open = act::open_resource("mot.pac", motions_only.data(), motions_only.size());
     assert(plain_open.as == act::OpenedAs::Plain && plain_open.title == "mot.pac");
     assert(plain_open.session != nullptr && plain_open.session->health.worst() == dmcresource::file_health::Level::fine);

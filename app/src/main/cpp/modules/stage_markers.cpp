@@ -220,15 +220,21 @@ ImagePreview render_plan(std::span<const Marker> markers, std::string_view title
     {
         int x = 16;
         const int y = 12 + 7 * scale + 8;
-        std::vector<std::pair<Kind, std::size_t>> counts;
+        struct Row final {
+            std::string_view meaning;
+            Rgb color;
+            std::size_t count;
+        };
+        std::vector<Row> counts;
         for (const auto& m : markers) {
-            auto it = std::find_if(counts.begin(), counts.end(), [&](const auto& e) { return e.first == m.source; });
-            if (it == counts.end()) counts.emplace_back(m.source, 1U);
-            else ++it->second;
+            const std::string_view meaning = m.meaning != nullptr ? m.meaning : kind_meaning(m.source);
+            const auto it = std::ranges::find(counts, meaning, &Row::meaning);
+            if (it == counts.end()) counts.push_back({meaning, m.meaning != nullptr ? m.color : kind_color(m.source), 1U});
+            else ++it->count;
         }
-        for (const auto& [kind, count] : counts) {
-            const auto text = std::to_string(count) + " " + kind_meaning(kind);
-            canvas.fill(x, y, x + 5 * scale, y + 5 * scale, rgb(kind_color(kind)));
+        for (const auto& [meaning, color, count] : counts) {
+            const auto text = std::to_string(count) + " " + std::string{meaning};
+            canvas.fill(x, y, x + 5 * scale, y + 5 * scale, rgb(color));
             x = canvas.text(x + 7 * scale, y, text, raster::kDim, std::max(1, scale - 1)) + 6 * scale;
         }
     }

@@ -46,6 +46,7 @@ enum class Tool : int {
     light_before = 31,    // light_scene::step(-1)
     light_next = 32,      // light_scene::step(+1)
     places = 33,          // place_scene::next_view
+    flat = 34,            // flat_view::toggle, then the session is shown anew
 };
 
 // What only the shell knows: what its view shows now.

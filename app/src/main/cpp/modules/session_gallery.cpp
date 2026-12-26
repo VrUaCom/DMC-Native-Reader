@@ -279,18 +279,19 @@ std::size_t session_child_count(const Session* session) noexcept {
     return session->children.size();
 }
 
+std::string child_title_in_words(const ChildResource& child) {
+    // "#0 · PTX · 162 KiB" says its kind in words too.
+    constexpr std::string_view dot = " \xC2\xB7 ";
+    const auto from = child.title.starts_with('#') ? child.title.find(dot) : std::string::npos;
+    const auto to = from == std::string::npos ? from : child.title.find(dot, from + dot.size());
+    if (to == std::string::npos || !child.probe.recognized) return child.title;
+    const auto kind = child.title.substr(from + dot.size(), to - from - dot.size());
+    return child.title.substr(0, from + dot.size()) + spider::labelled(child.probe.format, kind) + child.title.substr(to);
+}
+
 std::string session_child_title(const Session* session, int index) {
     if (!valid_child(session, index)) return {};
-    if (!session->uv_gallery) {
-        // "#0 · PTX · 162 KiB" says its kind in words too.
-        const auto& child = session->children[static_cast<std::size_t>(index)];
-        constexpr std::string_view dot = " \xC2\xB7 ";
-        const auto from = child.title.starts_with('#') ? child.title.find(dot) : std::string::npos;
-        const auto to = from == std::string::npos ? from : child.title.find(dot, from + dot.size());
-        if (to == std::string::npos || !child.probe.recognized) return child.title;
-        const auto kind = child.title.substr(from + dot.size(), to - from - dot.size());
-        return child.title.substr(0, from + dot.size()) + spider::labelled(child.probe.format, kind) + child.title.substr(to);
-    }
+    if (!session->uv_gallery) return child_title_in_words(session->children[static_cast<std::size_t>(index)]);
     const auto& map = session->uv_gallery->maps[index];
     return "UV · Slot " + std::to_string(map.texture_slot) + " · " +
            uv_map_proportion(map) + " · " +
@@ -366,7 +367,19 @@ std::unique_ptr<Session> open_files_view(const Session* session) {
     return files;
 }
 
+namespace {
+std::unique_ptr<Session> open_child_alone(const Session* parent, int index);
+}
+
+// Every file opened from its archive leads to those it belongs with.
 std::unique_ptr<Session> open_session_child(const Session* parent, int index) {
+    auto child = open_child_alone(parent, index);
+    if (child != nullptr && !parent->uv_gallery) file_links::join(*parent, index, child.get());
+    return child;
+}
+
+namespace {
+std::unique_ptr<Session> open_child_alone(const Session* parent, int index) {
     if (!valid_child(parent, index)) return nullptr;
     if (!parent->uv_gallery) {
         const auto& child = parent->children[static_cast<std::size_t>(index)];
@@ -434,4 +447,5 @@ std::unique_ptr<Session> open_session_child(const Session* parent, int index) {
     session->detail = session_child_title(parent, index);
     return session;
 }
+}  // namespace
 }  // namespace dmcresource

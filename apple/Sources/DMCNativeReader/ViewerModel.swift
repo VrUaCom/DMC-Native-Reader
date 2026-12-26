@@ -195,6 +195,15 @@ final class ViewerModel: ObservableObject {
         show(previous)
     }
 
+    /// The 2D / 3D button: the plan from above or the scene, the same file.
+    func toggleFlat() {
+        guard let session else { return }
+        let line = takeString(dmc_flat_view(session.handle))
+        keepList = true
+        show(session)
+        message = line
+    }
+
     func show(_ next: ReaderSession) {
         // The picture is known before the camera resets: resetting it asks
         // for a frame, and a picture session draws none.

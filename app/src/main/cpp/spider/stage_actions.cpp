@@ -93,6 +93,8 @@ constexpr int kCardOpenFile = 1;
 constexpr int kCardClose = 2;
 constexpr int kCardGameCamera = 3;
 constexpr int kCardGoTo = 4;
+// The files of a "Belongs with" card: this and the file's number in its group.
+constexpr int kLinkFirst = 1000;
 
 // The spawn point (POS record) the stage's view starts at; -1 the first.
 std::atomic<int> g_start_spawn{-1};
@@ -230,6 +232,12 @@ ActionOutcome hold_view(const Session* session, int width, int height, float yaw
 
 MarkerCard marker_card(int marker) {
     MarkerCard card;
+    if (marker >= file_links::kMarker) {
+        auto list = file_links::card();
+        card.title = std::move(list.title);
+        for (auto& [file, label] : list.files) card.actions.push_back({kLinkFirst + file, std::move(label)});
+        return card;
+    }
     if (marker >= place_scene::kFirstMarker) {
         const auto config = place_scene::held();
         const auto index = static_cast<std::size_t>(marker - place_scene::kFirstMarker);
@@ -269,6 +277,14 @@ MarkerCard marker_card(int marker) {
 
 ActionOutcome run_marker_card_action(int marker, int id, std::unique_ptr<Session>* opened) noexcept {
     try {
+        if (marker >= file_links::kMarker) {
+            if (id < kLinkFirst) return outcome(true);
+            std::string title;
+            auto file = file_links::open(id - kLinkFirst, &title);
+            if (file == nullptr || opened == nullptr) return outcome(false, ShellStep::None, "Could not open the file");
+            *opened = std::move(file);
+            return outcome(true, ShellStep::OpenSession, {}, -1, std::move(title));
+        }
         if (marker >= place_scene::kFirstMarker && id != kCardOpenFile) {
             const auto text = id == kCardGoTo ? place_scene::turn_about() : std::string{};
             if (id != kCardGoTo) place_scene::release();

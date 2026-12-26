@@ -32,6 +32,7 @@
 
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/environment_collision.h"
+#include "dmcresource/flat_view.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/session_lock.h"
 #include "dmcresource/stage_room.h"
@@ -1942,6 +1943,13 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_tiltCamera(JNIEnv* env, jclass, ji
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_turnFilter(JNIEnv* env, jclass) {
     try { return utf(env, dmcresource::spider::turn_filter()); } catch (...) { return nullptr; }
+}
+
+// The 2D / 3D button (flat_view.h); the session is then shown anew.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_flatView(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::flat_view::toggle(from_handle(handle))); } catch (...) { return nullptr; }
 }
 
 // The Places button of a stage configuration (place_scene.h).

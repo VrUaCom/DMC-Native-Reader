@@ -4,6 +4,7 @@
 #include <span>
 #include <string>
 
+#include "dmcresource/file_links.h"
 #include "dmcresource/file_health.h"
 #include "dmcresource/pac_assembly.h"
 #include "dmcresource/slot_inflate.h"
@@ -86,6 +87,7 @@ OpenedResource open_bytes(std::string_view name, const std::uint8_t* bytes, std:
 OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
     auto out = open_bytes(name, bytes, size);
     receive_file(out.session.get(), name, bytes, size);
+    file_links::complete(out.session.get());
     return out;
 }
 
