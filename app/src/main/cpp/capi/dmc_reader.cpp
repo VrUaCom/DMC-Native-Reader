@@ -29,6 +29,7 @@
 #include "dmcresource/motion/enemy_effects.h"
 #include "dmcresource/motion/part_attachment.h"
 #include "dmcresource/pac_assembly.h"
+#include "dmcresource/flat_view.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/session_lock.h"
 #include "dmcresource/composite_placement.h"
@@ -406,6 +407,12 @@ char* dmc_lights_view(dmc_session* session) {
     try {
         const std::lock_guard lock{api_mutex()};
         return copy_string(dmcresource::light_scene::next_view(core(session)));
+    } catch (...) { return copy_string(""); }
+}
+char* dmc_flat_view(dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::flat_view::toggle(core(session)));
     } catch (...) { return copy_string(""); }
 }
 char* dmc_places_view(dmc_session* session) {

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/flat_view.h"
 #include "dmcresource/place_scene.h"
 #include "dmcresource/spider/about.h"
 #include "dmcresource/decode_pipeline.h"
@@ -346,6 +347,11 @@ int main() {
         assert(act::run_marker_card_action(marker, card.actions[1].id, &opened).ok && opened && opened->places->config);
         const auto text = dmcresource::spider::about_text(scene.get(), "st100cfg.pac");
         assert(text.find("- 2 spawn points: green posts") != std::string::npos);
+        // Flat and back: the same file, its plan a picture that can be saved.
+        assert(flat_view::available(scene.get()) && flat_view::toggle(scene.get()).starts_with("Flat"));
+        assert(!scene->renderable && act::export_image_size(scene.get()).first == 1080 && flat_view::on(scene.get()));
+        assert(flat_view::toggle(scene.get()) == "In space" && scene->renderable && !scene->image_preview.available());
+        assert(!flat_view::available(nullptr));
         // A place far away does not stretch the floor.
         auto wide = *places.config;
         const auto before = place_scene::extent(wide);

@@ -929,9 +929,21 @@ struct MarkerCardSheet: View {
                 }
             }
             .font(.system(.callout, design: .monospaced))
+            // Three fit in a row; a list of files stands one under another.
+            if card.buttons.count > 3 || card.rows.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(card.buttons) { button in
+                            Button(button.label) { model.runCard(button: button) }
+                        }
+                    }
+                }
+            }
             HStack {
-                ForEach(card.buttons) { button in
-                    Button(button.label) { model.runCard(button: button) }
+                if card.buttons.count <= 3, !card.rows.isEmpty {
+                    ForEach(card.buttons) { button in
+                        Button(button.label) { model.runCard(button: button) }
+                    }
                 }
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)

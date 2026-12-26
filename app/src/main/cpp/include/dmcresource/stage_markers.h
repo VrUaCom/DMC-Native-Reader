@@ -49,6 +49,7 @@ struct Marker final {
     // What the held marker's card and its Info show, in order.
     std::vector<std::pair<std::string, std::string>> fields;
     Rgb color;
+    const char* meaning{};  // in the plan's legend; null: its kind's
 
     // The fields as "name: value" lines.
     [[nodiscard]] std::string description() const;

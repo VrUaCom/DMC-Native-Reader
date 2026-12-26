@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "dmcresource/demo_session.h"
+#include "dmcresource/flat_view.h"
 #include "dmcresource/game_lights.h"
 #include "dmcresource/light_scene.h"
 #include "dmcresource/motion/motion_player.h"
@@ -259,7 +260,8 @@ std::string about_text(const Session* session, std::string_view name) {
     const auto bar = tool_bar(session, {});
     const auto has = [&bar](Tool tool) { return std::ranges::any_of(bar, [tool](const ToolButton& b) { return b.id == tool; }); };
     out += "\nON THE SCREEN\n";
-    if (demo::is_demo(session)) out += "The cutscene, with the game's own camera.\n";
+    if (flat_view::on(session)) out += "Its plan: seen straight from above, X to the right and Z down.\n";
+    else if (demo::is_demo(session)) out += "The cutscene, with the game's own camera.\n";
     else if (session->stage != nullptr) out += "The stage in 3D.\n";
     else if (session->lights != nullptr && session->lights->file != nullptr) out += session->places->config != nullptr ? "The stage's plan in 3D: a ball at each lamp, and the floor as the lamps light it.\n" : "The lights in 3D: a ball at each lamp, a ring as far as it reaches, the floor as they light it.\n";
     else if (session->places->config != nullptr) out += "The places in 3D, over a floor with the stage's coordinates.\n";
@@ -275,6 +277,13 @@ std::string about_text(const Session* session, std::string_view name) {
             if (const auto n = place_scene::count(*config, kind); n > 0U)
                 out += "- " + place_scene::counted(kind, n) + ": " + std::string{place_scene::drawn_as(kind)} + "\n";
 
+    if (const auto pairs = file_links::archive_text(session); !pairs.empty()) out += "\nWHAT BELONGS TOGETHER\n" + pairs;
+    if (const auto files = file_links::related(session); !files.empty()) {
+        out += "\nBELONGS WITH\n";
+        for (const auto& file : files) out += "- " + file.title + ": " + file.words + "\n";
+        can.emplace_back("go to them: \xE2\x8B\xAE, Belongs with");
+    }
+    if (flat_view::available(session)) can.emplace_back("press 2D / 3D to see it flat from above or in space");
     if (session->renderable) can.emplace_back("turn, move and zoom the view");
     if (motion::has_motion(session) || !session->motion_library.empty()) can.emplace_back("play its motions and step through their frames");
     if (session->sound_bytes != nullptr) can.emplace_back("listen to it");

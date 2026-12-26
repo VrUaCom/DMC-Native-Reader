@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "dmcresource/file_links.h"
 #include "dmcresource/file_health.h"
 #include "dmcresource/preflight.h"
 #include "dmcresource/composite_model.h"
@@ -113,6 +114,16 @@ struct Session {
     std::shared_ptr<light_scene::State> lights{std::make_shared<light_scene::State>()};
     // A stage configuration opened as a scene: its places (place_scene.h).
     std::shared_ptr<place_scene::State> places{std::make_shared<place_scene::State>()};
+    // Shown flat, as its plan (flat_view.h).
+    bool flat{};
+    // An archive: which of its files belong together (file_links.h), and the
+    // group its opened files share, made when the first is opened.
+    std::vector<FileLink> links;
+    mutable std::shared_ptr<const FileGroup> link_group;
+    mutable std::map<int, int> link_places;
+    // A file opened from such an archive: its group and its place in it.
+    std::shared_ptr<const FileGroup> group;
+    int group_file{-1};
     // A scene of lights or places: its floor is not the game's, it stands in no room.
     [[nodiscard]] bool plan_scene() const noexcept { return lights->file != nullptr || places->config != nullptr; }
 
@@ -412,6 +423,8 @@ struct CompositePartState final {
     const Session* session, int part_index) noexcept;
 [[nodiscard]] std::size_t session_child_count(const Session* session) noexcept;
 [[nodiscard]] std::string session_child_title(const Session* session, int index);
+// "#0 · Texture set (PTX) · 162 KiB".
+[[nodiscard]] std::string child_title_in_words(const ChildResource& child);
 [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> session_child_preview_size(
     const Session* session, int index) noexcept;
 // PTX previews are borrowed. Generated previews use caller-owned scratch only.

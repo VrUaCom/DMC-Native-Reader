@@ -184,6 +184,7 @@ public final class MainActivity extends Activity {
     private Button lightBeforeButton;
     private Button lightNextButton;
     private Button placesButton;
+    private Button flatButton;
     private Button gameCameraButton;
     private HorizontalScrollView effectModeScroll;
     private LinearLayout effectModeBar;
@@ -571,6 +572,7 @@ public final class MainActivity extends Activity {
             case 31: return lightBeforeButton;
             case 32: return lightNextButton;
             case 33: return placesButton;
+            case 34: return flatButton;
             default: return null;
         }
     }
@@ -936,6 +938,13 @@ public final class MainActivity extends Activity {
         lightBeforeButton.setOnClickListener(v -> stepLights(-1));
         lightNextButton = makeSquareButton("\u25B6", "The next light", 18f);
         lightNextButton.setOnClickListener(v -> stepLights(1));
+        flatButton = makeSquareButton("2D", "Flat: the plan from above", 16f);
+        flatButton.setOnClickListener(v -> {
+            if (session == 0) return;
+            final String line = NativeBridge.flatView(session);
+            activateSession(session, titleView.getText().toString());
+            if (line != null && !line.isEmpty()) notice(line, Toast.LENGTH_SHORT);
+        });
         placesButton = makeSquareButton("\ud83d\udccd", "Places", 18f);
         placesButton.setOnClickListener(v -> {
             if (session == 0) return;
@@ -2842,8 +2851,14 @@ public final class MainActivity extends Activity {
                 .setTitle(card.title)
                 .setMessage(body.toString());
         final NativeMenu buttons = card.actions;
-        if (buttons != null) {
-            for (int i = 0; i < buttons.ids.length && i < 2; ++i) {
+        if (buttons != null && buttons.ids.length > 3 || buttons != null && card.names.length == 0) {
+            // A list to choose from, such as the files a file belongs with.
+            builder.setItems(buttons.labels, (d, which) -> {
+                answered[0] = true;
+                handleOutcome(NativeBridge.runMarkerCardAction(marker, buttons.ids[which]));
+            });
+        } else if (buttons != null) {
+            for (int i = 0; i < buttons.ids.length && i < 3; ++i) {
                 final int id = buttons.ids[i];
                 final android.content.DialogInterface.OnClickListener click = (d, w) -> {
                     answered[0] = true;

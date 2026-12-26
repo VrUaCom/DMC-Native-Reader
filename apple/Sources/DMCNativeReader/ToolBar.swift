@@ -63,6 +63,7 @@ extension ViewerModel {
         case Int(DMC_TOOL_FOCUS_LOCK): focusLock()
         case Int(DMC_TOOL_LEVEL): levelCamera()
         case Int(DMC_TOOL_LIGHTS): cameraStep(session.flatMap { dmc_lights_view($0.handle) })
+        case Int(DMC_TOOL_FLAT): toggleFlat()
         case Int(DMC_TOOL_PLACES): cameraStep(session.flatMap { dmc_places_view($0.handle) })
         case Int(DMC_TOOL_LIGHT_BEFORE): cameraStep(session.flatMap { dmc_lights_step($0.handle, -1) })
         case Int(DMC_TOOL_LIGHT_NEXT): cameraStep(session.flatMap { dmc_lights_step($0.handle, 1) })
@@ -160,7 +161,7 @@ struct ToolBar: View {
         Int(DMC_TOOL_GAME_CAMERA): "video", Int(DMC_TOOL_INFO): "info.circle",
         Int(DMC_TOOL_CAMERA_MODE): "camera.viewfinder", Int(DMC_TOOL_PICTURE): "camera", Int(DMC_TOOL_FOCUS_NEAR): "minus.magnifyingglass",
         Int(DMC_TOOL_FOCUS_FAR): "plus.magnifyingglass", Int(DMC_TOOL_FOCUS_LOCK): "lock",
-        Int(DMC_TOOL_LIGHTS): "lightbulb", Int(DMC_TOOL_PLACES): "mappin.and.ellipse", Int(DMC_TOOL_LIGHT_BEFORE): "chevron.left", Int(DMC_TOOL_LIGHT_NEXT): "chevron.right",
+        Int(DMC_TOOL_LIGHTS): "lightbulb", Int(DMC_TOOL_PLACES): "mappin.and.ellipse", Int(DMC_TOOL_FLAT): "map", Int(DMC_TOOL_LIGHT_BEFORE): "chevron.left", Int(DMC_TOOL_LIGHT_NEXT): "chevron.right",
         Int(DMC_TOOL_CAMERA_SETTINGS): "slider.horizontal.3",
     ]
 }

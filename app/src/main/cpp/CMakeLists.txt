@@ -151,6 +151,8 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/format_charts.cpp
     modules/light_scene.cpp
     modules/place_scene.cpp
+    modules/flat_view.cpp
+    modules/file_links.cpp
     modules/scene_grid.cpp
     modules/collision_shapes.cpp
     modules/collision_debug.cpp
