@@ -309,6 +309,9 @@ private:
     std::vector<std::string> children_;
     std::map<std::size_t, std::shared_ptr<RgbaPicture>> thumbnails_;
     std::optional<RgbaPicture> picture_;  // a texture session's own picture
+    dmc_picture_view picture_view_{};     // how it is enlarged
+    std::chrono::steady_clock::time_point picture_clicked_{};
+    void picture_size(float size[4]) const;
     int health_{};
     std::string health_report_;
 

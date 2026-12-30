@@ -53,6 +53,7 @@
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
 #include "dmcresource/view_renderer.h"
+#include "dmcresource/picture_view.h"
 #include "dmcresource/view_gesture.h"
 #include "dmcresource/stage_markers.h"
 #include "dmcresource/stage_slot.h"
@@ -264,6 +265,22 @@ dmcresource::Session::SpanSource child_span_source(const dmcresource::Session& p
     return out;
 }
 
+}  // namespace
+
+namespace {
+namespace flat = dmcresource::picture_view;
+flat::State flat_state(const dmc_picture_view& v) {
+    return {v.zoom, v.pan_x, v.pan_y, v.fingers, v.mid_x, v.mid_y, v.span, v.strayed, v.down_at, v.tap_at, v.tap_x, v.tap_y};
+}
+// One step on the caller's state.
+template <typename Step>
+bool flat_step(dmc_picture_view* state, const float* size, Step&& step) {
+    if (state == nullptr || size == nullptr) return false;
+    auto s = flat_state(*state);
+    const bool changed = step(s, flat::Size{size[0], size[1]}, flat::Size{size[2], size[3]});
+    *state = {s.zoom, s.pan_x, s.pan_y, s.fingers, s.mid_x, s.mid_y, s.span, s.strayed, s.down_at, s.tap_at, s.tap_x, s.tap_y};
+    return changed;
+}
 }  // namespace
 
 extern "C" {
@@ -1424,6 +1441,39 @@ bool dmc_view_twist(dmc_view* view, float radians, bool room_shown) {
     if (!dmcresource::view_gesture::twist(o, radians, room_shown)) return false;
     store(*view, o);
     return true;
+}
+
+void dmc_picture_place(const dmc_picture_view* state, const float size[4], float rect[4]) {
+    if (size == nullptr || rect == nullptr) return;
+    const auto r = flat::place(state != nullptr ? flat_state(*state) : flat::State{}, {size[0], size[1]}, {size[2], size[3]});
+    rect[0] = r.x;
+    rect[1] = r.y;
+    rect[2] = r.width;
+    rect[3] = r.height;
+}
+
+bool dmc_picture_zoom(dmc_picture_view* state, float factor, float x, float y, const float size[4]) {
+    return flat_step(state, size, [&](auto& s, auto view, auto picture) { return flat::zoom_at(s, factor, x, y, view, picture); });
+}
+
+bool dmc_picture_move(dmc_picture_view* state, float dx, float dy, const float size[4]) {
+    return flat_step(state, size, [&](auto& s, auto view, auto picture) { return flat::move(s, dx, dy, view, picture); });
+}
+
+bool dmc_picture_toggle(dmc_picture_view* state, float x, float y, const float size[4]) {
+    return flat_step(state, size, [&](auto& s, auto view, auto picture) { return flat::toggle(s, x, y, view, picture); });
+}
+
+bool dmc_picture_touch(dmc_picture_view* state, int phase, int64_t changed, const dmc_finger* fingers, size_t finger_count,
+                       double seconds, float density, const float size[4]) {
+    if (phase < 0 || phase > 3 || (fingers == nullptr && finger_count != 0U)) return false;
+    try {
+        std::vector<dmcresource::spider::touch::Finger> on;
+        for (size_t i = 0; i < finger_count; ++i) on.push_back({fingers[i].id, fingers[i].x, fingers[i].y});
+        return flat_step(state, size, [&](auto& s, auto view, auto picture) {
+            return flat::touch(s, static_cast<dmcresource::spider::touch::Phase>(phase), changed, on, seconds, density, view, picture);
+        });
+    } catch (...) { return false; }
 }
 
 float dmc_pinch_zoom(float touch_zoom, float scale) { return dmcresource::view_gesture::pinch_zoom(touch_zoom, scale); }

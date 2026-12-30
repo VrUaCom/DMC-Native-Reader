@@ -79,7 +79,24 @@ void App::reset_view() {
     frame_dirty_ = dirty_ = true;
 }
 
+void App::picture_size(float size[4]) const {
+    size[0] = static_cast<float>(view_rect_.w);
+    size[1] = static_cast<float>(view_rect_.h);
+    size[2] = picture_ ? static_cast<float>(picture_->width) : 0.0F;
+    size[3] = picture_ ? static_cast<float>(picture_->height) : 0.0F;
+}
+
 void App::click(int x, int y) {
+    if (picture_) {
+        // Two clicks: the picture fills the view there, or is whole again.
+        const auto now = std::chrono::steady_clock::now();
+        const bool second = now - picture_clicked_ < std::chrono::milliseconds(400);
+        picture_clicked_ = second ? std::chrono::steady_clock::time_point{} : now;
+        float size[4];
+        picture_size(size);
+        if (second) dirty_ |= dmc_picture_toggle(&picture_view_, static_cast<float>(x - view_rect_.x), static_cast<float>(y - view_rect_.y), size);
+        return;
+    }
     float fx = 0, fy = 0;
     if (!session_ || picture_ || !to_frame(x, y, &fx, &fy)) return;
     int width = 0, height = 0;
@@ -1374,7 +1391,12 @@ void App::draw_view() {
         }
         canvas_.text(view_rect_.x + 20, y + 16, "Open a file, or drop one here.", kAccent);
     } else if (picture_) {
-        canvas_.picture(fit(view_rect_, picture_->width, picture_->height), picture_->width, picture_->height, picture_->rgba.data(), true);
+        float size[4], at[4]{};
+        picture_size(size);
+        dmc_picture_place(&picture_view_, size, at);
+        canvas_.picture({view_rect_.x + static_cast<int>(std::lround(at[0])), view_rect_.y + static_cast<int>(std::lround(at[1])),
+                         static_cast<int>(std::lround(at[2])), static_cast<int>(std::lround(at[3]))},
+                        picture_->width, picture_->height, picture_->rgba.data(), true);
     } else {
         if (frame_dirty_ && !recording_) {
             int width = 0, height = 0;
@@ -1758,8 +1780,14 @@ void App::mouse_moved(int x, int y) {
     const auto dx = static_cast<float>(x - drag_.x), dy = static_cast<float>(y - drag_.y);
     drag_.x = x;
     drag_.y = y;
-    if (!session_ || picture_) return;
-    if (drag_.pan && !dmc_camera_mode()) {
+    if (picture_) {
+        float size[4];
+        picture_size(size);
+        dirty_ |= dmc_picture_move(&picture_view_, dx, dy, size);
+        return;
+    }
+    if (!session_) return;
+    if ((drag_.pan || has(kBitUvMapView)) && !dmc_camera_mode()) {
         dmc_view_pan(&view_, dx, dy, view_rect_.w, view_rect_.h);
     } else if (drag_.twist || drag_.pan) {
         // The turn of the pointer around the middle of the view.
@@ -1805,7 +1833,13 @@ void App::wheel(int x, int y, float steps, bool control) {
     if (!panels_.empty() && panel_rect_.contains(x, y)) { panels_.back().scroll -= static_cast<int>(steps * 66.0F); return; }
     if (files_rect_.contains(x, y)) { files_scroll_ -= static_cast<int>(steps * 92.0F); return; }
     if (strip_rect_.contains(x, y)) { strip_scroll_ -= static_cast<int>(steps * 118.0F); return; }
-    if (!session_ || picture_ || !view_rect_.contains(x, y)) return;
+    if (!session_ || !view_rect_.contains(x, y)) return;
+    if (picture_) {
+        float size[4];
+        picture_size(size);
+        dmc_picture_zoom(&picture_view_, std::pow(1.2F, steps), static_cast<float>(x - view_rect_.x), static_cast<float>(y - view_rect_.y), size);
+        return;
+    }
     if (control) {
         // Moves the camera itself (Android's hold-and-slide), slower the
         // closer it is to what it looks at.

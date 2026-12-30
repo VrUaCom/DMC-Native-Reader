@@ -558,10 +558,18 @@ struct ContentView: View {
                     .allowsHitTesting(false)
                 if model.shownDirectly && !model.isPicture {
                     EmptyView()
+                } else if model.isPicture, let image = model.image {
+                    // A flat picture, whole or enlarged; close up its own pixels show.
+                    let rect = model.pictureRect(in: geometry.size)
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .interpolation(rect.width >= CGFloat(image.width) ? .none : .high)
+                        .frame(width: max(1, rect.width), height: max(1, rect.height))
+                        .position(x: rect.midX, y: rect.midY)
                 } else if let image = model.image {
                     Image(decorative: image, scale: 1)
                         .resizable()
-                        .interpolation(model.isPicture ? .none : .high)
+                        .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                 } else if model.drawsNothing && !model.thumbnails.isEmpty {
                     thumbnailGrid
@@ -570,6 +578,7 @@ struct ContentView: View {
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
             .overlay {
                 if let opening = model.opening {
                     VStack(spacing: 8) {
@@ -591,7 +600,7 @@ struct ContentView: View {
             .overlay { if let finder = model.viewfinder { viewfinderView(finder, in: geometry.size) } }
             #if os(iOS)
             // The gestures are the core's (Touch.swift); the dials stay above them.
-            .overlay { if model.has3D, !model.flying { TouchSurface(model: model) } }
+            .overlay { if model.isPicture || (model.has3D && !model.flying) { TouchSurface(model: model) } }
             .overlay { TouchReadoutView() }
             #endif
             .overlay(alignment: .bottom) {
@@ -615,7 +624,16 @@ struct ContentView: View {
             }
             .contentShape(Rectangle())
             #if os(macOS)
-            .onHover { ScrollOverView.inside = $0 }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    ScrollOverView.inside = true
+                    ScrollOverView.pointer = point
+                case .ended:
+                    ScrollOverView.inside = false
+                    ScrollOverView.pointer = nil
+                }
+            }
             .gesture(orbit)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0))
                 .onEnded { value in
@@ -624,6 +642,7 @@ struct ContentView: View {
             .simultaneousGesture(SpatialTapGesture().onEnded {
                 if model.inCameraMode { model.focus(at: $0.location) } else { model.click(at: $0.location) }
             })
+            .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { if model.isPicture { model.togglePicture(at: $0.location) } })
             .simultaneousGesture(magnify)
             .simultaneousGesture(twist)
             #endif
@@ -649,6 +668,10 @@ struct ContentView: View {
                 let last = track.dragLast ?? .zero
                 track.dragLast = value.translation
                 let dx = Float(value.translation.width - last.width), dy = Float(value.translation.height - last.height)
+                if model.isPicture || model.isFlat {
+                    track.panned = true
+                    return model.panView(dx: dx, dy: dy)
+                }
                 #if os(macOS)
                 if NSEvent.modifierFlags.contains(.option) {
                     track.panned = true
@@ -691,6 +714,15 @@ struct ContentView: View {
     private var magnify: some Gesture {
         MagnificationGesture()
             .onChanged { scale in
+                if model.isPicture {
+                    let last = track.zoomStart ?? 1
+                    track.zoomStart = Float(scale)
+                    #if os(macOS)
+                    return model.zoomPicture(by: Float(scale) / max(0.01, last), at: ScrollOverView.pointer)
+                    #else
+                    return model.zoomPicture(by: Float(scale) / max(0.01, last))
+                    #endif
+                }
                 if track.zoomStart == nil { model.claimCutsceneCamera() }
                 let start = track.zoomStart ?? model.camera.zoom
                 if track.zoomStart == nil { track.zoomStart = start }
@@ -968,14 +1000,15 @@ struct MarkerCardSheet: View {
 @MainActor
 enum ScrollOverView {
     static var inside = false
+    static var pointer: CGPoint?
     private static var monitor: Any?
 
     static func install(model: ViewerModel) {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak model] event in
-            guard let model, inside, model.has3D else { return event }
+            guard let model, inside, model.has3D || model.isPicture else { return event }
             model.scrolled(dx: Float(event.scrollingDeltaX), dy: Float(event.scrollingDeltaY),
-                           precise: event.hasPreciseScrollingDeltas, control: event.modifierFlags.contains(.control))
+                           precise: event.hasPreciseScrollingDeltas, control: event.modifierFlags.contains(.control), at: pointer)
             return nil
         }
     }

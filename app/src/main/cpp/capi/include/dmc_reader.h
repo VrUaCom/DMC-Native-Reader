@@ -490,6 +490,26 @@ float dmc_dolly_step(float dolly, float amount, float limit);
 float dmc_angle_delta(float from, float to);
 /* Two fingers turned: with the room drawn the model turns in it, else the view. */
 bool dmc_view_twist(dmc_view* view, float radians, bool room_shown);
+/* A flat picture (a font, a texture, a page): all zero shows it whole. It is
+ * enlarged about a point, moved, and never leaves the view. Everything in the
+ * view's pixels from its top left; `size`: view width and height, picture
+ * width and height. Each step says whether anything changed. */
+typedef struct dmc_picture_view {
+    float zoom, pan_x, pan_y;
+    int32_t fingers; /* the touch under way */
+    float mid_x, mid_y, span, strayed;
+    double down_at, tap_at;
+    float tap_x, tap_y;
+} dmc_picture_view;
+/* Where it is drawn: x, y, width, height. */
+void dmc_picture_place(const dmc_picture_view* state, const float size[4], float rect[4]);
+bool dmc_picture_zoom(dmc_picture_view* state, float factor, float x, float y, const float size[4]);
+bool dmc_picture_move(dmc_picture_view* state, float dx, float dy, const float size[4]);
+/* A double click: filling the view about that point, or whole again. */
+bool dmc_picture_toggle(dmc_picture_view* state, float x, float y, const float size[4]);
+/* Fingers: one moves, two enlarge, two taps toggle (as dmc_touch_send). */
+bool dmc_picture_touch(dmc_picture_view* state, int phase, int64_t changed, const dmc_finger* fingers, size_t finger_count,
+                       double seconds, float density, const float size[4]);
 /* A pinch by `scale` since the touch began at `touch_zoom`: the new zoom,
  * within DMC_ZOOM_MIN..DMC_ZOOM_MAX. */
 #define DMC_ZOOM_MIN 0.15f

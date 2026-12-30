@@ -177,6 +177,7 @@ public final class DmcRenderView extends View {
     private boolean roomCollisionVisible;
     private boolean hierarchyAvailable;
     private boolean staticImagePreview;
+    private double[] pictureView = new double[12];  // how the flat picture is enlarged (the core's)
     private long lastRenderMs;
 
     // MOT playback: frames are MOT timeline units, 60 per second in DMC3.
@@ -595,6 +596,7 @@ public final class DmcRenderView extends View {
         }
 
         staticImagePreview = true;
+        pictureView = new double[12];
         lastRenderMs = SystemClock.uptimeMillis();
         invalidate();
     }
@@ -1323,6 +1325,7 @@ public final class DmcRenderView extends View {
 
     private String subtitle;
     private float[] subtitleStyle;
+    private final Paint pixelPaint = new Paint();  // no smoothing
     private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // The core's viewfinder over the view: {shown, frame x, y, w, h, grid
@@ -1453,20 +1456,15 @@ public final class DmcRenderView extends View {
         }
         if (bitmap == null || bitmap.isRecycled()) return;
 
-        final float sx = (float) getWidth() / (float) bitmap.getWidth();
-        final float sy = (float) getHeight() / (float) bitmap.getHeight();
-        final float scale = Math.min(sx, sy);
-        final float drawWidth = bitmap.getWidth() * scale;
-        final float drawHeight = bitmap.getHeight() * scale;
-        final float left = (getWidth() - drawWidth) * 0.5f;
-        final float top = (getHeight() - drawHeight) * 0.5f;
-        canvas.drawBitmap(bitmap, null,
-                new RectF(left, top, left + drawWidth, top + drawHeight), paint);
+        final float[] at = NativeBridge.picturePlace(pictureView, getWidth(), getHeight(), bitmap.getWidth(), bitmap.getHeight());
+        if (at == null) return;
+        // Close up a picture's own pixels are what one looks for.
+        canvas.drawBitmap(bitmap, null, new RectF(at[0], at[1], at[0] + at[2], at[1] + at[3]),
+                at[2] >= 3.0f * bitmap.getWidth() ? pixelPaint : paint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (staticImagePreview) return true;
-        if (flyMode && sticks) return onFlyTouch(event);
+        if (flyMode && sticks && !staticImagePreview) return onFlyTouch(event);
         final int phase;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -1484,6 +1482,12 @@ public final class DmcRenderView extends View {
             fingers[3 * i + 2] = event.getY(i);
         }
         final android.util.DisplayMetrics glass = getResources().getDisplayMetrics();
+        if (staticImagePreview) {
+            if (bitmap != null && !bitmap.isRecycled() && NativeBridge.pictureTouch(pictureView, phase,
+                    event.getPointerId(event.getActionIndex()), fingers, event.getEventTime() / 1000.0, glass.density,
+                    getWidth(), getHeight(), bitmap.getWidth(), bitmap.getHeight())) invalidate();
+            return true;
+        }
         fillTouchView();
         final float[] events = NativeBridge.touchSend(touch, session, phase, event.getPointerId(event.getActionIndex()), fingers,
                 event.getEventTime() / 1000.0, getWidth(), getHeight(), glass.density, Math.max(1.0f, glass.xdpi) / 25.4f,

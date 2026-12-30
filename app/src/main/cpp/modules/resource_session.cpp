@@ -495,7 +495,9 @@ std::unique_ptr<Session> session_from_child(const ChildResource& child) {
                      (session->stage != nullptr || stage_room::is_stage_session(*session) ||
                       session->hits != nullptr || session->plan_scene() || room != nullptr),
         .breakable = session->stage != nullptr ? session->stage->broken != nullptr
-                                               : (room != nullptr && !session->plan_scene() && room->broken != nullptr),
+                                               // The base room round a model: only to put it together again.
+                                               : (session->renderable && room != nullptr && !session->plan_scene() && room->broken != nullptr &&
+                                                  (stage_room::broken() || stage_room::is_stage_session(*session))),
         .broken = stage_room::broken(),
         .game_camera = session->stage != nullptr && !demo::is_demo(session) &&
                        stage_markers::current_matches(session->stage->name) &&
@@ -2755,9 +2757,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     if (!view.uv_layout) {
         const auto table = light_scene::lights(&session);
         const auto shown = light_scene::view(&session);
-        // Those of the base room only while it is drawn.
-        const bool placed = session.lights->file != nullptr || session.stage != nullptr || out->room != nullptr;
-        if (placed && table != nullptr && shown != light_scene::View::hidden) {
+        if (table != nullptr && shown != light_scene::View::hidden) {
             const int selected = session.lights->selected;
             auto lamps = light_scene::overlay(*table, shown, selected, session.lights->file != nullptr,
                                               session.lights->around ? &*session.lights->around : nullptr);

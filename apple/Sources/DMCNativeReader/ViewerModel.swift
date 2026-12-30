@@ -16,6 +16,10 @@ final class ViewerModel: ObservableObject {
     /// The view's Metal layer (PresentSurface) frames may go straight to.
     weak var presentLayer: CAMetalLayer?
     @Published private(set) var isPicture = false
+    /// A UV map: a canvas, moved and enlarged, not turned.
+    var isFlat: Bool { session?.state.contains(.uvMapView) ?? false }
+    /// How a flat picture is enlarged and moved (the core's rules).
+    @Published private(set) var pictureView = dmc_picture_view()
     @Published private(set) var healthLevel = 0
     @Published var message: String?
     /// Not published: no view shows it, and publishing it rebuilt the whole
@@ -209,6 +213,7 @@ final class ViewerModel: ObservableObject {
         // for a frame, and a picture session draws none.
         let picture = next.picture()
         isPicture = picture != nil
+        pictureView = dmc_picture_view()
         image = picture.flatMap(Self.cgImage)
         shownDirectly = false
         session = next
@@ -267,22 +272,70 @@ final class ViewerModel: ObservableObject {
         requestFrame()
     }
 
+    /// The view's and the picture's size, in points and pixels.
+    private var pictureSizes: [Float] {
+        [Float(viewSize.width), Float(viewSize.height), Float(image?.width ?? 0), Float(image?.height ?? 0)]
+    }
+
+    /// Where the flat picture is drawn in a view of this size.
+    func pictureRect(in size: CGSize) -> CGRect {
+        var sizes = pictureSizes
+        sizes[0] = Float(size.width)
+        sizes[1] = Float(size.height)
+        var state = pictureView
+        var rect = [Float](repeating: 0, count: 4)
+        dmc_picture_place(&state, sizes, &rect)
+        return CGRect(x: CGFloat(rect[0]), y: CGFloat(rect[1]), width: CGFloat(rect[2]), height: CGFloat(rect[3]))
+    }
+
+    /// Enlarges the flat picture about a point of the view (its middle without one).
+    func zoomPicture(by factor: Float, at point: CGPoint? = nil) {
+        var state = pictureView
+        let at = point ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        if dmc_picture_zoom(&state, factor, Float(at.x), Float(at.y), pictureSizes) { pictureView = state }
+    }
+
+    func movePicture(dx: Float, dy: Float) {
+        var state = pictureView
+        if dmc_picture_move(&state, dx, dy, pictureSizes) { pictureView = state }
+    }
+
+    /// Filling the view about that point, or whole again.
+    func togglePicture(at point: CGPoint) {
+        var state = pictureView
+        if dmc_picture_toggle(&state, Float(point.x), Float(point.y), pictureSizes) { pictureView = state }
+    }
+
+    /// Fingers on the flat picture, in points.
+    func touchPicture(phase: Int, changed: Int64, fingers: [dmc_finger], seconds: Double) {
+        var state = pictureView
+        _ = dmc_picture_touch(&state, Int32(phase), changed, fingers, fingers.count, seconds, 1, pictureSizes)
+        pictureView = state
+    }
+
     /// Zooms the view by `factor` (within the core's limits).
     func zoom(by factor: Float) {
-        guard session != nil, !isPicture else { return }
+        if isPicture { return zoomPicture(by: factor) }
+        guard session != nil else { return }
         camera.zoom = dmc_pinch_zoom(camera.zoom, factor)
     }
 
     /// The view slides by dx, dy points (the core's limits).
     func panView(dx: Float, dy: Float) {
-        guard session != nil, !isPicture, !dmc_camera_mode() else { return }
+        if isPicture { return movePicture(dx: dx, dy: dy) }
+        guard session != nil, !dmc_camera_mode() else { return }
         camera.pan(dx: dx, dy: dy, width: Int(viewSize.width), height: Int(viewSize.height))
     }
 
     /// The wheel or a two-finger scroll over the view: a trackpad slides it,
     /// a wheel zooms, either with ⌃ moves the camera itself.
-    func scrolled(dx: Float, dy: Float, precise: Bool, control: Bool) {
-        guard session != nil, !isPicture else { return }
+    func scrolled(dx: Float, dy: Float, precise: Bool, control: Bool, at point: CGPoint? = nil) {
+        if isPicture {
+            if precise && !control { movePicture(dx: dx, dy: dy) }
+            else { zoomPicture(by: pow(1.2, max(-5, min(5, precise ? dy / 20 : dy))), at: point) }
+            return
+        }
+        guard session != nil else { return }
         if control { moveCamera(steps: precise ? dy / 20 : dy) }
         else if precise { panView(dx: dx, dy: dy) }
         else { zoom(by: pow(1.1, max(-5, min(5, dy)))) }

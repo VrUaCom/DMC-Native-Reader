@@ -316,8 +316,40 @@ void made_files(const fs::path& root) {
         assert(tool("Exit") && !dmc_camera_mode() && !tool("Picture"));
 
         // Bounds and normals change the picture; Info goes to a text file.
+        assert(!tool("Bounds") && tool("Wire"));  // they come with the wireframe
         for (const char* button : {"Bounds", "Normals"}) assert(tool(button) && app.message().ends_with("shown") && tool(button) && app.message().ends_with("hidden"));
+        assert(tool("Wire") && !tool("Normals"));
         assert(tool("Info") && app.choose("Save as text...") && host.saved.extension() == ".txt" && fs::file_size(host.saved) > 20U && tool("Info"));
+
+        // A flat picture: the wheel enlarges, a drag moves, two clicks show it whole; no button of a scene.
+        {
+            const fs::path page = root / "page.txt";
+            {
+                std::ofstream text(page);
+                for (int i = 0; i < 200; ++i) text << "ROOM " << i << " made here for the page to be full of words\n";
+            }
+            app.open(page);
+            app.tick(0.016F);
+            const auto shown = [&] {
+                app.tick(0.016F);
+                const Canvas& c = app.canvas();
+                return std::vector<std::uint32_t>(c.data(), c.data() + c.width() * (c.height() - 140));
+            };
+            const auto whole = shown();
+            assert(!tool("Fly") && !tool("Break") && !tool("Photo") && !tool("Lights"));
+            app.wheel(500, 400, 5.0F);
+            const auto close = shown();
+            assert(close != whole);
+            app.mouse_down(MouseButton::Left, 500, 400, false, false);
+            app.mouse_moved(560, 340);
+            app.mouse_up(MouseButton::Left, 560, 340);
+            assert(shown() != close);
+            for (int i = 0; i < 2; ++i) {
+                app.mouse_down(MouseButton::Left, 500, 400, false, false);
+                app.mouse_up(MouseButton::Left, 500, 400);
+            }
+            assert(shown() == whole);
+        }
 
         // A light file: its buttons, and the list of its lights.
         assert(!tool("Light +"));

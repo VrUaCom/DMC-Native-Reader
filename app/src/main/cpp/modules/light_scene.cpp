@@ -189,16 +189,10 @@ std::shared_ptr<const std::vector<std::uint8_t>> g_held_bytes;
 std::shared_ptr<const stage_markers::StageConfig> config_of(const Session& session) {
     const auto config = stage_markers::current(slot_for(&session));
     if (config == nullptr || config->lights == nullptr) return nullptr;
-    std::string stage;
-    if (session.stage != nullptr) {
-        stage = session.stage->name;
-    } else {
-        // A model in the base room; a file that is a room itself stands in none.
-        const auto room = stage_room::current();
-        if (room == nullptr || !session.renderable || session.hits != nullptr || stage_room::is_stage_session(session)) return nullptr;
-        stage = room->name;
-    }
-    const int ours = stage_markers::stage_number(stage), theirs = stage_markers::stage_number(config->name);
+    // The base room a model stands in is only a place to look at it: its lamps
+    // are not the model's, and are seen in the stage's own file.
+    if (session.stage == nullptr) return nullptr;
+    const int ours = stage_markers::stage_number(session.stage->name), theirs = stage_markers::stage_number(config->name);
     if (ours >= 0 && theirs >= 0 && ours != theirs) return nullptr;
     return std::ranges::any_of(config->lights->records, &LightRecord::active) ? config : nullptr;
 }

@@ -23,7 +23,7 @@ std::string press_switch(const Session* session, Tool tool, RenderFlags* flags) 
     const RenderFlags flag = switched_flag(tool);
     if (session == nullptr || flags == nullptr || flag == 0U) return {};
     // The bar itself says which of them this file has.
-    if (std::ranges::none_of(tool_bar(session, {}), [tool](const ToolButton& b) { return b.id == tool; })) return {};
+    if (std::ranges::none_of(tool_bar(session, {.wireframe = true}), [tool](const ToolButton& b) { return b.id == tool; })) return {};
     *flags ^= flag;
     const bool on = (*flags & flag) != 0U;
     switch (tool) {

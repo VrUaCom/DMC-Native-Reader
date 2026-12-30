@@ -260,13 +260,13 @@ void others() {
     assert(asked == 1 && p.count(Act::camera_taken) == 1 && p.view.orbit.zoom == 2.0F && p.view.orbit.yaw < 1.0F && p.view.orbit.yaw > 0.0F);
     p.wait(0.2);
     p.up(1);
-    // The UV layout: nothing moves.
+    // The UV layout: a canvas, it slides and does not turn.
     p.surface.flat = true;
     const float yaw = p.view.orbit.yaw;
     p.down(1, 500, 1000);
     p.move({{1, {300, 0}}});
     p.up(1);
-    assert(p.view.orbit.yaw == yaw);
+    assert(p.view.orbit.yaw == yaw && p.view.orbit.pan_x < 0.0F);
     // The system took the touch away in the middle of a scrub.
     p.surface.flat = false;
     p.wait(1.0);

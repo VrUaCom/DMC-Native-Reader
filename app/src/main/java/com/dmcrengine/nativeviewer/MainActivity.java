@@ -636,6 +636,9 @@ public final class MainActivity extends Activity {
 
         parentButton.setVisibility(View.VISIBLE);
         setToolAvailable(moreButton, true);
+        // The photo camera is for a scene: a font or a texture has its own PNG button.
+        cameraModeButton.setVisibility(cameraUi || (hasSession && !blackWidowState.canPreviewImage && !blackWidowState.childBrowserMode)
+                ? View.VISIBLE : View.GONE);
 
         final boolean hierarchyAvailable = hasSession
                 && blackWidowState.canShowHierarchy

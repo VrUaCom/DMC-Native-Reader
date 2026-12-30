@@ -144,7 +144,9 @@ void switches() {
     const auto opened = open_session("a.mod", bytes.data(), bytes.size());
     assert(opened && opened->renderable);
     const Session& model = *opened;
-    const auto bar = spider::tool_bar(&model, {});
+    const auto bar = spider::tool_bar(&model, {.wireframe = true});
+    // Bounds and normals come with the wireframe.
+    assert(spider::tool_bar(&model, {}).size() + 2U == bar.size());
     int pressed = 0;
     for (const auto& button : bar) {
         const auto flag = spider::switched_flag(button.id);

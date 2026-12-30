@@ -58,9 +58,13 @@ cloth, hit shapes, motions and actions, and from each of them back.
 | hold on a joint | hold | what is there |
 | `0` | double tap | back to the start |
 
-The buttons below the view:
+A flat picture (a font, a texture, a page of text) is a canvas: the wheel or a pinch enlarges it, a drag moves it, a double click
+or double tap fills the view with it or shows it whole.
 
-- **Wire**: the triangles. **Bones**: the skeleton. **Bounds**, **Normals**: the model's box, the way its surface faces.
+The buttons below the view are only those this file has a use for:
+
+- **Wire**: the triangles. **Bones**: the skeleton. **Bounds**, **Normals**: the model's box, the way its surface faces;
+  they come with **Wire**.
 - **Shadow**: the shadow the game would cast. **Hits**, **Body**: what hits and what is hit, for characters and enemies.
 - **UV**: how the surface lies on each texture.
 
@@ -119,6 +123,7 @@ stages, stage collision, lights and places; **PNG** saves the map as a picture.
 A light file (`LIG2`) and `stNNNcfg.pac` show each lamp where it stands. **Lights** changes what is shown: how far each
 reaches, those for the stage, those for characters, the lamps alone, none. **Light -** and **Light +** go from one to the next.
 The white ball is lit as a character standing there would be.
+The room a character or a weapon stands in is only a place to look at it: its lamps show in the stage's own files.
 
 ![A chosen light](pictures/lights.png)
 

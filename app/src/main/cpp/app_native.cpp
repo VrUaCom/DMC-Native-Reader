@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <mutex>
 #include <unordered_set>
+#include "dmcresource/picture_view.h"
 #include "dmcresource/spider/picture_run.h"
 #include "dmcresource/spider/about.h"
 #include "dmcresource/spider/blender.h"
@@ -1858,6 +1859,53 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_touchScrub(JNIEnv*, jclass, jlong 
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_touchClear(JNIEnv*, jclass, jlong touch) {
     if (touch != 0) touch_state(touch)->recogniser.clear();
+}
+
+// A flat picture's place and touches (picture_view.h); `state` holds the
+// twelve numbers of picture_view::State between the calls.
+namespace {
+namespace flat = dmcresource::picture_view;
+constexpr jsize kFlatState = 12;
+bool read_flat(JNIEnv* env, jdoubleArray state, flat::State* out) {
+    if (state == nullptr || env->GetArrayLength(state) < kFlatState) return false;
+    jdouble v[kFlatState]{};
+    env->GetDoubleArrayRegion(state, 0, kFlatState, v);
+    const auto f = [&](int i) { return static_cast<float>(v[i]); };
+    *out = {f(0), f(1), f(2), static_cast<int>(v[3]), f(4), f(5), f(6), f(7), v[8], v[9], f(10), f(11)};
+    return true;
+}
+}  // namespace
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_picturePlace(JNIEnv* env, jclass, jdoubleArray state, jfloat width, jfloat height,
+                                                           jfloat picture_width, jfloat picture_height) {
+    flat::State held;
+    if (!read_flat(env, state, &held)) return nullptr;
+    const auto r = flat::place(held, {width, height}, {picture_width, picture_height});
+    const jfloat values[4]{r.x, r.y, r.width, r.height};
+    jfloatArray out = env->NewFloatArray(4);
+    if (out != nullptr) env->SetFloatArrayRegion(out, 0, 4, values);
+    return out;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_pictureTouch(JNIEnv* env, jclass, jdoubleArray state, jint phase, jint changed,
+                                                           jfloatArray on, jdouble seconds, jfloat density, jfloat width, jfloat height,
+                                                           jfloat picture_width, jfloat picture_height) {
+    flat::State held;
+    if (on == nullptr || phase < 0 || phase > 3 || !read_flat(env, state, &held)) return JNI_FALSE;
+    try {
+        std::vector<jfloat> raw(static_cast<std::size_t>(env->GetArrayLength(on)));
+        env->GetFloatArrayRegion(on, 0, static_cast<jsize>(raw.size()), raw.data());
+        std::vector<fingers::Finger> all;
+        for (std::size_t i = 0; i + 2U < raw.size(); i += 3U) all.push_back({static_cast<std::int64_t>(raw[i]), raw[i + 1U], raw[i + 2U]});
+        const bool shown = flat::touch(held, static_cast<fingers::Phase>(phase), changed, all, seconds, density, {width, height},
+                                       {picture_width, picture_height});
+        const jdouble v[kFlatState]{held.zoom, held.pan_x, held.pan_y, static_cast<jdouble>(held.fingers), held.mid_x, held.mid_y,
+                                    held.span, held.strayed, held.down_at, held.tap_at, held.tap_x, held.tap_y};
+        env->SetDoubleArrayRegion(state, 0, kFlatState, v);
+        return shown ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
 }
 
 // The gestures the user may switch off; an item's id is its bit.

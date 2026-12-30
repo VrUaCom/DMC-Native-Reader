@@ -195,6 +195,7 @@ void App::show(Session next, std::string title) {
     about_ = take(dmc_about_line(session_.get(), title_.c_str()));
 
     picture_.reset();
+    picture_view_ = {};
     int width = 0, height = 0;
     if (dmc_image_preview_size(session_.get(), &width, &height) && width > 0 && height > 0) {
         RgbaPicture picture{width, height, {}};

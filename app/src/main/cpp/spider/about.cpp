@@ -264,7 +264,7 @@ std::string about_text(const Session* session, std::string_view name) {
     }
 
     std::vector<std::string> can;
-    const auto bar = tool_bar(session, {});
+    const auto bar = tool_bar(session, {.wireframe = true});
     const auto has = [&bar](Tool tool) { return std::ranges::any_of(bar, [tool](const ToolButton& b) { return b.id == tool; }); };
     out += "\nON THE SCREEN\n";
     if (session->uv_gallery != nullptr) out += session->uv_map_index ? "One UV map over its texture.\n" : "The UV maps, one for each texture.\n";

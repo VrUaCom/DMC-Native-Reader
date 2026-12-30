@@ -36,7 +36,7 @@ struct State final {
     // The table's own bytes and name when it is a member of an opened archive.
     std::string member;
     std::shared_ptr<const std::vector<std::uint8_t>> bytes;
-    std::optional<View> view;  // none: a light file its reach, a stage its lamps, a cutscene or a model in its room nothing
+    std::optional<View> view;  // none: a light file its reach, a stage its lamps, a cutscene nothing
     int selected{-1};          // the record's index; -1: all
     // The light file's drawn scene (its session's own mesh), lit again when a
     // lamp is chosen from its card.
@@ -55,7 +55,7 @@ struct Member final {
 [[nodiscard]] std::optional<Member> find_member(std::string_view name, std::span<const std::uint8_t> archive);
 
 // The lights a session has: its own file's or archive's, those its stage's
-// configuration holds, or those of the base room a model stands in. Null: none.
+// configuration holds; never those of the base room a model stands in. Null: none.
 [[nodiscard]] std::shared_ptr<const game_lights::LightTable> lights(const Session* session);
 [[nodiscard]] View view(const Session* session) noexcept;
 // Whether the view shows this light (stage, models: those for them).

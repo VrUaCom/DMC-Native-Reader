@@ -63,7 +63,8 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
         add(Tool::wireframe, "W", "Wire", "Wireframe", has(Flag::CanInspectMeshes) ? "Meshes" : "", facts.wireframe);
     if ((view && has(Flag::CanShowHierarchy)) || has(Flag::CanInspectHierarchy))
         add(Tool::bones, "\xF0\x9F\xA6\xB4", "Bones", "Bones / hierarchy", has(Flag::CanInspectHierarchy) ? "Hierarchy" : "", facts.bones);
-    if (view && has(Flag::CanWireframe)) {
+    // Beside the wireframe, where they are read; or while one is on.
+    if (view && has(Flag::CanWireframe) && (facts.wireframe || facts.bounds || facts.normals)) {
         add(Tool::bounds, "\xE2\x96\xAD", "Bounds", "The model's bounds", "", facts.bounds);
         add(Tool::normals, "\xE2\x86\x97", "Normals", "The surfaces' normals", "", facts.normals);
     }
@@ -79,8 +80,10 @@ std::vector<ToolButton> tool_bar(const Session* session, const ToolFacts& facts)
     if (view && has(Flag::CanShowLights)) {
         const bool shown = light_scene::view(session) != light_scene::View::hidden;
         add(Tool::lights, "\xF0\x9F\x92\xA1", "Lights", "Lights: with how far each shines, the stage's, the characters', the lamps alone, off", "Lights", shown);
-        add(Tool::light_before, "\xE2\x97\x80", "Light -", "The light before");
-        add(Tool::light_next, "\xE2\x96\xB6", "Light +", "The next light");
+        if (shown) {
+            add(Tool::light_before, "\xE2\x97\x80", "Light -", "The light before");
+            add(Tool::light_next, "\xE2\x96\xB6", "Light +", "The next light");
+        }
     }
     if (view && flat_view::available(session)) {
         const bool flat = flat_view::on(session);

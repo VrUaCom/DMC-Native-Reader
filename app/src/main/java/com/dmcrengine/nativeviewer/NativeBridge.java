@@ -318,6 +318,11 @@ public final class NativeBridge {
     public static native String tiltCamera(int way);
     /** An eighth of a turn of the polarizer's ring; the line to show. */
     public static native String turnFilter();
+    /** Where a flat picture is drawn (picture_view.h): {x, y, width, height}. `state`: 12 numbers, all zero shows it whole. */
+    public static native float[] picturePlace(double[] state, float width, float height, float pictureWidth, float pictureHeight);
+    /** Fingers on a flat picture: one moves it, two enlarge it, a double tap fills the view or shows it whole. True: draw it. */
+    public static native boolean pictureTouch(double[] state, int phase, int changed, float[] fingers, double seconds, float density,
+                                              float width, float height, float pictureWidth, float pictureHeight);
     /** The light button's step (light_scene.h): with how far each shines, the lamps alone, hidden; the line to show. */
     public static native String lightsView(long handle);
     /** The next light (way 1) or the one before (-1), which the view turns about; the line to show. */

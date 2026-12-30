@@ -120,6 +120,7 @@ EXPECTED_CTESTS = (
     "video",
     "view_benchmark",
     "view_gesture",
+    "picture_view",
     "viewer_settings",
 )
 

@@ -104,6 +104,14 @@ final class TouchHostView: UIView {
             let at = item.touch.location(in: self)
             return dmc_finger(id: item.id, x: Float(at.x * scale), y: Float(at.y * scale))
         }
+        if model.isPicture {
+            // A flat picture has rules of its own (picture_view.h), in points.
+            let points = on.map { item -> dmc_finger in
+                let at = item.touch.location(in: self)
+                return dmc_finger(id: item.id, x: Float(at.x), y: Float(at.y))
+            }
+            return model.touchPicture(phase: phase, changed: changed, fingers: points, seconds: CACurrentMediaTime())
+        }
         var area = surface
         var camera = model.camera
         var count = 0
@@ -203,7 +211,6 @@ private let DMC_TOUCH_DOWN_PHASE = Int(DMC_TOUCH_DOWN), DMC_TOUCH_MOVE_PHASE = I
 private let DMC_TOUCH_UP_PHASE = Int(DMC_TOUCH_UP), DMC_TOUCH_CANCEL_PHASE = Int(DMC_TOUCH_CANCEL)
 
 extension ViewerModel {
-    var isFlat: Bool { session?.state.contains(.uvMapView) ?? false }
     var roomDrawn: Bool { roomName != nil && roomShown && !isFlat }
 
     /// What the core's recogniser asks for: Android's DmcRenderView.onTouchEvents.

@@ -2,7 +2,13 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
-## 2.0.0 candidate — in `main`, not released
+## 2.0.1 — for testing
+
+- fonts, textures and pages of text can be enlarged and moved, in every shell; UV maps move too;
+- the lamps of the base room are no longer shown round a character, an enemy or a weapon;
+- the tool bar has only the buttons a file has a use for.
+
+## 2.0.0 — for testing
 
 What is accepted and what is not: `docs/v2/ACCEPTANCE.md`.
 

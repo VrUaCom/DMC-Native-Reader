@@ -140,6 +140,7 @@ void Recogniser::end_readouts(std::vector<Event>* out) {
 
 std::vector<Event> Recogniser::touch(Phase phase, std::int64_t changed, std::span<const Finger> fingers, double seconds,
                                      const Surface& surface, const Host& host, View* view) {
+    if (phase != Phase::move) flat_count_ = 0U;
     std::vector<Event> out;
     if (view == nullptr) return out;
     if (phase == Phase::cancel || fingers.empty()) {
@@ -212,7 +213,10 @@ std::vector<Event> Recogniser::touch(Phase phase, std::int64_t changed, std::spa
     }
 
     if (phase == Phase::move) {
-        if (surface.flat) return out;
+        if (surface.flat) {
+            move_flat(fingers, surface, view, &out);
+            return out;
+        }
         if (fingers.size() >= 2U) {
             move_many(fingers, surface, host, view, &out);
         } else if (const Finger* f = find(fingers, turning_)) {
@@ -282,6 +286,31 @@ void Recogniser::move_one(const Finger& f, const Surface& surface, const Host& h
     }
     last_x_ = f.x;
     last_y_ = f.y;
+}
+
+// The UV layout: one finger moves it, two enlarge it about their middle.
+void Recogniser::move_flat(std::span<const Finger> fingers, const Surface& surface, View* view, std::vector<Event>* out) {
+    const std::size_t count = std::min<std::size_t>(fingers.size(), 2U);
+    if (count == 0U) return;
+    const float x = count == 2U ? (fingers[0].x + fingers[1].x) * 0.5F : fingers[0].x;
+    const float y = count == 2U ? (fingers[0].y + fingers[1].y) * 0.5F : fingers[0].y;
+    const float span = count == 2U ? std::max(1.0F, between(fingers[0], fingers[1])) : 0.0F;
+    if (flat_count_ == count) {
+        bool moved = view_gesture::pan(view->orbit, x - flat_x_, y - flat_y_, surface.width, surface.height);
+        if (count == 2U && flat_span_ > 0.0F && span != flat_span_) {
+            const float before = view->orbit.zoom;
+            view->orbit.zoom = view_gesture::pinch_zoom(before, span / flat_span_);
+            const float left = before > 0.0F ? 1.0F - view->orbit.zoom / before : 0.0F;
+            (void)view_gesture::pan(view->orbit, (x - static_cast<float>(surface.width) * 0.5F) * left,
+                                    (y - static_cast<float>(surface.height) * 0.5F) * left, surface.width, surface.height);
+            moved = true;
+        }
+        if (moved) out->push_back({.act = Act::moved});
+    }
+    flat_count_ = count;
+    flat_x_ = x;
+    flat_y_ = y;
+    flat_span_ = span;
 }
 
 void Recogniser::decide_pair(std::span<const Finger> fingers, const Surface& surface, const Host& host, View* view, std::vector<Event>* out) {

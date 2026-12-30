@@ -70,7 +70,7 @@ struct Surface final {
     float per_mm{6.3F};    // pixels per millimetre of the glass
     std::uint32_t allowed{kAllGestures};
     bool room_shown{};     // a twist turns the model in its room
-    bool flat{};           // the UV layout: nothing to move
+    bool flat{};           // the UV layout: a canvas, moved and enlarged
 };
 
 struct View final {
@@ -153,6 +153,7 @@ private:
     void decide_pair(std::span<const Finger> fingers, const Surface& surface, const Host& host, View* view, std::vector<Event>* out);
     void decide_triple(std::span<const Finger> fingers, const Surface& surface, std::vector<Event>* out);
     void move_one(const Finger& finger, const Surface& surface, const Host& host, View* view, std::vector<Event>* out);
+    void move_flat(std::span<const Finger> fingers, const Surface& surface, View* view, std::vector<Event>* out);
     void move_many(std::span<const Finger> fingers, const Surface& surface, const Host& host, View* view, std::vector<Event>* out);
     void move_dolly(std::span<const Finger> fingers, const Surface& surface, View* view, std::vector<Event>* out);
     void move_turn(std::span<const Finger> fingers, View* view, std::vector<Event>* out);
@@ -178,6 +179,8 @@ private:
 
     int count_{};
     float mid_x_{}, mid_y_{}, many_x_{}, many_y_{}, angle_{};
+    std::size_t flat_count_{};  // the UV layout: the fingers its middle and span are of
+    float flat_x_{}, flat_y_{}, flat_span_{};
     float shift_{};
     bool shift_taken_{};
     Pair pair_{Pair::normal};

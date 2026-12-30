@@ -529,6 +529,12 @@ void draw_uv_layout(std::span<const Vec2> coordinates,
         scale_y = aspect_v * scale;
         origin_x = static_cast<float>(image->width) * 0.5F - (min_u + max_u) * 0.5F * scale_x;
         origin_y = static_cast<float>(image->height) * 0.5F - (min_v + max_v) * 0.5F * scale_y;
+        // Moved like a model under two fingers (view_gesture::pan).
+        const float pixels = zoom * static_cast<float>(std::min(image->width, image->height)) / 2.96F;
+        if (std::isfinite(view.pan_x) && std::isfinite(view.pan_y)) {
+            origin_x -= std::clamp(view.pan_x * pixels, -1.0e5F, 1.0e5F);
+            origin_y += std::clamp(view.pan_y * pixels, -1.0e5F, 1.0e5F);
+        }
     }
     const auto map_uv = [&](float u, float v) -> P2 {
         return {origin_x + u * scale_x, origin_y + v * scale_y, 0.0F};
