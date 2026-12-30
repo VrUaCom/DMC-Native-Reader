@@ -5034,7 +5034,7 @@ public final class MainActivity extends Activity {
     private void joinScene(String link) {
         final String host = Uri.parse(link).getPath() == null ? "" : link.replaceFirst("^dmcreader://join/", "").replaceFirst("[:/].*$", "");
         new PanelBuilder().setTitle("Share a scene")
-                .setMessage("Join the Reader at " + host + "? Its scene is shown here, too, and this phone is its camera. "
+                .setMessage("The scene of the Reader at " + host + " will be shown here, too, and this phone is its camera. "
                         + "The name of the file open here and what you pick here go to it; files and pictures do not. "
                         + "Do it only with your own device's code.")
                 .setPositiveButton("Join", (d, w) -> {
