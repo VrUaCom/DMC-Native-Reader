@@ -131,7 +131,27 @@ void test_start(const blender::Handoff& handoff) {
 
 }  // namespace
 
+// A motion inside the robot's motion archive leads to that archive and to the
+// model that moves by it (file_links.h).
+void test_nested_links() {
+    const auto bytes = robot();
+    auto opened = dmcresource::spider::actions::open_resource("robot.pac", reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+    const auto motions = dmcresource::open_session_child(opened.session.get(), 2);
+    assert(motions && motions->children.size() == 2);
+    const auto motion = dmcresource::open_session_child(motions.get(), 1);
+    const auto with = dmcresource::file_links::related(motion.get());
+    assert(with.size() == 2 && with[0].words == "the archive it lies in" && with[1].words == "moves by these motions");
+    dmcresource::file_links::hold(*motion);
+    std::string title;
+    const auto model = dmcresource::file_links::open(with[1].file, &title);
+    assert(model && model->renderable && title.find("MOD") != std::string::npos);
+    // And back to that very motion.
+    const auto back = dmcresource::file_links::related(model.get());
+    assert(back.size() == 2 && back[0].words == "its motions" && dmcresource::file_links::open(back[0].file, &title));
+}
+
 int main() {
+    test_nested_links();
     test_png();
     test_start(test_model());
     std::puts("blender ok");

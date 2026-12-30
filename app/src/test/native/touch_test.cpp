@@ -281,6 +281,15 @@ void others() {
 }  // namespace
 
 int main() {
+    {
+        // Every gesture that may be switched off is in the list, once.
+        std::uint32_t all = 0;
+        for (const auto& [bit, words] : dmcresource::spider::touch::gesture_list()) {
+            assert((all & bit) == 0U && !words.empty());
+            all |= bit;
+        }
+        assert(all == dmcresource::spider::touch::kAllGestures);
+    }
     one_finger();
     two_fingers();
     more_fingers();

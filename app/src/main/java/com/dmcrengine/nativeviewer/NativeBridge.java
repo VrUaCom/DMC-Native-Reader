@@ -227,6 +227,9 @@ public final class NativeBridge {
     /** What the opened file is, in one plain line (spider/about.h). */
     public static native String aboutLine(long handle, String name);
 
+    /** The gestures the user may switch off: ids are bits of the mask, the message says what is always on. */
+    public static native NativeMenu gestureMenu();
+
     /** A phone as the camera (phone_camera.h): 0 off, 1 waiting, 2 asking, 3 connected, 4 silent, 5 ended. */
     public static native int phoneState();
     /** What to say now, and the buttons to send back. */

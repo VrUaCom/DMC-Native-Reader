@@ -50,6 +50,11 @@ enum Gesture : std::uint32_t {
     kAllGestures = (1U << 15U) - 1U
 };
 
+// Each with what it does, in the order of the Gestures window. One finger
+// turning the view and a pinch are always on.
+[[nodiscard]] std::vector<std::pair<Gesture, std::string>> gesture_list();
+inline constexpr const char* kGesturesAlways = "Always on: one finger turns the view, pinch zooms.";
+
 enum class Phase : int { down = 0, move = 1, up = 2, cancel = 3 };
 
 struct Finger final {

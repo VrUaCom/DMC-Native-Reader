@@ -93,7 +93,7 @@ final class TouchHostView: UIView {
         // An iPad's glass has 132 points an inch, an iPhone's about 160.
         let perInch: Float = traitCollection.userInterfaceIdiom == .pad ? 132 : 160
         return dmc_touch_surface(width: Int32(bounds.width * Platform.screenScale), height: Int32(bounds.height * Platform.screenScale),
-                                 density: scale, per_mm: perInch * scale / 25.4, allowed: UInt32(DMC_TOUCH_ALL),
+                                 density: scale, per_mm: perInch * scale / 25.4, allowed: Gestures.allowed,
                                  room_shown: model?.roomDrawn ?? false, flat: model?.isFlat ?? false)
     }
 

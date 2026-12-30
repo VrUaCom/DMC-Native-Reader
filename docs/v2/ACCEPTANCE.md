@@ -18,7 +18,7 @@ devices by a person, and none is recorded. The owner decides the release.
 | Requirement | Core | Windows | macOS | Linux | Android | iOS | What is missing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | V2-01 every resource opens | tests | tests | tests | tests | started | started | the whole game folder on each system; two enemy tables without a known meaning |
-| V2-02 links between resources | tests | tests | tests | tests | builds | builds | files inside nested archives |
+| V2-02 links between resources | tests | tests | tests | tests | builds | builds | a look at every kind of pair in the game folder |
 | V2-03 the route of every slot | tests | tests | tests | tests | builds | builds | comparison with the engine |
 | V2-04 free camera | tests | tests | tests | tests | started | started | hands on a real touch screen |
 | V2-05 a phone as the camera | tests | tests | tests | tests | started | builds | a real phone in a real Wi-Fi, with each system as the host |

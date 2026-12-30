@@ -9,6 +9,27 @@
 #include "dmcresource/spider/camera.h"
 
 namespace dmcresource::spider::touch {
+
+std::vector<std::pair<Gesture, std::string>> gesture_list() {
+    return {
+        {kPan, "Two fingers drag \xE2\x80\x94 pan the camera; pinch \xE2\x80\x94 zoom (zoom and lens shown)"},
+        {kDolly, "Hold one finger, slide another up / down on the other half \xE2\x80\x94 move the camera (distance shown)"},
+        {kTwist, "Two fingers twist \xE2\x80\x94 turn the model in the room (the view when there is no room)"},
+        {kClosePan, "Two fingers held together, dragged \xE2\x80\x94 move the camera up / down, left / right (no zoom)"},
+        {kTurn, "Hold one finger, twist two others round it \xE2\x80\x94 turn the camera round the model / centre"},
+        {kDoubleTap, "Double tap \xE2\x80\x94 reset the view; on the room floor: stand the model there"},
+        {kTapPause, "Tap the model \xE2\x80\x94 pause / resume the animation"},
+        {kFling, "Flick \xE2\x80\x94 the view keeps turning and slows down"},
+        {kScrub, "Long press, then drag sideways \xE2\x80\x94 step through animation frames"},
+        {kBone, "Long press \xE2\x80\x94 name and number of the joint under the finger"},
+        {kEdgeMotion, "Swipe in from the left / right edge \xE2\x80\x94 previous / next animation"},
+        {kThreeSwipe, "Three fingers sideways \xE2\x80\x94 previous / next position (enemy class, weapon, dress)"},
+        {kTopUi, "Swipe down from the top of the view \xE2\x80\x94 hide / show the bars"},
+        {kScreenshot, "Three-finger tap \xE2\x80\x94 save a PNG of the view"},
+        {kFollow, "Four-finger tap \xE2\x80\x94 camera follows the model / stays in place"},
+    };
+}
+
 namespace {
 
 using view_gesture::angle_delta;

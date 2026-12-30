@@ -4042,7 +4042,8 @@ public final class MainActivity extends Activity {
         always.setTextColor(0xffc8ccd6);
         always.setTextSize(14f);
         always.setPadding(0, dp(8), 0, dp(4));
-        always.setText("Always on: one finger turns the view, pinch zooms. Camera mode has gestures of its own "
+        final NativeMenu gestures = NativeBridge.gestureMenu();
+        always.setText((gestures == null ? "" : gestures.message) + " Camera mode has gestures of its own "
                 + "(ℹ in the camera bar): roll, exposure, focus by touch, the focus ring, the gyroscope.");
         content.addView(always);
 
@@ -4050,27 +4051,10 @@ public final class MainActivity extends Activity {
                 new String[]{"Follows the model", "Stays in place"}, renderView.isFollowing() ? 0 : 1,
                 i -> renderView.setFollow(i == 0)));
 
-        final Object[][] list = {
-                {DmcRenderView.G_PAN, "Two fingers drag — pan the camera; pinch — zoom (zoom and lens shown)"},
-                {DmcRenderView.G_DOLLY, "Hold one finger, slide another up / down on the other half — move the camera (distance shown)"},
-                {DmcRenderView.G_TWIST, "Two fingers twist — turn the model in the room (the view when there is no room)"},
-                {DmcRenderView.G_CLOSE_PAN, "Two fingers held together, dragged — move the camera up / down, left / right (no zoom)"},
-                {DmcRenderView.G_TURN, "Hold one finger, twist two others round it — turn the camera round the model / centre"},
-                {DmcRenderView.G_DOUBLE_TAP, "Double tap — reset the view; on the room floor: stand the model there"},
-                {DmcRenderView.G_TAP_PAUSE, "Tap the model — pause / resume the animation"},
-                {DmcRenderView.G_FLING, "Flick — the view keeps turning and slows down"},
-                {DmcRenderView.G_SCRUB, "Long press, then drag sideways — step through animation frames"},
-                {DmcRenderView.G_BONE, "Long press — name and number of the joint under the finger"},
-                {DmcRenderView.G_EDGE_MOTION, "Swipe in from the left / right edge — previous / next animation"},
-                {DmcRenderView.G_THREE_SWIPE, "Three fingers sideways — previous / next position (enemy class, weapon, dress)"},
-                {DmcRenderView.G_TOP_UI, "Swipe down from the top of the view — hide / show the bars"},
-                {DmcRenderView.G_SCREENSHOT, "Three-finger tap — save a PNG of the view"},
-                {DmcRenderView.G_FOLLOW, "Four-finger tap — camera follows the model / stays in place"},
-        };
-        for (Object[] entry : list) {
-            final int bit = (Integer) entry[0];
+        for (int g = 0; gestures != null && g < gestures.ids.length; ++g) {
+            final int bit = gestures.ids[g];
             final int mask = prefs().getInt(PREF_GESTURES, DmcRenderView.G_ALL);
-            content.addView(choiceRow((String) entry[1], new String[]{"On", "Off"}, (mask & bit) != 0 ? 0 : 1, i -> {
+            content.addView(choiceRow(gestures.labels[g], new String[]{"On", "Off"}, (mask & bit) != 0 ? 0 : 1, i -> {
                 int current = prefs().getInt(PREF_GESTURES, DmcRenderView.G_ALL);
                 current = i == 0 ? (current | bit) : (current & ~bit);
                 prefs().edit().putInt(PREF_GESTURES, current).apply();

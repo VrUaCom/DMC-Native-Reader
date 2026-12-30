@@ -2318,6 +2318,16 @@ void dmc_touch_clear(dmc_touch* touch) {
     if (touch != nullptr) touch->recogniser.clear();
 }
 
+dmc_menu* dmc_gesture_menu(void) {
+    try {
+        dmcresource::spider::actions::Menu menu{.title = "Gestures", .message = fingers::kGesturesAlways, .items = {}};
+        for (auto& [bit, words] : fingers::gesture_list()) menu.items.push_back({static_cast<int>(bit), std::move(words), {}});
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, menu);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
 int dmc_phone_state(void) {
     try { return static_cast<int>(dmcresource::spider::phone::shared().status().state); } catch (...) { return DMC_PHONE_OFF; }
 }

@@ -57,8 +57,30 @@ void complete(Session* archive) {
     if (banks == 1 && heads == 1) add(archive->links, bank, head, "the settings of these sounds", "the sounds these settings are for");
 }
 
-void join(const Session& parent, int index, Session* child) {
-    if (child == nullptr) return;
+namespace {
+
+// What a file inside an archive inside the archive works with: whatever that
+// inner archive belongs to (a motion in a character's motion archive: the
+// character's model), and the inner archive itself.
+void join_through(const Session& parent, int index, Session* child) {
+    if (parent.group == nullptr || parent.group_file < 0 || index < 0 || static_cast<std::size_t>(index) >= parent.children.size()) return;
+    const auto& around = *parent.group;
+    auto group = std::make_shared<FileGroup>();
+    group->files = {parent.children[static_cast<std::size_t>(index)], around.files[static_cast<std::size_t>(parent.group_file)]};
+    group->links.push_back({1, 0, "lies in it", "the archive it lies in"});
+    for (const auto& link : around.links) {
+        if (link.part != parent.group_file) continue;
+        const auto& owner = around.files[static_cast<std::size_t>(link.owner)];
+        group->files.push_back(owner);
+        const int at = static_cast<int>(group->files.size()) - 1;
+        group->links.push_back({at, 0, link.part_is, link.owner_is});
+        group->links.push_back({at, 1, link.part_is, link.owner_is});
+    }
+    child->group = std::move(group);
+    child->group_file = 0;
+}
+
+void join_own(const Session& parent, int index, Session* child) {
     auto& kept = parent.link_group;
     auto& places = parent.link_places;
     if (kept == nullptr) {
@@ -80,6 +102,14 @@ void join(const Session& parent, int index, Session* child) {
     if (at == places.end()) return;
     child->group = kept;
     child->group_file = at->second;
+}
+
+}  // namespace
+
+void join(const Session& parent, int index, Session* child) {
+    if (child == nullptr) return;
+    join_own(parent, index, child);
+    if (child->group == nullptr) join_through(parent, index, child);
 }
 
 std::vector<Related> related(const Session* session) {

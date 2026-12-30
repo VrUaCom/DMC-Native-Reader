@@ -167,12 +167,7 @@ extension ViewerModel {
             settingsShown = true
         case CompanionID.gestures:
             #if os(iOS)
-            message = """
-                One finger turns, a flick keeps turning; tap the model: play or pause; double tap: reset, or stand the model there; \
-                hold: what is there, then drag through the motion. Two fingers: move, pinch, twist; one held, the other up or down: \
-                the camera goes in or out. Three: tap for a picture, swipe for the next position, two round a held one turn the camera. \
-                Four: the camera follows. From the side edges: the next motion; from the top: hide the bars.
-                """
+            gesturesShown = true
             #else
             message = "Drag turns, two-finger scroll or ⌥-drag pans, pinch or the wheel zooms, ⌃-scroll moves the camera, rotate twists; F flies (WASD, arrows)."
             #endif

@@ -476,6 +476,8 @@ final class ViewerModel: ObservableObject {
     @Published var diagnosticsTitle = "Diagnostics"
     /// The window of a phone as the camera (PhoneCamera.swift).
     @Published var phoneShown = false
+    /// Which touch gestures are on (Gestures.swift).
+    @Published var gesturesShown = false
     var phoneTimer: Timer?
     /// The last copy made for Blender (Blender.swift).
     @Published var blender: BlenderCopy?

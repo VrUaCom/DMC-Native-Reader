@@ -1844,6 +1844,16 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_touchClear(JNIEnv*, jclass, jlong 
     if (touch != 0) touch_state(touch)->recogniser.clear();
 }
 
+// The gestures the user may switch off; an item's id is its bit.
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_gestureMenu(JNIEnv* env, jclass) {
+    try {
+        stage_actions::Menu menu{.title = "Gestures", .message = fingers::kGesturesAlways, .items = {}};
+        for (auto& [bit, words] : fingers::gesture_list()) menu.items.push_back({static_cast<int>(bit), std::move(words), {}});
+        return menu_object(env, menu);
+    } catch (...) { return nullptr; }
+}
+
 // A phone as the camera (spider/phone_camera.h): the state, the window, its
 // button, the code as ARGB (a square), the phone's fingers onto the view.
 extern "C" JNIEXPORT jint JNICALL

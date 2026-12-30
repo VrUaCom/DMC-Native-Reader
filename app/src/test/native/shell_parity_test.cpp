@@ -173,6 +173,7 @@ constexpr Feature kFeatures[] = {
 
 // Functions a shell need not call, and why.
 const std::map<std::string, std::string_view> kNotForShells{
+    {"gesture_menu", "touch screens: Android and iOS"},
     {"blender_find", "computers, where Blender runs; a phone saves the copy"},
     {"blender_open", "computers, where Blender runs"},
     {"blender_result", "computers, where Blender runs"},

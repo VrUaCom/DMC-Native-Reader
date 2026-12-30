@@ -253,6 +253,9 @@ typedef struct dmc_touch_surface {
     bool flat;        /* the UV layout: nothing to move */
 } dmc_touch_surface;
 #define DMC_TOUCH_ALL 0x7FFFu
+/* The gestures the user may switch off: an item's id is its bit of `allowed`;
+ * the message says what is always on. */
+struct dmc_menu* dmc_gesture_menu(void);
 enum { DMC_TOUCH_DOWN = 0, DMC_TOUCH_MOVE = 1, DMC_TOUCH_UP = 2, DMC_TOUCH_CANCEL = 3 };
 enum {
     DMC_ACT_MOVED = 1,          /* the view changed: draw it */
