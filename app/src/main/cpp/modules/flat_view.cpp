@@ -6,6 +6,7 @@
 #include <limits>
 #include <vector>
 
+#include "dmcresource/scene_grid.h"
 #include "dmcresource/demo_session.h"
 #include "dmcresource/environment_collision.h"
 #include "dmcresource/light_scene.h"
@@ -111,12 +112,12 @@ ImagePreview floors(const Mesh& mesh, std::string_view title, const Area* around
     float step = 100.0F;
     for (int i = 0; span / step > 12.0F && i < 30; ++i) step *= i % 2 == 0 ? 5.0F : 2.0F;
     char text[64];
-    for (float x = std::ceil((cx - span / 2.0F) / step) * step; x <= cx + span / 2.0F; x += step) {
+    for (const float x : grid_lines(cx - span / 2.0F, cx + span / 2.0F, step)) {
         canvas.line(static_cast<int>(px(x)), top, static_cast<int>(px(x)), top + static_cast<int>(side), raster::kGrid);
         std::snprintf(text, sizeof text, "%.0f", static_cast<double>(x));
         canvas.text(static_cast<int>(px(x)) + 3, top + 3, text, raster::kDim, 1);
     }
-    for (float z = std::ceil((cz - span / 2.0F) / step) * step; z <= cz + span / 2.0F; z += step) {
+    for (const float z : grid_lines(cz - span / 2.0F, cz + span / 2.0F, step)) {
         canvas.line(static_cast<int>(kSide / 2.0F - side / 2.0F), static_cast<int>(py(z)), static_cast<int>(kSide / 2.0F + side / 2.0F), static_cast<int>(py(z)), raster::kGrid);
         std::snprintf(text, sizeof text, "%.0f", static_cast<double>(z));
         canvas.text(4, static_cast<int>(py(z)) + 3, text, raster::kDim, 1);

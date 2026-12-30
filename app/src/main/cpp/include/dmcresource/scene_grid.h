@@ -15,6 +15,9 @@ struct SceneGrid final {
 };
 [[nodiscard]] SceneGrid grid_around(const Vec3& low, const Vec3& high, float floor) noexcept;
 // Its lines, and X and Z written along two edges.
+// The multiples of `step` from `low` to `high`, at most 64: whatever a damaged
+// file says, they end.
+[[nodiscard]] std::vector<float> grid_lines(float low, float high, float step);
 void draw_grid(const SceneGrid& grid, std::vector<OverlayLine>& lines, std::vector<OverlayLabel>& numbers);
 
 }  // namespace dmcresource

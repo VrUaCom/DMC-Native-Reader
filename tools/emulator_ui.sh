@@ -108,7 +108,7 @@ tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
 has "Phone as camera"; tap "Phone as camera"; look phone; has "Show a code"
 tap "Show a code"; look phone-code; has "The code to scan with the other phone"; has "The code works once"
 tap "Cancel"; look phone-end; has "Show a code"
-$ADB shell input keyevent BACK; sleep 2
+$ADB shell input keyevent BACK; sleep 2; look after-phone
 tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender; has "triangles"; has "Save .glb"
 $ADB shell input keyevent BACK
 

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "dmcresource/scene_grid.h"
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/light_scene.h"
 #include "dmcresource/stage_markers.h"
@@ -108,6 +109,26 @@ void model_point() {
 }  // namespace
 
 int main() {
+    {
+        // A damaged item table: an item 1e36 away. The grid has to end.
+        std::vector<std::uint8_t> items(64);
+        const float places[2][3]{{-620.0F, 220.0F, -430.0F}, {668.0F, 130.0F, 2.0768e36F}};
+        std::memcpy(items.data(), "ITM\0\1\0\2\0", 8);
+        for (std::size_t i = 0; i < 2U; ++i) {
+            items[16U + i * 20U] = static_cast<std::uint8_t>(3U + i * 8U);
+            std::memcpy(items.data() + 20U + i * 20U, places[i], sizeof places[i]);
+        }
+        const auto far = open_session("items.itm", items.data(), items.size());
+        assert(far != nullptr);
+        std::vector<OverlayLine> lines;
+        std::vector<OverlayLabel> numbers;
+        for (const Vec3 high : {Vec3{1.0F, 0.0F, 2.0e36F}, Vec3{3.0e38F, 0.0F, 1.0F}, Vec3{1.0e9F, 0.0F, 1.0e9F}}) {
+            const Vec3 low{high.x > 1.0e8F ? high.x - 1.0F : 0.0F, 0.0F, high.z > 1.0e8F ? high.z * 0.999999F : 0.0F};
+            draw_grid(grid_around(low, high, 0.0F), lines, numbers);
+        }
+        assert(lines.size() < 400U);
+        assert(grid_lines(1.0e9F, 1.0e9F + 500.0F, 10.0F).size() <= 64U && grid_lines(-10.0F, 10.0F, 5.0F).size() == 5U);
+    }
     stage_colours();
     std::vector<std::uint8_t> file(0x920);
     std::memcpy(file.data(), "LIG2", 4);

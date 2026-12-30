@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "dmcresource/scene_grid.h"
 #include "dmcresource/raster_card.h"
 #include "dmcresource/texture_reencode.h"
 
@@ -273,12 +274,12 @@ ImagePreview render_plan(std::span<const Marker> markers, std::string_view title
         step = std::pow(10.0F, std::floor(std::log10(span / 8.0F))) * mult;
     }
     const float half_view = static_cast<float>(side) * 0.5F / world_to_px;
-    for (float gx = std::ceil((cx - half_view) / step) * step; gx <= cx + half_view; gx += step) {
+    for (const float gx : grid_lines(cx - half_view, cx + half_view, step)) {
         const auto [px, py] = to_px({gx, 0.0F, cz});
         static_cast<void>(py);
         canvas.line(px, top, px, top + side, raster::kGrid);
     }
-    for (float gz = std::ceil((cz - half_view) / step) * step; gz <= cz + half_view; gz += step) {
+    for (const float gz : grid_lines(cz - half_view, cz + half_view, step)) {
         const auto [px, py] = to_px({cx, 0.0F, gz});
         static_cast<void>(px);
         canvas.line(left, py, width - 16, py, raster::kGrid);
