@@ -1,0 +1,74 @@
+name: Open in Blender
+
+# The copy the Reader makes for Blender, opened by Blender itself on each
+# computer system: once started by the Reader as its button does, once without
+# a window to look at what came in (tools/blender/check.py).
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "app/src/main/cpp/spider/blender*"
+      - "app/src/main/cpp/spider/png_file.cpp"
+      - "tools/blender/**"
+      - ".github/workflows/blender.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blender:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Blender
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo snap install blender --classic; sudo apt-get update; sudo apt-get install -y xvfb libgl1-mesa-dri ;;
+            Windows) choco install blender --yes --no-progress ;;
+            macOS) brew install --cask blender ;;
+          esac
+      - name: The Reader's command line
+        run: |
+          cmake -S app/src/main/cpp -B build -DCMAKE_BUILD_TYPE=Release -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
+          cmake --build build --config Release --parallel 4 --target dmc_native_reader_cli
+      - name: The robot
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            c++ -std=c++2b tools/samples/make_samples.cpp -o make_samples && ./make_samples samples
+          else
+            cmake --build build --config Release --parallel 4 --target dmc_make_samples
+            "$(find build -name 'dmc_make_samples*' -type f \( -perm -u+x -o -name '*.exe' \) | head -1)" samples
+          fi
+      - name: Started by the Reader
+        run: |
+          cli="$(find build -name 'dmc_native_reader_cli*' -type f \( -perm -u+x -o -name '*.exe' \) | head -1)"
+          run=()
+          [ "$RUNNER_OS" = Linux ] && run=(xvfb-run -a)
+          "${run[@]}" "$cli" blender samples/robot.pac "handed over" 0 --open | tee said.txt || { cat "handed over/blender_log.txt" || true; exit 1; }
+          grep -q "^Blender .* opened robot" said.txt
+      - name: What came in
+        run: |
+          case "$RUNNER_OS" in
+            Linux) blender=/snap/bin/blender ;;
+            Windows) blender="$(ls -d "/c/Program Files/Blender Foundation/"Blender*/blender.exe | tail -1)" ;;
+            macOS) blender=/Applications/Blender.app/Contents/MacOS/Blender ;;
+          esac
+          "$blender" --background --factory-startup --python tools/blender/check.py -- "handed over" "robot-$RUNNER_OS.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blender-${{ matrix.os }}
+          path: |
+            robot-*.png
+            handed over/

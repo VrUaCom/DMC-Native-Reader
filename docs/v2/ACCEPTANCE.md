@@ -34,7 +34,7 @@ devices by a person, and none is recorded. The owner decides the release.
   sides ended a session. That was one Linux machine talking to itself, not a phone.
 - **Blender.** The glTF file was read by a separate program of ours that follows the glTF rules: sizes, joints, weights, textures.
   The program itself compares the exported skeleton with the picture on the screen at three frames of every motion and writes a
-  part without bones, and says so, when they differ. Blender itself has not opened it yet.
+  part without bones, and says so, when they differ. Blender itself: `.github/workflows/blender.yml`, see the runs.
 - **Damaged files.** See [ROBUSTNESS.md](ROBUSTNESS.md).
 
 ## For the person who accepts it

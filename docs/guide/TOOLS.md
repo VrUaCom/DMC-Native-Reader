@@ -48,7 +48,7 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | --- | --- |
 | `inspect <file> [uv \| mesh \| hierarchy \| all]` | the description as text |
 | `preflight <file> [--json]` | the file check; with `--json` also what is not known of the engine and the game |
-| `blender <file> <folder> [motion number]`\* | the copy for Blender, into a folder |
+| `blender <file> <folder> [motion number] [--open]`\* | the copy for Blender, into a folder; with `--open` started in Blender |
 | `collision <file> [--attack]` | the collision report |
 | `report <file> --json <out.json>` | one file as JSON |
 | `workspace-scan <folder> --json <out.json>` | a folder of files as JSON |

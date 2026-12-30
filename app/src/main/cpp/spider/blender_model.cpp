@@ -438,10 +438,11 @@ try:
         scene["dmc_" + key] = handoff[key]
     scene["dmc_files"] = json.dumps(handoff["files"])
     if not bpy.app.background:
-        for area in bpy.context.screen.areas:
-            if area.type == "VIEW_3D":
-                area.spaces.active.shading.type = "MATERIAL"
-                area.spaces.active.clip_end = 10000
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.spaces.active.shading.type = "MATERIAL"
+                    area.spaces.active.clip_end = 10000
     meshes = [thing for thing in bpy.data.objects if thing.type == "MESH"]
     bones = sum(len(thing.data.bones) for thing in bpy.data.objects if thing.type == "ARMATURE")
     say("ok: Blender %s opened %s: %d objects, %d bones, %d motions." %
