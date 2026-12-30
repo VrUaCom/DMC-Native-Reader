@@ -34,7 +34,7 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | Attach PTX | textures for a model opened alone |
 | Belongs with\* | the files of the archive this one works with |
 | File check | every file inside, how it was recognised, SHA-256 |
-| Phone as camera\* | a QR code; the phone that scans it moves the view with its fingers |
+| Phone as camera\* | a QR code; the phone that scans it moves the view with its fingers, or, with the Reader on it, shares the scene as a camera in your hand |
 | Open in Blender\* | a copy as glTF: model, textures, skeleton, the motion that is on; phones save the `.glb` |
 | Save as / texture format | the textures in another block format, as a **new** file |
 | Room, effects, configuration, sounds | what a stage needs beside it |

@@ -1506,6 +1506,7 @@ char* dmc_load_motion(dmc_session* session, const char* name, const uint8_t* byt
         if (core(session) == nullptr) return copy_string("Motion: no model session");
         if (bytes == nullptr || size == 0U) return copy_string("Motion: empty file");
         const auto report = dmcresource::motion::load_motion(core(session), text_or_empty(name), bytes, size);
+        core(session)->chosen_motion = {};
         return copy_string(report.detail);
     } catch (...) { return copy_string("Motion: load failed"); }
 }
@@ -1515,14 +1516,14 @@ char* dmc_load_library_motion(dmc_session* session, size_t index) {
         const std::lock_guard lock{api_mutex()};
         auto* s = core(session);
         if (s == nullptr || index >= s->motion_library.size()) return copy_string("Motion: invalid library index");
-        return copy_string(dmcresource::motion::load_library_motion(s, index).detail);
+        return copy_string(dmcresource::spider::phone::load_motion(s, index).detail);
     } catch (...) { return copy_string("Motion: load failed"); }
 }
 
 char* dmc_load_scripted_motion(dmc_session* session, size_t script, size_t motion) {
     try {
         const std::lock_guard lock{api_mutex()};
-        return copy_string(dmcresource::motion::load_scripted_motion(core(session), script, motion).detail);
+        return copy_string(dmcresource::spider::phone::load_scripted(core(session), script, motion).detail);
     } catch (...) { return copy_string("MotionScript: load failed"); }
 }
 
@@ -2406,19 +2407,19 @@ dmc_menu* dmc_gesture_menu(void) {
 }
 
 int dmc_phone_state(void) {
-    try { return static_cast<int>(dmcresource::spider::phone::shared().status().state); } catch (...) { return DMC_PHONE_OFF; }
+    try { return static_cast<int>(dmcresource::spider::phone::state_now().state); } catch (...) { return DMC_PHONE_OFF; }
 }
 
 dmc_menu* dmc_phone_menu(void) {
     try {
         auto out = std::make_unique<dmc_menu>();
-        fill_menu(*out, dmcresource::spider::phone::shared().menu());
+        fill_menu(*out, dmcresource::spider::phone::menu_now());
         return out.release();
     } catch (...) { return nullptr; }
 }
 
 void dmc_phone_press(int id) {
-    try { dmcresource::spider::phone::shared().press(id); } catch (...) {}
+    try { dmcresource::spider::phone::press_now(id); } catch (...) {}
 }
 
 dmc_image* dmc_phone_code(int pixels_per_module) {
@@ -2430,14 +2431,37 @@ dmc_image* dmc_phone_code(int pixels_per_module) {
     } catch (...) { return nullptr; }
 }
 
-bool dmc_phone_tick(dmc_session* session, double seconds, bool room_shown, dmc_view* view) {
-    if (view == nullptr) return false;
+bool dmc_phone_join(const char* link, bool hand) {
+    try { return dmcresource::spider::phone::guest().join(text_or_empty(link), hand); } catch (...) { return false; }
+}
+
+dmc_phone_changed dmc_phone_sync(dmc_session* session, double seconds, const dmc_phone_here* here, dmc_playback* clock, dmc_view* view) {
+    dmc_phone_changed out{false, false, false, false, -1, nullptr, nullptr};
+    if (here == nullptr || clock == nullptr || view == nullptr) return out;
     try {
+        namespace phone = dmcresource::spider::phone;
         auto held = touched_view(*view);
-        if (!dmcresource::spider::phone::shared().tick(seconds, room_shown, touch_host(session), &held)) return false;
-        put_view(held, view);
-        return true;
-    } catch (...) { return false; }
+        auto time = clock_of(*clock);
+        phone::Here now{core(session), text_or_empty(here->file), here->look, here->width, here->height, view->render_flags, here->room_shown,
+                        &time, &held, touch_host(session)};
+        const auto changed = phone::sync(seconds, now);
+        if (changed.view) put_view(held, view);
+        if (changed.motion || changed.clock) *clock = playback_of(time);
+        out.view = changed.view;
+        out.flying = changed.flying;
+        out.motion = changed.motion;
+        out.clock = changed.clock;
+        out.look = changed.look;
+        if (!changed.open.empty()) out.open = copy_string(changed.open);
+        if (!changed.say.empty()) out.say = copy_string(changed.say);
+    } catch (...) {}
+    return out;
+}
+
+void dmc_phone_changed_free(dmc_phone_changed* changed) {
+    if (changed == nullptr) return;
+    dmc_string_free(std::exchange(changed->open, nullptr));
+    dmc_string_free(std::exchange(changed->say, nullptr));
 }
 
 struct dmc_handoff { dmcresource::spider::blender::Handoff held; };

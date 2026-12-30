@@ -209,6 +209,71 @@ void test_refused_and_late() {
     assert(soon([&] { return camera.status().state == phone::State::ended; }));
 }
 
+// The Reader on the phone in place of its browser.
+void test_reader() {
+    phone::Invitation in;
+    const std::string key(32, 'a');
+    assert(phone::read_invitation("dmcreader://join/192.168.1.20:5000/k/" + key, &in) && in.host == "192.168.1.20" && in.port == 5000 && in.path == "/k/" + key);
+    assert(phone::read_invitation("http://10.0.0.2:80/s/" + key, &in));
+    for (const std::string bad : {"dmcreader://join/8.8.8.8:80/k/" + key, "dmcreader://join/192.168.1.20/k/" + key, "dmcreader://join/192.168.1.20:0/k/" + key,
+                                  "dmcreader://join/example.com:80/k/" + key, "https://192.168.1.20:80/k/" + key, "dmcreader://join/192.168.1.20:80/x/" + key,
+                                  "dmcreader://join/192.168.1.20:80/k/" + key + "/join", "dmcreader://join/192.168.1.20:80/k/" + std::string(32, 'G'), std::string{}})
+        assert(!phone::read_invitation(bad, &in));
+
+    phone::Camera camera;
+    phone::Guest guest;
+    const auto has = [](const dmcresource::spider::actions::Menu& menu, phone::Button id) {
+        for (const auto& item : menu.items) if (item.id == static_cast<int>(id)) return true;
+        return false;
+    };
+    touch::View view;
+    dmcresource::spider::playback::Clock clock;
+    phone::Here here;
+    here.view = &view;
+    here.clock = &clock;
+    double time = 1.0;
+    const auto both_on = [&] {
+        return soon([&] {
+            (void)phone::sync(time += 0.02, here, camera, guest);
+            return camera.status().state == phone::State::connected && guest.status().state == phone::State::connected;
+        });
+    };
+
+    std::string path = start(camera);
+    assert(!guest.join("dmcreader://join/127.0.0.1:" + std::to_string(g_port) + path, true));  // no private network
+    assert(guest.join("dmcreader://join/127.0.0.1:" + std::to_string(g_port) + path, true, {}, true));
+    assert(soon([&] { return camera.status().state == phone::State::asking && guest.status().state == phone::State::asking; }));
+    camera.answer(true);
+    assert(both_on());
+    assert(has(guest.menu(), phone::Button::hand) && !has(guest.menu(), phone::Button::fingers));
+    guest.press(static_cast<int>(phone::Button::hand));
+    assert(!has(guest.menu(), phone::Button::hand) && has(guest.menu(), phone::Button::fingers));
+    guest.leave();
+    assert(soon([&] { return camera.status().state == phone::State::ended; }));
+
+    // Refused; then the browser's session handed on, asked for anew.
+    path = start(camera);
+    assert(guest.join("http://127.0.0.1:" + std::to_string(g_port) + path, false, {}, true));
+    assert(soon([&] { return camera.status().state == phone::State::asking; }));
+    camera.answer(false);
+    assert(soon([&] { return guest.status().state == phone::State::ended; }));
+
+    path = start(camera);
+    const std::string mine = "/s/" + ask("POST", path + "/join").body;
+    camera.answer(true);
+    assert(ask("POST", mine, "9 9\np\nn").body == "on" && camera.presses() == "pn" && camera.presses().empty());
+    assert(guest.join("dmcreader://join/127.0.0.1:" + std::to_string(g_port) + mine, true, {}, true));
+    assert(soon([&] { return camera.status().state == phone::State::asking; }));
+    assert(ask("POST", mine, "9 9\n").body == "moved");
+    camera.answer(true);
+    assert(both_on() && !guest.menu().message.empty());
+    camera.stop();
+    assert(soon([&] { return guest.status().state == phone::State::ended; }));
+    // Nobody there.
+    assert(guest.join("dmcreader://join/127.0.0.1:1/k/" + key, true, {}, true));
+    assert(soon([&] { return guest.status().state == phone::State::ended; }));
+}
+
 void test_addresses() {
     for (const auto& one : phone::local_addresses())
         assert(one.starts_with("192.168.") || one.starts_with("10.") || one.starts_with("172."));
@@ -221,5 +286,6 @@ int main() {
     test_addresses();  // starts the network on Windows
     test_way();
     test_refused_and_late();
+    test_reader();
     std::puts("phone camera ok");
 }

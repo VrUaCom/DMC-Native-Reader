@@ -89,8 +89,8 @@ constexpr Feature kFeatures[] = {
      "companion_menu run_companion_action",
      "companionMenu runCompanionAction"},
     {"A phone as the camera",
-     "phone_state phone_menu phone_press phone_code phone_tick",
-     "phoneState phoneMenu phonePress phoneCode phoneTick"},
+     "phone_state phone_menu phone_press phone_code phone_sync",
+     "phoneState phoneMenu phonePress phoneCode phoneSync"},
     {"What is open, for Blender",
      "blender_make handoff_message handoff_model",
      "blenderModel"},
@@ -179,6 +179,8 @@ constexpr Feature kFeatures[] = {
 
 // Functions a shell need not call, and why.
 const std::map<std::string, std::string_view> kNotForShells{
+    {"phone_join", "phones, whose browser hands the link over: Android and iOS"},
+    {"phone_changed_free", "freeing"},
     {"gesture_menu", "touch screens: Android and iOS"},
     {"blender_find", "computers, where Blender runs; a phone saves the copy"},
     {"blender_open", "computers, where Blender runs"},

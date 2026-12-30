@@ -438,7 +438,9 @@ std::string play_action(Session* session, int id) noexcept {
         const auto list = motion::script_action_list(session);
         if (id < 0 || static_cast<std::size_t>(id) >= list.size()) return "That action is not loaded any more";
         const auto& entry = list[static_cast<std::size_t>(id)];
-        return motion::load_script_action(session, entry.script_index, entry.bank, entry.action).detail;
+        const auto report = motion::load_script_action(session, entry.script_index, entry.bank, entry.action);
+        session->chosen_motion = report.ok ? Session::ChosenMotion{1, id, -1} : Session::ChosenMotion{};
+        return report.detail;
     } catch (...) {
         return {};
     }

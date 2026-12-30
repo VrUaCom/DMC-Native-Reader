@@ -93,24 +93,86 @@ public final class DmcRenderView extends View {
         }
     };
 
-    // Another phone's fingers move the view (spider/phone_camera.h), from its code to its end.
+    /** What the shared scene needs of the activity: what is open here, and to open what the other side shows. */
+    public interface SceneSharer {
+        /** The opened archive's name; "" while something inside it, or nothing, is shown. */
+        String sharedFile();
+        int sharedLook();
+        void openShared(String name);
+        void showSharedLook(int look);
+        /** The core loaded another motion. */
+        void onSharedMotion();
+        /** The state changed (NativeBridge.phoneState). */
+        void onPhoneState(int state);
+    }
+
+    private SceneSharer sharer;
+
+    public void setSceneSharer(SceneSharer value) {
+        sharer = value;
+    }
+
+    // Another device's fingers or hand move the view, or this phone is the camera
+    // of another device's (spider/phone_camera.h), from the code to the end.
     private int phoneState;
+    private boolean phoneFlying;
     private final Runnable phoneTick = new Runnable() {
         @Override public void run() {
             final int state = NativeBridge.phoneState();
-            if (state == 2 && phoneState != 2) notice("A phone asks to move the camera: \u22ee \u2192 Phone as camera\u2026");
+            if (state != phoneState && sharer != null) sharer.onPhoneState(state);
             phoneState = state;
-            if (state == 0 || state == 5) return;
-            if (session != 0 && !staticImagePreview && !isUvLayoutVisible()) {
-                fillTouchView();
-                if (NativeBridge.phoneTick(session, SystemClock.uptimeMillis() / 1000.0, (renderFlags & RENDER_ROOM) != 0, touchView)) {
-                    onTouchEvents(null, false);
-                    renderThrottled(false);
-                }
+            final boolean over = state == 0 || state == 5;
+            // Once more after the end: what the hand left behind is let go.
+            syncPhone();
+            if (over) {
+                if (phoneFlying && flyMode && !sticks && !NativeBridge.cameraMode()) setFlyMode(false);
+                phoneFlying = false;
+                return;
             }
             postOnAnimation(this);
         }
     };
+
+    private void syncPhone() {
+        if (sharer == null) return;
+        // On a flat picture there is no scene of this side's, but the other's may still open here.
+        final boolean flat = session == 0 || staticImagePreview || isUvLayoutVisible();
+        fillTouchView();
+        final boolean was = isMotionPlaying();
+        final String[] said = {null, null};
+        final int changed = NativeBridge.phoneSync(flat ? 0 : session, SystemClock.uptimeMillis() / 1000.0, flat ? "" : sharer.sharedFile(), sharer.sharedLook(),
+                renderWidth(), renderHeight(), renderFlags | settingsFlags, (renderFlags & RENDER_ROOM) != 0, clock, touchView, said);
+        if ((changed & NativeBridge.PHONE_FLYING) != 0) {
+            // The camera stands at its own eye now, without the sticks.
+            if (!flyMode) {
+                NativeBridge.touchClear(touch);
+                flyMode = true;
+                sticks = false;
+            }
+            phoneFlying = true;
+        }
+        if ((changed & NativeBridge.PHONE_VIEW) != 0) onTouchEvents(null, false);
+        if ((changed & NativeBridge.PHONE_MOTION) != 0) sharer.onSharedMotion();
+        if ((changed & NativeBridge.PHONE_CLOCK) != 0) {
+            final boolean plays = isMotionPlaying();
+            clockMs = SystemClock.uptimeMillis();
+            removeCallbacks(motionTick);
+            if (plays) {
+                if (!was) cutsceneAudio.play(session, motionFrame(), motionSpeed);
+                postOnAnimation(motionTick);
+            } else {
+                cutsceneAudio.stop();
+                requestFrame(motionFrame());
+            }
+        } else if ((changed & NativeBridge.PHONE_VIEW) != 0) {
+            renderThrottled(false);
+        }
+        if (said[1] != null) notice(said[1]);
+        // Both replace the session: last.
+        final int look = (changed >> 8) - 1;
+        if (look >= 0) sharer.showSharedLook(look);
+        if (said[0] != null) sharer.openShared(said[0]);
+    }
 
     public void followPhone() {
         removeCallbacks(phoneTick);

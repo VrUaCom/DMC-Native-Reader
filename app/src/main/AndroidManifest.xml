@@ -29,6 +29,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "In my hand" on the page of "Phone as camera": this phone's Reader
+                 joins that device's scene, after asking (spider/phone_camera.h). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dmcreader" android:host="join" />
+            </intent-filter>
         </activity>
 
         <activity

@@ -735,9 +735,34 @@ int dmc_phone_state(void);
 dmc_menu* dmc_phone_menu(void);
 void dmc_phone_press(int id);
 dmc_image* dmc_phone_code(int pixels_per_module);   /* NULL: none to show */
-/* With every frame from the start of a session to its end: the phone's
- * fingers onto `view`. True: draw it. */
-bool dmc_phone_tick(dmc_session* session, double seconds, bool room_shown, dmc_view* view);
+/* The phone's own Reader as the camera in the hand: the link its browser hands
+ * over ("dmcreader://join/..."). `hand`: this device can follow its own steps
+ * and turns; its menu then has DMC_PHONE_HAND and DMC_PHONE_FINGERS, which the
+ * shell answers by turning walking and the gyroscope on or off. False: no such
+ * link; the menu says why. State, menu and press are then this side's. */
+enum { DMC_PHONE_HAND = 6, DMC_PHONE_FINGERS = 7 };
+bool dmc_phone_join(const char* link, bool hand);
+/* What the shell shows, for dmc_phone_sync. */
+typedef struct dmc_phone_here {
+    const char* file;            /* the opened archive's name; "" while something inside it, or nothing, is shown */
+    int look;                    /* the row of dmc_variant_names shown */
+    int width, height;           /* of the view, as drawn */
+    bool room_shown;
+} dmc_phone_here;
+typedef struct dmc_phone_changed {
+    bool view;                   /* the view changed: draw it */
+    bool flying;                 /* the camera stands at its own eye now, as after dmc_fly_enter */
+    bool motion;                 /* another motion was loaded; `clock` is its */
+    bool clock;                  /* `clock` stands elsewhere, plays or stopped */
+    int look;                    /* show this look; -1: as it is */
+    char* open;                  /* find this file and open it, or NULL */
+    char* say;                   /* a line for the user, or NULL */
+} dmc_phone_changed;
+/* With every frame from the start of a session to its end, `session` NULL when
+ * nothing is open: the phone's fingers or its hand onto `view`, what plays onto
+ * `clock`. Free the answer with dmc_phone_changed_free. */
+dmc_phone_changed dmc_phone_sync(dmc_session* session, double seconds, const dmc_phone_here* here, dmc_playback* clock, dmc_view* view);
+void dmc_phone_changed_free(dmc_phone_changed* changed);
 
 /* ---- What is open, in Blender (spider/blender.h) ------------------------------ */
 typedef struct dmc_handoff dmc_handoff;

@@ -265,6 +265,10 @@ void gyro_reset() noexcept;
 // three-finger twist's plus the phone's when the horizon follows it.
 [[nodiscard]] float camera_roll() noexcept;
 float turn_roll(float radians) noexcept;
+// The roll of another device's camera that this view follows (phone_camera.h); 0: none.
+void share_roll(float radians) noexcept;
+// The zoom the view is drawn with: a fixed lens of the photo camera, or the view's own.
+[[nodiscard]] float zoom_now(float view_zoom) noexcept;
 // Level: no roll from the fingers.
 void level_camera() noexcept;
 

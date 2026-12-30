@@ -17,12 +17,23 @@ body{display:flex;flex-direction:column;-webkit-user-select:none;user-select:non
 #say{padding:max(14px,env(safe-area-inset-top)) 16px 10px;font-weight:600}
 #pad{flex:1;margin:0 12px;border:1px solid #333342;border-radius:14px;background:#121216;touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.7;color:#a6a6b2}
 #pad.on{border-color:#78aaff}
-#row{display:flex;gap:12px;padding:12px 12px max(14px,env(safe-area-inset-bottom))}
-button{flex:1;min-height:48px;border:1px solid #333342;border-radius:12px;background:#1a1a22;color:#ebebee;font:inherit}
+.row{display:flex;gap:12px;padding:12px 12px 0}
+.row:last-of-type{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+button,a{flex:1;min-height:48px;border:1px solid #333342;border-radius:12px;background:#1a1a22;color:#ebebee;font:inherit}
+a{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;padding:4px 10px;box-sizing:border-box}
+#ask{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:0 16px}
+#ask button,#ask a{flex:none;min-height:64px}
+#ask p{margin:0 4px 10px;color:#a6a6b2;line-height:1.5}
+.off{display:none!important}
 </style>
-<div id="say" role="status">Connecting…</div>
-<div id="pad"><div>One finger: turn<br>Two fingers: move, pinch to zoom, twist<br>One held, one sliding: come closer</div></div>
-<div id="row"><button id="reset">Reset view</button><button id="end">End</button></div>
+<div id="say" role="status">How do you want to move the camera?</div>
+<div id="ask">
+<button id="fingers">With my fingers, here</button><p>This page is a surface for your fingers. Nothing is installed.</p>
+<a class="reader">In my hand, with the Reader app</a><p>One scene on both screens: walk and turn, and the phone is the camera. Needs DMC Native Reader 2.0.3 or newer on this phone.</p>
+</div>
+<div id="pad" class="off"><div>One finger: turn<br>Two fingers: move, pinch to zoom, twist<br>One held, one sliding: come closer</div></div>
+<div class="row off"><button id="back" aria-label="The motion before">⏮</button><button id="play" aria-label="Play or stop">⏯</button><button id="next" aria-label="The next motion">⏭</button></div>
+<div class="row off"><button id="reset">Reset view</button><a class="reader">In my hand</a><button id="end">End</button></div>
 <script>
 "use strict";
 const say=document.getElementById("say"),pad=document.getElementById("pad");
@@ -30,11 +41,14 @@ const code=location.pathname,store="nr"+code;
 let key=null,state="",queue=[],busy=false,fails=0,last=0;
 try{key=sessionStorage.getItem(store)}catch(e){}
 const fingers=new Map(),names=new Map();
-const text={asking:"Allow this phone on the other screen",on:"Your fingers move the camera",ended:"The session has ended"};
-function show(s){if(s===state)return;state=s;say.textContent=text[s]||s;pad.className=s==="on"?"on":"";if(s==="ended"){try{sessionStorage.removeItem(store)}catch(e){}}}
+const text={asking:"Allow this phone on the other screen",on:"Your fingers move the camera",ended:"The session has ended",moved:"The Reader on this phone is the camera now"};
+const over=()=>state==="ended"||state==="moved";
+function links(path){for(const a of document.querySelectorAll("a.reader"))a.href="dmcreader://join/"+location.host+path}
+function pad_on(){document.getElementById("ask").className="off";for(const e of [pad,...document.querySelectorAll(".row")])e.classList.remove("off")}
+function show(s){if(s===state)return;state=s;say.textContent=text[s]||s;pad.className=s==="on"?"on":"";if(over()){try{sessionStorage.removeItem(store)}catch(e){}}}
 function put(phase,id){let line=phase+" "+id+" "+Math.round(performance.now()+1);for(const [i,p] of fingers)line+=" "+i+" "+Math.round(p[0]*10)+" "+Math.round(p[1]*10);
  const at=queue.length-1;if(phase===1&&at>=0&&queue[at][0]===1)queue[at]=[1,line];else queue.push([phase,line]);send()}
-async function send(){if(busy||!key||state==="ended")return;busy=true;const now=queue;queue=[];last=performance.now();
+async function send(){if(busy||!key||over())return;busy=true;const now=queue;queue=[];last=performance.now();
  try{const box=pad.getBoundingClientRect();
   const r=await fetch("/s/"+key,{method:"POST",body:Math.round(box.width)+" "+Math.round(box.height)+"\n"+now.map(m=>m[1]).join("\n"),signal:AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
   fails=0;show(r.ok?await r.text():"ended")}
@@ -50,12 +64,15 @@ pad.addEventListener("pointerup",up);pad.addEventListener("pointercancel",up);
 for(const t of ["touchstart","touchmove","contextmenu","gesturestart"])document.addEventListener(t,e=>{if(!(e.target instanceof HTMLButtonElement))e.preventDefault()},{passive:false});
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&fingers.size){fingers.clear();names.clear();put(3,0)}});
 document.getElementById("reset").onclick=()=>{queue.push([9,"r"]);send()};
+for(const [id,what] of [["play","p"],["next","n"],["back","b"]])document.getElementById(id).onclick=()=>{queue.push([9,what]);send()};
 document.getElementById("end").onclick=()=>{queue.push([9,"e"]);send()};
 setInterval(()=>{if(performance.now()-last>(state==="on"?900:400))send()},200);
-(async()=>{if(key)return send();
+links(code);
+if(key){links("/s/"+key);pad_on();send()}
+document.getElementById("fingers").onclick=async()=>{pad_on();say.textContent="Connecting…";
  try{const r=await fetch(code+"/join",{method:"POST"});if(!r.ok){show("ended");say.textContent="This code was already used. Make a new one.";return}
-  key=await r.text();try{sessionStorage.setItem(store,key)}catch(e){}show("asking")}
- catch(e){say.textContent="No connection. Scan the code again."}})();
+  key=await r.text();links("/s/"+key);try{sessionStorage.setItem(store,key)}catch(e){}show("asking")}
+ catch(e){say.textContent="No connection. Scan the code again."}};
 </script></html>
 )page";
 

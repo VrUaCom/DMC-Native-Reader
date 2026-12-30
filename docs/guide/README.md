@@ -136,13 +136,24 @@ The room a character or a weapon stands in is only a place to look at it: its la
 
 ### A phone as the camera\*
 
-*Model → Phone as camera…*, *Show a code*, and scan the code with a phone in the same Wi-Fi. The phone needs no app: its browser
-shows a surface for your fingers, and once you press **Allow** here, they turn, move and zoom the view on the big screen.
+*Model → Phone as camera…*, *Show a code*, and scan the code with a phone in the same Wi-Fi. The phone's browser asks how you want to
+move the camera; press **Allow** on the big screen, too.
 
 ![The code](pictures/phone-camera.png)
 
-The code works once and for two minutes; a second phone gets nothing. The phone only sends its fingers: no file, name or picture
-leaves this device. The connection stays in the local network and is not encrypted.
+**With my fingers, here.** The page is a surface for your fingers: one turns, two move, pinch and twist. ⏮ ⏯ ⏭ step through the motions
+and stop them. No app is needed, and no file, name or picture leaves the big screen's device.
+
+**In my hand, with the Reader app.** The Reader on the phone (2.0.3 or newer) joins, and both screens show **one scene**: the same file, look,
+action and frame, through the same camera. On Android walk and turn, and the phone is the camera, like a real one in your hand (ARCore
+follows your steps; the first time it asks). What you pick, play or stop on either device happens on the other. Take the
+view with the mouse whenever you like: the hand waits, then goes on from there. *⋮ → Phone as camera…* on the phone changes between
+**In my hand** and **Fingers**.
+
+Files are not sent: each device opens its own copy, so set the game folder on both. The base room, added weapons and photo settings are not shared.
+On iPhone and iPad the scene is shared, and fingers move the camera; walking is for Android.
+
+The code works once and for two minutes; a second phone gets nothing. The connection stays in the local network and is not encrypted.
 
 ## 9. Blender\*
 

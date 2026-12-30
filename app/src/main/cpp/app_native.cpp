@@ -1122,7 +1122,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadLibraryMotionScript(
         return new_utf(env, "MotionScript: invalid index");
     }
     try {
-        auto report = dmcresource::motion::load_scripted_motion(
+        auto report = dmcresource::spider::phone::load_scripted(
             from_handle(handle),
             static_cast<std::size_t>(script_index),
             static_cast<std::size_t>(motion_index));
@@ -1142,7 +1142,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadLibraryMotion(
         return new_utf(env, "Motion: invalid library index");
     }
     try {
-        const auto report = dmcresource::motion::load_library_motion(
+        const auto report = dmcresource::spider::phone::load_motion(
             session, static_cast<std::size_t>(index));
         return new_utf(env, report.detail.c_str());
     } catch (...) { return new_utf(env, "Motion: load failed"); }
@@ -1160,6 +1160,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadMotion(
         const auto name = to_utf8(env, filename);
         const auto report = dmcresource::motion::load_motion(
             session, name, mapped.data(), mapped.size());
+        session->chosen_motion = {};
         return new_utf(env, report.detail.c_str());
     } catch (...) { return new_utf(env, "Motion: load failed"); }
 }
@@ -1938,17 +1939,17 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_gestureMenu(JNIEnv* env, jclass) {
 // button, the code as ARGB (a square), the phone's fingers onto the view.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_phoneState(JNIEnv*, jclass) {
-    try { return static_cast<jint>(dmcresource::spider::phone::shared().status().state); } catch (...) { return 0; }
+    try { return static_cast<jint>(dmcresource::spider::phone::state_now().state); } catch (...) { return 0; }
 }
 
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_phoneMenu(JNIEnv* env, jclass) {
-    try { return menu_object(env, dmcresource::spider::phone::shared().menu()); } catch (...) { return nullptr; }
+    try { return menu_object(env, dmcresource::spider::phone::menu_now()); } catch (...) { return nullptr; }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_phonePress(JNIEnv*, jclass, jint id) {
-    try { dmcresource::spider::phone::shared().press(id); } catch (...) {}
+    try { dmcresource::spider::phone::press_now(id); } catch (...) {}
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
@@ -1964,14 +1965,8 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_phoneCode(JNIEnv* env, jclass, jin
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTick(JNIEnv* env, jclass, jlong handle, jdouble seconds, jboolean room, jfloatArray view) {
-    fingers::View held;
-    if (!read_touch_view(env, view, &held)) return JNI_FALSE;
-    try {
-        if (!dmcresource::spider::phone::shared().tick(seconds, room == JNI_TRUE, touch_host(handle), &held)) return JNI_FALSE;
-        (void)write_touch(env, TouchState{}, held, view);
-        return JNI_TRUE;
-    } catch (...) { return JNI_FALSE; }
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneJoin(JNIEnv* env, jclass, jstring link, jboolean hand) {
+    try { return dmcresource::spider::phone::guest().join(to_utf8(env, link), hand == JNI_TRUE) ? JNI_TRUE : JNI_FALSE; } catch (...) { return JNI_FALSE; }
 }
 
 // What is open for Blender (spider/blender.h): the .glb, null when there is
@@ -2041,6 +2036,32 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_playbackAdvance(JNIEnv* env, jclas
     const auto step = dmcresource::spider::playback::advance(&c, seconds, speed, true);
     write_clock(env, c, clock);
     return (step.sound_again ? 1 : 0) | (step.ended ? 2 : 0);
+}
+
+// One scene with another device (spider/phone_camera.h): `clock` and `view` are
+// changed; `said`: {the file to open, a line}. Bits: 1 the view, 2 it flies, 4
+// another motion, 8 the clock; above them the look to show, less one.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneSync(JNIEnv* env, jclass, jlong handle, jdouble seconds, jstring file, jint look, jint width,
+                                                        jint height, jint render_flags, jboolean room, jfloatArray clock, jfloatArray view,
+                                                        jobjectArray said) {
+    namespace phone = dmcresource::spider::phone;
+    fingers::View held;
+    dmcresource::spider::playback::Clock time;
+    if (!read_touch_view(env, view, &held) || !read_clock(env, clock, &time)) return 0;
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        phone::Here here{from_handle(handle), to_utf8(env, file), look, width, height, static_cast<std::uint32_t>(render_flags), room == JNI_TRUE,
+                         &time, &held, touch_host(handle)};
+        const auto changed = phone::sync(seconds, here);
+        if (changed.view) (void)write_touch(env, TouchState{}, held, view);
+        if (changed.motion || changed.clock) write_clock(env, time, clock);
+        if (said != nullptr && env->GetArrayLength(said) >= 2) {
+            env->SetObjectArrayElement(said, 0, changed.open.empty() ? nullptr : utf(env, changed.open));
+            env->SetObjectArrayElement(said, 1, changed.say.empty() ? nullptr : utf(env, changed.say));
+        }
+        return (changed.view ? 1 : 0) | (changed.flying ? 2 : 0) | (changed.motion ? 4 : 0) | (changed.clock ? 8 : 0) | ((changed.look + 1) << 8);
+    } catch (...) { return 0; }
 }
 
 // A button that switches part of the view: `flags[0]`, the render flags, changes.

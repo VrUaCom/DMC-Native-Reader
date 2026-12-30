@@ -255,6 +255,8 @@ private:
     void show_panel(std::string title, std::function<std::vector<Row>()> build);
     void toggle_panel(const std::string& title, std::function<std::vector<Row>()> build);
     void show_phone();
+    void phone_step();
+    void open_shared(const std::string& name);
     void open_in_blender();
     void start_blender();
     void show_blender(const fs::path& model);
@@ -375,6 +377,7 @@ private:
     std::shared_ptr<RgbaPicture> phone_code_;
     int phone_state_{};
     double phone_clock_{};
+    bool phone_on_{}, phone_flying_{};
     float look_around_{};
     std::string blender_said_, blender_state_;
     fs::path blender_folder_;

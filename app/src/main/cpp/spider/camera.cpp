@@ -96,6 +96,7 @@ float wrap_angle(float a) noexcept {
 
 std::atomic<float> g_roll_manual{0.0F};
 std::atomic<float> g_roll_phone{0.0F};
+std::atomic<float> g_roll_shared{0.0F};  // another device's camera, held in a hand there
 std::atomic<float> g_focus_point{0.0F};  // scene units; 0: auto
 constexpr float kCompensation[] = {-3.0F, -2.0F, -1.5F, -1.0F, -0.5F, 0.0F, 0.5F, 1.0F, 1.5F, 2.0F, 3.0F};
 constexpr int kKelvin[] = {0, 5500, 6500, 7500, 3200, 4000, 5800, 2000, 10000};
@@ -1354,7 +1355,7 @@ float camera_roll() noexcept {
     // World: the camera turns with the phone about its axis, so on the
     // tilted screen the scene stays level with the world.
     const bool follows = gyro_active() && choice(Key::GyroHorizon) == 0;
-    return wrap_angle(g_roll_manual.load() + (follows ? g_roll_phone.load() : 0.0F));
+    return wrap_angle(g_roll_manual.load() + (follows ? g_roll_phone.load() : 0.0F) + g_roll_shared.load());
 }
 
 float turn_roll(float radians) noexcept {
@@ -1363,6 +1364,13 @@ float turn_roll(float radians) noexcept {
 }
 
 void level_camera() noexcept { g_roll_manual.store(0.0F); }
+
+void share_roll(float radians) noexcept { g_roll_shared.store(std::isfinite(radians) ? wrap_angle(radians) : 0.0F); }
+
+float zoom_now(float view_zoom) noexcept {
+    const float fixed = finder_on() ? fixed_lens_zoom() : 0.0F;
+    return fixed > 0.0F ? fixed : view_zoom;
+}
 
 float focus_at(const Session* session, int width, int height, float yaw, float pitch, float zoom,
                std::uint32_t render_flags, const ViewControls& controls, float x, float y) {
@@ -1903,6 +1911,11 @@ void set_polarizer_angle(float radians) noexcept {
 RgbaImage render_view_frame(const Session* session, int width, int height, float yaw, float pitch, float zoom,
                             std::uint32_t render_flags, const ViewControls& controls) {
     if (session == nullptr || !finder_on() || session->uv_gallery) {
+        if (const float roll = g_roll_shared.load(); roll != 0.0F) {
+            ViewControls rolled = controls;
+            rolled.roll = roll;
+            return render_session(session, width, height, yaw, pitch, zoom, render_flags, rolled);
+        }
         return render_session(session, width, height, yaw, pitch, zoom, render_flags, controls);
     }
     ViewControls framed = controls;

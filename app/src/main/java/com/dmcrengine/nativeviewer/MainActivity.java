@@ -842,6 +842,7 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         renderView = new DmcRenderView(this);
         renderView.setGestureListener(gestureListener);
+        renderView.setSceneSharer(sceneSharer);
         viewport.addView(renderView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -4968,6 +4969,101 @@ public final class MainActivity extends Activity {
         refresh.run();
     }
 
+    // ---- One scene with another device (spider/phone_camera.h) ----
+
+    private int phoneStateSeen;
+    /** This phone is the camera in the hand of another device's scene. */
+    private boolean handCamera;
+
+    private final DmcRenderView.SceneSharer sceneSharer = new DmcRenderView.SceneSharer() {
+        @Override public String sharedFile() {
+            final Uri uri = assembledPacUri != null ? assembledPacUri : stagePacUri;
+            return isRootScene() && uri != null ? displayName(uri) : "";
+        }
+
+        @Override public int sharedLook() {
+            return enemyVariant;
+        }
+
+        @Override public void openShared(String name) {
+            roomWork.execute(() -> {
+                String handle = null;
+                if (gameFolder() != null) {
+                    synchronized (gameIndexLock) {
+                        handle = NativeBridge.libraryFind(gameLibrary(), name, "");
+                    }
+                }
+                final Uri found = handle == null ? null : Uri.parse(handle);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (found != null) openUri(found, "shared scene");
+                    else notice("The other device shows " + name + ". Open it here, too, or choose the game folder in Settings.", Toast.LENGTH_LONG);
+                });
+            });
+        }
+
+        @Override public void showSharedLook(int look) {
+            if (look == enemyVariant || assembledPacUri == null) return;
+            enemyVariant = look;
+            assembleWithAddedPacs(null);
+        }
+
+        @Override public void onSharedMotion() {
+            selectedMotionIndex = -1;
+            selectedScriptIndex = -1;
+            refreshMotionStrip();
+        }
+
+        @Override public void onPhoneState(int state) {
+            final int was = phoneStateSeen;
+            phoneStateSeen = state;
+            if (state == 2 && was != 2 && !joinedScene) notice("A phone asks to move the camera: \u22ee \u2192 Phone as camera\u2026", Toast.LENGTH_LONG);
+            if (!joinedScene) return;
+            // The link came to be taken in the hand: walking and turning at once.
+            if (state == 3 && was != 3 && was != 4) setHandCamera(true);
+            if (state == 0 || state == 5) {
+                setHandCamera(false);
+                joinedScene = false;
+                notice("The shared scene has ended", Toast.LENGTH_SHORT);
+            }
+        }
+    };
+    private boolean joinedScene;
+
+    /** The page on the other device's code handed this phone's Reader the link. */
+    private void joinScene(String link) {
+        final String host = Uri.parse(link).getPath() == null ? "" : link.replaceFirst("^dmcreader://join/", "").replaceFirst("[:/].*$", "");
+        new PanelBuilder().setTitle("Share a scene")
+                .setMessage("Join the Reader at " + host + "? Its scene is shown here, too, and this phone is its camera. "
+                        + "The name of the file open here and what you pick here go to it; files and pictures do not. "
+                        + "Do it only with your own device's code.")
+                .setPositiveButton("Join", (d, w) -> {
+                    joinedScene = NativeBridge.phoneJoin(link, true);
+                    phoneStateSeen = 0;
+                    renderView.followPhone();
+                    showPhoneCamera();
+                })
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
+    /** In the hand (camera mode, the gyroscope, walking) or by the fingers on the glass. */
+    private void setHandCamera(boolean on) {
+        if (on == handCamera) return;
+        handCamera = on;
+        NativeBridge.phonePress(on ? NativeBridge.PHONE_HAND : NativeBridge.PHONE_FINGERS);
+        if (on) {
+            setCameraOption(CAMERA_MODE_ID, 1);
+            setCameraOption("gyro_mode", 1);
+            if (!NativeBridge.walkActive()) toggleWalk(); else updateWalk(true);
+        } else {
+            setCameraOption("walk_mode", 0);
+            setCameraOption("gyro_mode", 0);
+            setCameraOption(CAMERA_MODE_ID, 0);
+        }
+        updateCameraButtons();
+    }
+
     private void fillPhoneCamera(LinearLayout box, NativeMenu menu, Runnable pressed) {
         box.removeAllViews();
         final TextView message = new TextView(this);
@@ -4996,7 +5092,8 @@ public final class MainActivity extends Activity {
             button.setText(menu.labels[i]);
             button.setAllCaps(false);
             button.setOnClickListener(v -> {
-                NativeBridge.phonePress(id);
+                if (id == NativeBridge.PHONE_HAND || id == NativeBridge.PHONE_FINGERS) setHandCamera(id == NativeBridge.PHONE_HAND);
+                else NativeBridge.phonePress(id);
                 renderView.followPhone();
                 pressed.run();
             });
@@ -5911,6 +6008,14 @@ public final class MainActivity extends Activity {
         }
 
         Uri uri = intent.getData();
+        if (uri != null && "dmcreader".equals(uri.getScheme())) {
+            // Once: a restored activity does not join again.
+            intent.setData(null);
+            if (session == 0) showIdleStatus();
+            final String link = uri.toString();
+            renderView.post(() -> joinScene(link));
+            return;
+        }
         if (uri == null && Intent.ACTION_SEND.equals(intent.getAction())) {
             try {
                 Object value = intent.getParcelableExtra(Intent.EXTRA_STREAM);

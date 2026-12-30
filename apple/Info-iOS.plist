@@ -208,7 +208,18 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Phone as camera: another phone in your Wi-Fi moves the view, only while its window is open.</string>
+	<string>Phone as camera: another device in your Wi-Fi moves the view or shares its scene, only while a session is on.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>One scene with another device</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dmcreader</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

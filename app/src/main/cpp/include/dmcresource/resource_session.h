@@ -62,6 +62,9 @@ struct Session {
     // Optional evidence/diagnostic view of the same logical effect/resource.
     dmcresource::ImagePreview info_preview;
     bool info_preview_active{};
+    // What was chosen to play (spider/shared_scene.h, Playing): 1 the action's
+    // row a, 2 the archive's motion a, 3 the script a with the motion b.
+    struct ChosenMotion final { int kind{}, a{-1}, b{-1}; } chosen_motion;
     std::vector<dmcresource::ChildResource> children;
     // Internal provenance for children copied from an assembled archive: their
     // offsets stay relative to that archive, while inspection.root may describe

@@ -35,6 +35,8 @@ struct ViewCamera: Equatable {
     var dolly: Float = 0
     /// The camera keeps with a moving model.
     var follow = false
+    /// What is drawn, where the core needs it to know where the camera stands.
+    var flags: UInt32 = 0
 
     /// The core's start view: a front three-quarter view.
     init() {
@@ -47,6 +49,7 @@ struct ViewCamera: Equatable {
 
     private var view: dmc_view {
         var v = dmc_view()
+        v.render_flags = flags
         v.yaw = yaw; v.pitch = pitch; v.zoom = zoom
         v.pan_x = panX; v.pan_y = panY; v.room_yaw = roomYaw
         v.dolly = dolly; v.follow = follow

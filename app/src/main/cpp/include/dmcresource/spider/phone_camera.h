@@ -5,8 +5,14 @@
 // gets one page to put fingers on; the fingers move this view through the same
 // recogniser a touch screen uses (touch.h). Nothing is installed on the phone.
 //
-// What the phone can do is all in `Command`: fingers, reset, end. No file, no
-// name of a file and no picture of the view is ever sent to it.
+// What the browser can do: fingers, reset, the motion's play and step, end. No
+// file, no name of a file and no picture of the view is ever sent to it.
+//
+// The same code opens the Reader on the phone, too. Then the two show one scene
+// (shared_scene.h): the phone in the hand, walking and turning, is the camera
+// of both, and what is picked on either plays on both. For that the open file's
+// name and numbers of its motion go to the phone's Reader; the file does not,
+// each opens its own.
 //
 //   waiting    the code is on the screen, for two minutes, for one phone
 //   asking     a phone opened it: the user here allows it or not
@@ -23,8 +29,11 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "dmcresource/motion/motion_player.h"
+#include "dmcresource/spider/playback.h"
 #include "dmcresource/spider/stage_actions.h"
 #include "dmcresource/spider/touch.h"
 
@@ -42,7 +51,8 @@ struct Status final {
 };
 
 // The window's buttons.
-enum class Button : int { new_code = 1, next_address = 2, allow = 3, refuse = 4, end = 5 };
+enum class Button : int { new_code = 1, next_address = 2, allow = 3, refuse = 4, end = 5,
+                          hand = 6, fingers = 7 };  // on the phone's Reader; the shell turns its sensors on or off
 
 struct Limits final {
     std::chrono::milliseconds waiting{std::chrono::minutes{2}};
@@ -54,6 +64,10 @@ struct Limits final {
 // This device's addresses in private networks (10/8, 172.16/12, 192.168/16),
 // the likeliest first.
 [[nodiscard]] std::vector<std::string> local_addresses();
+
+struct Here;
+struct Changed;
+class Guest;
 
 class Camera final {
 public:
@@ -80,13 +94,79 @@ public:
     // `seconds`: any clock that runs on.
     bool tick(double seconds, bool room_shown, const touch::Host& host, touch::View* view);
 
-private:
+    // The page's buttons since the last call: 'p' play or stop, 'n' and 'b' the
+    // next motion and the one before.
+    [[nodiscard]] std::string presses();
     struct Impl;
+
+private:
+    friend Changed sync(double, Here&, Camera&, Guest&);
     std::unique_ptr<Impl> impl_;
     int address_{};
 };
 
 // The one the shells share.
 [[nodiscard]] Camera& shared();
+
+// ---- The Reader on the phone -------------------------------------------------
+
+// "dmcreader://join/192.168.1.20:5000/k/..." (the page's link) or the code's own
+// address. A private network's address only, unless `anywhere` (tests).
+struct Invitation final { std::string host; int port{}; std::string path; };
+[[nodiscard]] bool read_invitation(std::string_view link, Invitation* out, bool anywhere = false);
+
+class Guest final {
+public:
+    Guest();
+    ~Guest();
+    Guest(const Guest&) = delete;
+    Guest& operator=(const Guest&) = delete;
+    // `hand`: this device can follow its own steps and turns.
+    bool join(std::string_view link, bool hand, const Limits& limits = {}, bool anywhere = false);
+    void leave();
+    void press(int id);
+    [[nodiscard]] Status status();
+    [[nodiscard]] actions::Menu menu();
+    struct Impl;
+
+private:
+    friend Changed sync(double, Here&, Camera&, Guest&);
+    std::unique_ptr<Impl> impl_;
+};
+[[nodiscard]] Guest& guest();
+
+// ---- For the shells: whichever of the two is on ------------------------------
+
+[[nodiscard]] Status state_now();
+[[nodiscard]] actions::Menu menu_now();
+void press_now(int id);
+
+// What the shell shows; `clock` and `view` are changed.
+struct Here final {
+    Session* session{};
+    std::string file;                 // the opened archive's name, "" while something inside it is shown
+    int look{};
+    int width{}, height{};
+    std::uint32_t render_flags{};
+    bool room_shown{};
+    playback::Clock* clock{};
+    touch::View* view{};
+    touch::Host host;
+};
+struct Changed final {
+    bool view{};                      // draw it
+    bool flying{};                    // the camera stands at its own eye now (camera_control.h)
+    bool motion{};                    // another motion was loaded: the clock is its
+    bool clock{};                     // the clock stands elsewhere, or plays, or stopped
+    std::string open;                 // find this file and open it
+    int look{-1};                     // show this look
+    std::string say;                  // a line for the user
+};
+// With every frame from the start of a session to its end; no session lock held.
+[[nodiscard]] Changed sync(double seconds, Here& here, Camera& host = shared(), Guest& guest = phone::guest());
+
+// The archive's motions, remembered as chosen (Session::chosen_motion).
+motion::MotionLoadReport load_motion(Session* session, std::size_t index) noexcept;
+motion::MotionLoadReport load_scripted(Session* session, std::size_t script, std::size_t index) noexcept;
 
 }  // namespace dmcresource::spider::phone

@@ -241,8 +241,17 @@ public final class NativeBridge {
     public static native void phonePress(int id);
     /** The code to scan, a square of ARGB pixels; null when there is none to show. */
     public static native int[] phoneCode(int pixelsPerModule);
-    /** The phone's fingers onto the view (as touchSend's); true: draw it. */
-    public static native boolean phoneTick(long handle, double seconds, boolean roomShown, float[] view);
+    /** This phone's Reader joins another device's scene by the link of its page; `hand`: it can walk and turn. */
+    public static native boolean phoneJoin(String link, boolean hand);
+    /** phonePress ids the shell answers itself, too: the sensors on, the fingers. */
+    public static final int PHONE_HAND = 6, PHONE_FINGERS = 7;
+    /**
+     * With every frame of a session: the other device's fingers or hand onto the view (as touchSend's), what
+     * plays onto the clock. said: {a file to find and open, a line}. PHONE_* bits, and (bits >> 8) - 1 the look to show.
+     */
+    public static native int phoneSync(long handle, double seconds, String file, int look, int width, int height,
+                                       int renderFlags, boolean roomShown, float[] clock, float[] view, String[] said);
+    public static final int PHONE_VIEW = 1, PHONE_FLYING = 2, PHONE_MOTION = 4, PHONE_CLOCK = 8;
 
     /** The model as .glb for Blender (blender.h), or null; said: {its file name, the message}. */
     public static native byte[] blenderModel(long handle, String name, float motionFrame, String[] said);

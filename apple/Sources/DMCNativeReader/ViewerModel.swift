@@ -392,6 +392,53 @@ final class ViewerModel: ObservableObject {
         return start
     }
 
+    /// The phone's fingers, or the scene shared with its Reader (PhoneCamera.swift).
+    func syncPhone(over: Bool) {
+        // Something inside the archive is this side's own business.
+        let root = !isPicture && stack.isEmpty && selectedChild == nil
+        let file = root ? sourceFile?.name ?? "" : ""
+        let size = frameSize()
+        let was = playing
+        var next = camera
+        next.flags = viewFlags
+        var time = clock
+        var changed = file.withCString { name -> dmc_phone_changed in
+            var here = dmc_phone_here(file: name, look: Int32(variantIndex), width: Int32(size.0), height: Int32(size.1),
+                                      room_shown: roomName != nil && roomShown)
+            var result = dmc_phone_changed()
+            next.touched { view in
+                result = dmc_phone_sync(isPicture ? nil : session?.handle, ProcessInfo.processInfo.systemUptime, &here, &time, &view)
+            }
+            return result
+        }
+        defer { dmc_phone_changed_free(&changed) }
+        next.flags = 0
+        if changed.motion { activeCard = nil }
+        if changed.motion || changed.clock {
+            let plays = time.playing
+            clock = time
+            if plays, !was { startMotion() } else if !plays, was { stopMotion() }
+            showSubtitle()
+        }
+        if changed.flying { heldFromAfar = true }
+        if changed.view { camera = next }
+        if over, heldFromAfar {
+            // From where the hand left it, the orbit again.
+            heldFromAfar = false
+            if !flying, let session {
+                session.flyLeave(yaw: camera.yaw, pitch: camera.pitch)
+                camera.panX = 0
+                camera.panY = 0
+                camera.dolly = 0
+            }
+        }
+        if let line = changed.say { message = String(cString: line) }
+        // Both replace the session: last.
+        if changed.look >= 0 { selectVariant(Int(changed.look)) }
+        if let name = changed.open { openShared(String(cString: name)) }
+    }
+    private var heldFromAfar = false
+
     // MARK: Animations
 
     /// Loads a card's motion (the library's, or driven by one of its scripts) and plays it.

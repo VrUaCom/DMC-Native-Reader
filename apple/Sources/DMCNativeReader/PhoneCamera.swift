@@ -76,22 +76,30 @@ extension ViewerModel {
 
     private func phoneStep() {
         let state = Int(dmc_phone_state())
-        if state == Int(DMC_PHONE_OFF) || state == Int(DMC_PHONE_ENDED) {
-            phoneTimer?.invalidate()
-            phoneTimer = nil
-            return
-        }
+        let over = state == Int(DMC_PHONE_OFF) || state == Int(DMC_PHONE_ENDED)
         // The question comes up wherever the user is.
         if state == Int(DMC_PHONE_ASKING), !phoneShown { phoneShown = true }
-        guard let session else { return }
-        var next = camera
-        var moved = false
-        next.touched { view in
-            moved = dmc_phone_tick(session.handle, ProcessInfo.processInfo.systemUptime, roomName != nil && roomShown, &view)
+        // Once more after the end: what the hand left behind is let go.
+        syncPhone(over: over)
+        if over {
+            phoneTimer?.invalidate()
+            phoneTimer = nil
         }
-        if moved {
-            camera = next
-            requestFrame()
+    }
+
+    /// The file the other device shows: beside the open one, or in the game folder.
+    func openShared(_ name: String) {
+        guard let url = library?.find(name, near: nearFolder) else {
+            message = "The other device shows \(name). Open it here, too, or choose the game folder."
+            return
         }
+        open(url: url)
+    }
+
+    /// The page on another device's code handed this one's Reader the link (iPhone, iPad).
+    func joinScene(_ link: String) {
+        phoneShown = true
+        _ = dmc_phone_join(link, false)
+        followPhone()
     }
 }

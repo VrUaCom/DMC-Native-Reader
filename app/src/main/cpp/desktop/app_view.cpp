@@ -584,6 +584,49 @@ void App::show_phone() {
     });
 }
 
+// The phone's fingers, or the scene shared with its Reader. Once more after
+// the end: what the hand left behind is let go.
+void App::phone_step() {
+    const int state = dmc_phone_state();
+    const bool on = state != DMC_PHONE_OFF && state != DMC_PHONE_ENDED;
+    if (!on && !phone_on_) return;
+    phone_on_ = on;
+    // Something inside the archive is this side's own business.
+    const std::string file = source_ && !picture_ && stack_.empty() && selected_child_ < 0 ? source_->name : std::string{};
+    const dmc_phone_here here{file.c_str(), variant_, view_rect_.w, view_rect_.h, !room_name_.empty() && room_shown_};
+    const bool played = clock_.playing;
+    view_.render_flags = frame_view().render_flags;
+    dmc_phone_changed changed = dmc_phone_sync(picture_ ? nullptr : session_.get(), phone_clock_, &here, &clock_, &view_);
+    if (changed.motion || changed.clock) {
+        view_.motion_frame = clock_.frame;
+        if (changed.motion) active_card_ = -1;
+        if (clock_.playing && !played) play_cutscene_sound();
+        dirty_ = true;
+    }
+    if (changed.view) frame_dirty_ = true;
+    phone_flying_ = (phone_flying_ || changed.flying) && on;
+    if (!on && !flying_ && session_) {
+        // From where the hand left it, the orbit again.
+        dmc_fly_leave(session_.get(), view_.yaw, view_.pitch);
+        view_.pan_x = view_.pan_y = view_.dolly = 0.0F;
+        frame_dirty_ = true;
+    }
+    if (changed.say != nullptr) say(changed.say);
+    const int look = changed.look;
+    const std::string open = changed.open != nullptr ? changed.open : "";
+    dmc_phone_changed_free(&changed);
+    // Both replace the session: last.
+    if (look >= 0) select_variant(look);
+    if (!open.empty()) open_shared(open);
+}
+
+// The file the other device shows: beside the open one, or in the game folder.
+void App::open_shared(const std::string& name) {
+    char* handle = library_ ? dmc_library_find(library_.get(), name.c_str(), utf8(near_folder_).c_str()) : nullptr;
+    if (handle == nullptr) return say("The other device shows " + name + ". Open it here, too, or choose the game folder.");
+    open(from_utf8(take(handle)));
+}
+
 // What is open, as a copy in Blender (spider/blender.h).
 void App::open_in_blender() {
     if (!session_) return;
@@ -2002,8 +2045,7 @@ bool App::tick(float seconds) {
     }
     look_around(seconds);
     phone_clock_ += seconds;
-    if (session_ && !picture_ && phone_state_ != DMC_PHONE_OFF && phone_state_ != DMC_PHONE_ENDED &&
-        dmc_phone_tick(session_.get(), phone_clock_, !room_name_.empty() && room_shown_, &view_)) frame_dirty_ = true;
+    phone_step();
     if (photo_) {
         photo_step(seconds);
     }

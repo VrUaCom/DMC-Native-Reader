@@ -93,6 +93,9 @@ struct DMCNativeReaderApp: App {
     @Environment(\.scenePhase) private var phase
     private let lastCrash = CrashReports.install()
 
+    /// A link of another device's page, not yet agreed to.
+    @State private var joining: URL?
+
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
@@ -104,7 +107,17 @@ struct DMCNativeReaderApp: App {
                     if let lastCrash { model.crashReport = lastCrash }
                     startAsAsked()
                 }
-                .onOpenURL { model.open(url: $0) }
+                .onOpenURL { url in
+                    if url.scheme == "dmcreader" { joining = url } else { model.open(url: url) }
+                }
+                .alert("Share a scene", isPresented: Binding(get: { joining != nil }, set: { if !$0 { joining = nil } }), presenting: joining) { url in
+                    Button("Join") { model.joinScene(url.absoluteString) }
+                    Button("Not now", role: .cancel) {}
+                } message: { url in
+                    Text("Its scene is shown here, too, and what you pick or turn here happens there. The name of the file open here "
+                         + "goes to it; files and pictures do not. Do it only with your own device's code: "
+                         + url.absoluteString.replacingOccurrences(of: "dmcreader://join/", with: "").prefix { $0 != ":" })
+                }
         }
         .onChange(of: phase) { now in
             // Leaving the app is no crash of the file being opened.
