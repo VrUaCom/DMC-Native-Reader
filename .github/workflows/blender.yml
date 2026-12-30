@@ -10,6 +10,7 @@ on:
       - "app/src/main/cpp/spider/blender*"
       - "app/src/main/cpp/spider/png_file.cpp"
       - "tools/blender/**"
+      - "tools/samples/make_samples.cpp"
       - ".github/workflows/blender.yml"
   workflow_dispatch:
 
