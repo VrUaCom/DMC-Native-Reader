@@ -58,6 +58,7 @@ The table is generated from public GitHub release metadata. A tag may contain mo
 | ![A stage from above](docs/guide/pictures/stage-flat.png) | **Flat or in space.** The same stage as a map from above. |
 | ![Info](docs/guide/pictures/info.png) | **Plain words.** What a file is and what is inside, then everything that was read, explained line by line. |
 | ![The photo camera](docs/guide/pictures/camera.png) | **Pictures and video.** A photo camera with a viewfinder, RAW and video with sound. |
+| ![A phone as the camera](docs/guide/pictures/phone-camera.png) | **A phone as the camera, Blender.** Scan a code and move the view with your fingers; open a copy of the model, with its skeleton and motion, in Blender. |
 
 It reads and never writes to the files you open; what it does not know it says. Some of this is newer than the public
 packages: the [guide](docs/guide/README.md) marks it.

@@ -4925,7 +4925,8 @@ public final class MainActivity extends Activity {
                 // The clock in the message changes, the buttons and the code do not.
                 final String kind = menu == null ? "" : NativeBridge.phoneState() + java.util.Arrays.toString(menu.ids);
                 if (menu != null && kind.equals(drawn[0])) {
-                    ((TextView) box.getChildAt(0)).setText(menu.message);
+                    final TextView message = (TextView) box.getChildAt(0);
+                    if (!menu.message.contentEquals(message.getText())) message.setText(menu.message);
                 } else if (menu != null) {
                     drawn[0] = kind;
                     fillPhoneCamera(box, menu, () -> { drawn[0] = null; run(); });

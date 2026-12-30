@@ -125,14 +125,33 @@ The white ball is lit as a character standing there would be.
 
 ![The photo camera](pictures/camera.png)
 
-## 9. Settings
+### A phone as the camera\*
+
+*Model → Phone as camera…*, *Show a code*, and scan the code with a phone in the same Wi-Fi. The phone needs no app: its browser
+shows a surface for your fingers, and once you press **Allow** here, they turn, move and zoom the view on the big screen.
+
+![The code](pictures/phone-camera.png)
+
+The code works once and for two minutes; a second phone gets nothing. The phone only sends its fingers: no file, name or picture
+leaves this device. The connection stays in the local network and is not encrypted.
+
+## 9. Blender\*
+
+*Model → Open in Blender…* starts [Blender](https://www.blender.org/) with a copy of what is open: objects, UV, textures, the
+skeleton with its weights and, when a motion is on, that motion frame by frame. No add-on is needed, and a Blender you already
+work in is not touched. On a phone the copy is saved as `.glb`, to open on a computer.
+
+The game's file is not changed, and what you change in Blender does not come back into it. Effects, collision and the game's own
+shading are not in the copy.
+
+## 10. Settings
 
 Graphics (smooth edges, resolution, textures as pixels or smooth), the way models are lit, the background, the speed of motions,
 the game folder where the Reader looks for files that belong together.
 
 ![Settings](pictures/settings.png)
 
-## 10. Keys on a computer
+## 11. Keys on a computer
 
 | Key | | Key | |
 | --- | --- | --- | --- |

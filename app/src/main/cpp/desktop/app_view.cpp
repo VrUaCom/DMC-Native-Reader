@@ -1147,7 +1147,7 @@ std::vector<Row> App::settings_rows() {
         });
     }));
     rows.push_back(action("About", [this] {
-        show_text("About", take(dmc_welcome_text("2.0-dev", take(dmc_build_identity()).c_str())) + "\n\nShell: " + host_.platform_name() +
+        show_text("About", take(dmc_welcome_text(DMC_READER_VERSION, take(dmc_build_identity()).c_str())) + "\n\nShell: " + host_.platform_name() +
                                "\nC API " + std::to_string(dmc_api_version()) + " (built for " + std::to_string(DMC_API_VERSION) + ")");
     }));
     return rows;
@@ -1351,7 +1351,7 @@ void App::draw_view() {
     canvas_.fill(view_rect_, kView);
     canvas_.clip(view_rect_);
     if (!session_) {
-        const std::string text = take(dmc_welcome_text("2.0-dev", take(dmc_build_identity()).c_str()));
+        const std::string text = take(dmc_welcome_text(DMC_READER_VERSION, take(dmc_build_identity()).c_str()));
         const auto lines = wrap(text, static_cast<std::size_t>(std::max(20, (view_rect_.w - 40) / kGlyphWidth)));
         int y = view_rect_.y + 24;
         for (const std::string& line : lines) {

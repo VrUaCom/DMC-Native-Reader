@@ -11,6 +11,7 @@
 
 #include "../../app/src/main/cpp/desktop/app.h"
 #include "../../app/src/main/cpp/desktop/png_io.h"
+#include "dmcresource/spider/phone_camera.h"
 
 using namespace dmc_desktop;
 
@@ -164,6 +165,16 @@ int main(int argc, char** argv) {
     s.press("Model");
     s.choose("File check\xE2\x80\xA6");
     s.take("file-check");
+
+    // A phone as the camera: the code on this machine's own address, dead by now.
+    s.open("robot.pac");
+    s.near(3.0F);
+    s.press("Model");
+    s.choose("Phone as camera\xE2\x80\xA6");
+    s.ok = dmcresource::spider::phone::shared().start(0, {}, "127.0.0.1") && s.ok;
+    s.settle();
+    s.take("phone-camera");
+    s.choose("Cancel");
 
     s.open("st900.pac");
     s.take("stage");

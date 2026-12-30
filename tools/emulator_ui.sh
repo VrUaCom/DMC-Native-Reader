@@ -104,6 +104,12 @@ double_tap; middle reset; look after-double-tap
 $ADB shell input swipe 540 1000 540 1000 900; sleep 2
 $ADB shell input swipe 1078 1000 500 1000 250; sleep 2; look after-gestures; has "Wireframe"
 tap "Add or attach DMC resource"; look menu; has_not "Browse .PAC files"
+# A phone as the camera: the code comes and goes. The copy for Blender is made.
+has "Phone as camera"; tap "Phone as camera"; look phone; has "Show a code"
+tap "Show a code"; look phone-code; has "The code to scan with the other phone"; has "The code works once"
+tap "Cancel"; look phone-end; has "Show a code"
+$ADB shell input keyevent BACK; sleep 2
+tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender; has "triangles"; has "Save .glb"
 $ADB shell input keyevent BACK
 
 sleep 2; look before-camera

@@ -5,7 +5,6 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
-#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -522,13 +521,13 @@ actions::Menu Camera::menu() {
     actions::Menu out{.title = "Phone as camera", .message = now.line, .items = {}};
     const auto add = [&out](Button id, const char* label) { out.items.push_back({static_cast<int>(id), label, {}}); };
     const auto left = [&](const char* what) {
-        char clock[16];
-        std::snprintf(clock, sizeof clock, "%d:%02d", now.seconds_left / 60, now.seconds_left % 60);
-        out.message += std::string{"\n"} + what + clock;
+        // By the minute: a window that changes every second only distracts.
+        const int minutes = (now.seconds_left + 59) / 60;
+        out.message += std::string{"\n"} + what + std::to_string(minutes) + (minutes == 1 ? " minute." : " minutes.");
     };
     switch (now.state) {
         case State::waiting:
-            left("The code works once, for ");
+            left("The code works once, for up to ");
             out.message += "\nThe phone only sends fingers: no file and no picture leaves this device.";
             if (now.addresses > 1) add(Button::next_address, "The phone cannot open it: another address");
             add(Button::end, "Cancel");
@@ -539,7 +538,7 @@ actions::Menu Camera::menu() {
             add(Button::refuse, "Refuse");
             break;
         case State::connected: case State::silent:
-            left("Time left: ");
+            left("Time left: up to ");
             add(Button::end, "End the session");
             break;
         default:

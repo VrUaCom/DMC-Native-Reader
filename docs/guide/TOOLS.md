@@ -34,6 +34,8 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | Attach PTX | textures for a model opened alone |
 | Belongs with\* | the files of the archive this one works with |
 | File check | every file inside, how it was recognised, SHA-256 |
+| Phone as camera\* | a QR code; the phone that scans it moves the view with its fingers |
+| Open in Blender\* | a copy as glTF: model, textures, skeleton, the motion that is on; phones save the `.glb` |
 | Save as / texture format | the textures in another block format, as a **new** file |
 | Room, effects, configuration, sounds | what a stage needs beside it |
 | Diagnostics | the build and the log, for reporting a fault |
@@ -46,6 +48,7 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | --- | --- |
 | `inspect <file> [uv \| mesh \| hierarchy \| all]` | the description as text |
 | `preflight <file> [--json]` | the file check; with `--json` also what is not known of the engine and the game |
+| `blender <file> <folder> [motion number]`\* | the copy for Blender, into a folder |
 | `collision <file> [--attack]` | the collision report |
 | `report <file> --json <out.json>` | one file as JSON |
 | `workspace-scan <folder> --json <out.json>` | a folder of files as JSON |

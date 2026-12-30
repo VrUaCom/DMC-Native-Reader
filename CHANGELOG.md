@@ -2,12 +2,16 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
-## After 1.1.0 — in `main`, not released yet
+## 2.0.0 candidate — in `main`, not released
+
+What is accepted and what is not: `docs/v2/ACCEPTANCE.md`.
 
 - every file and archive says in plain words what it is; the full description explains itself line by line;
 - a stage configuration opens in 3D: spawn points, event zones, cameras, items, effects, lights;
 - 2D / 3D: a stage, its collision, its lights and its places from above or in space;
 - "Belongs with": from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back;
+- Phone as camera: a phone scans a code and its fingers move the view; nothing is installed on it;
+- Open in Blender: the model, its textures, skeleton and the motion that is on, as a copy;
 - a guide with pictures in English and Ukrainian, and sample files of our own (`tools/samples`);
 - a published Android release is never replaced by a later build.
 

@@ -41,6 +41,14 @@ Current production boundaries include:
 
 A successful parse never grants permission to modify the source file. Native Reader remains read-only.
 
+## The one network feature
+
+"Phone as camera" (`app/src/main/cpp/spider/phone_camera.cpp`) is the only code that opens a socket. It listens on one address of
+a private network, from the moment the user asks for a code to the end of that session. The key in the code is 128 random bits,
+works for one phone and two minutes, and the user has to allow that phone. A phone can send fingers, a reset and the end; requests
+are bounded in size and number, and no file, file name or picture is ever sent. It is plain HTTP: whoever can read the local
+network's traffic could move the camera of that session. The Reader itself connects to nobody.
+
 ## Native interface boundary
 
 The accepted v24 Android shared library exposes only the declared JNI entry-point surface rather than the implementation's general C++ symbols. APK verification checks this boundary together with package, ABI, ZIP, module markers and signing expectations.

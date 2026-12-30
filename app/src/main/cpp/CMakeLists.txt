@@ -573,6 +573,9 @@ if(NOT ANDROID AND NOT APPLE)
         desktop/app.cpp
         desktop/app_view.cpp
     )
+    file(STRINGS ../../../../packaging/VERSION DMC_READER_VERSION LIMIT_COUNT 1)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ../../../../packaging/VERSION)
+    target_compile_definitions(dmc_native_reader_desktop_app PRIVATE DMC_READER_VERSION="${DMC_READER_VERSION}")
     target_link_libraries(dmc_native_reader_desktop_app PUBLIC
         dmc_reader_capi
         DMCNativeReader::Core
