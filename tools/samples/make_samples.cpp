@@ -118,7 +118,8 @@ Bytes model(std::string_view tag, const std::vector<std::pair<Surface, int>>& ob
         if (stage) {
             stream(0x38U, [&](const Corner& c, std::size_t k) { for (const std::uint8_t v : {c.colour[0], c.colour[1], c.colour[2], static_cast<std::uint8_t>(k % 3U < 2U ? 2U : 0U)}) put(b, b.size(), v); });
         } else {
-            stream(0x28U, [&](const Corner& c, std::size_t) { for (const std::uint8_t v : {static_cast<std::uint8_t>(c.bone * 4U), std::uint8_t{}, std::uint8_t{}, std::uint8_t{}}) put(b, b.size(), v); });
+            // The first byte is no joint; the three weights below go with the next three.
+            stream(0x28U, [&](const Corner& c, std::size_t) { for (const std::uint8_t v : {std::uint8_t{}, static_cast<std::uint8_t>(c.bone * 4U), std::uint8_t{}, std::uint8_t{}}) put(b, b.size(), v); });
             stream(0x30U, [&](const Corner&, std::size_t k) { put(b, b.size(), static_cast<std::uint16_t>(0x1FU | (k % 3U < 2U ? 0x8000U : 0U))); });
         }
         align(b, 16U);

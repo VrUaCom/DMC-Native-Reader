@@ -75,6 +75,11 @@ blender::Handoff test_model() {
     assert(dmcresource::motion::load_library_motion(session, 0).ok);
     assert(dmcresource::motion::apply_motion_frame(session, 7.0F));
     const auto before = session->render_mesh.vertices;
+    // The sample's motion moves the model, not only its skeleton.
+    float moved = 0.0F;
+    assert(dmcresource::motion::apply_motion_frame(session, 20.0F));
+    for (std::size_t i = 0; i < before.size(); ++i) moved = std::max(moved, std::fabs(before[i].z - session->render_mesh.vertices[i].z));
+    assert(moved > 5.0F && dmcresource::motion::apply_motion_frame(session, 7.0F));
     auto moving = blender::make(session, "folder/r\xC3\xB6" "bot\".pac", 7.0F);
     assert(moving.frames == static_cast<std::size_t>(dmcresource::motion::motion_end_frame(session)) + 1U && moving.fixed_parts == 0);
     for (std::size_t i = 0; i < before.size(); ++i) assert(std::fabs(before[i].x - session->render_mesh.vertices[i].x) < 1e-3F);
