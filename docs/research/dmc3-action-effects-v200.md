@@ -18,8 +18,9 @@ in at least 30 of 100 times the action got that far.
 | --- | --- | --- | --- |
 | Enemies and bosses (24 archives) | 3 176 743 | 574 | 258 |
 | Dante with ten weapons | 1 564 989 | 234 | 116 |
+| Vergil with three weapons | 480 000 | 56 | 40 |
 
-Left out, on purpose: seen once (276), at any time of the action (142), only sometimes (130), at no fixed place (92), started by flying
+Left out, on purpose: seen once (284), at any time of the action (149), only sometimes (142), at no fixed place (93), started by flying
 shots and spent cartridges, which move by code of their own.
 
 Two checks that the run is the game's own: the places of Agni and Rudra on Dante's back came out as the numbers already read from the
@@ -75,15 +76,36 @@ Arkham's second body (`em032` 2), Vergil's second blade (`em035` 25). See `modul
 `CEm025` (Cerberus) counts four more slots after the eighth than the file has; with that shift every slot it asks for is of the kind it
 expects, and it runs. The table uses the file's own slots.
 
+## Which motion an action plays
+
+The row of the motion table is the one that opcode 1 names in its **bytes 4 and 5** (0x14005A36F, 0x14005A38A), not the action's own
+number: in 58 scripts read, 1598 of 10 983 actions differ, and 1063 that seemed to have no motion have one. Checked against the running
+classes: the files they were seen to take (13 enemies, Dante,
+Vergil) are the ones the Reader finds in the same row, Dante's 334 rows lane by lane. Five starts of enemies differ: `em031` 0/30 runs on into
+the next motion; `em028` 0/18 and `em037` 3/0, 3/1, 3/3 are not explained.
+
+A row holds a file for each player of the figure:
+
+- **A body has two lanes.** The joint's lane is at `+0xF8` (0x140310A90); of a player's 24 joints 2-13 and 23 are lane 1, root and legs
+  lane 0. 88 of Dante's actions (aiming) name another file for the legs.
+- **Arachne** (`em010`) is two bodies: slot 1 plays packs 7-10, slot 2 packs 11-14.
+- **Vergil** (`em035`): slot 25 is told by script 38 and packs 34-37, slot 17 (his other form) by script 43 and packs 39-42, beside the
+  body's script 11 and packs 7-10.
+- **Yamato in the player's hand**: the blade and the sheath are told apart by opcode 4, bytes 1 and 2 (0x14022E1C3, 0x14022E1EC).
+
+One motion of 1729 (`em026.pac` 11/87) has keys that step back in time; the game plays it, and so does the Reader.
+
 ## Where an action begins
 
 Eleven scripts name a start frame (opcode 1, bytes 6–7; `0x7FFF`: the motion's own). For Dante's follow-up blows the class gives it: 92
-actions seen, `modules/motion/action_starts.inc`.
+actions seen, for Vergil's 25: `modules/motion/action_starts.inc`.
 
 ## Not known, not shown
 
 - shots in flight, what they leave behind, and hits;
-- effects of Vergil, Lady and Bob as players, of Dante's devil trigger forms and of the style Doppelganger;
+- effects of Lady and Bob as players, of the devil trigger forms and of the style Doppelganger;
+- one action running on into the next by itself: a script without the end flag goes on at the motion's end (opcode 0, byte 4, bit 0;
+  0x140059B59). The Reader names the motion that follows; each of them is an action of the list;
 - actions never reached in the runs; Jester, the Fallen, the chess pieces and Abyss were reached the least;
 - the speed and pull of an E (it stays where it starts), its random spread;
 - a comparison with the running game by eye.

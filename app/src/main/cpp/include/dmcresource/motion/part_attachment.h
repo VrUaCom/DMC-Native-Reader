@@ -865,7 +865,7 @@ struct WeaponMotionRule final {
 [[nodiscard]] std::optional<WeaponMotionRule> weapon_motion_rule(std::string_view class_name) noexcept;
 // The class whose moves motion bank `bank` holds (pl000_00_<bank>); empty for
 // the banks every weapon shares.
-[[nodiscard]] std::string_view weapon_class_of_bank(int bank) noexcept;
+[[nodiscard]] std::string_view weapon_class_of_bank(std::string_view archive_name, int bank) noexcept;
 
 // Record of `state` for a weapon class; nullptr for an empty record.
 [[nodiscard]] const WeaponStateRecord* weapon_state_record(std::string_view class_name,
@@ -879,6 +879,8 @@ struct WeaponBinding final {
     std::uint8_t state{};
     std::uint8_t rest{};  // where it is when nothing says otherwise: on the back, or in the hand
     bool second{};        // the record's second part (the other pistol)
+    std::uint8_t lane{};   // Vergil's Yamato: 1 the blade, 2 the sheath, each told by its own byte of opcode 4
+                           // (0x14022E1C3, 0x14022E1EC); 0 a weapon told by opcode 3
     std::uint8_t after{};  // a piece with records of its own right after the weapon's (Kalina Ann's blade: 41 with 40)
 };
 

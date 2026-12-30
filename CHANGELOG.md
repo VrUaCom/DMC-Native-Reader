@@ -9,6 +9,8 @@ What is accepted and what is not: `docs/v2/ACCEPTANCE.md`.
 - every file and archive says in plain words what it is; the full description explains itself line by line;
 - a stage configuration opens in 3D: spawn points, event zones, cameras, items, effects, lights;
 - Actions: every action of a character's scripts can be chosen and plays with the effects the game starts in it;
+- An action plays the motion its script names: before, 1598 of 10 983 actions showed another one or none;
+- Arachne's two halves, Vergil's second blade and Dante's legs while aiming move by their own motions;
 - Dante's weapons in his hands and on his back, moving by their own motions; their effects come with them;
 - effects that are models are drawn, grow, turn and fade as the file says;
 - 2D / 3D: a stage, its collision, its lights and its places from above or in space;

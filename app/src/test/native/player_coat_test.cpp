@@ -1,3 +1,5 @@
+#include "dmcresource/motion/motion_clip.h"
+#include <span>
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/cloth_chain.h"
 #include "dmcresource/motion/motion_script.h"
@@ -574,8 +576,9 @@ int main() {
         assert(motion::weapon_state_record("CPlWpNunchaku", 25U)->branch == 25U);
         assert(motion::weapon_motion_rule("CPlWpNunchaku")->pack_slot == 4U);
         assert(!motion::weapon_motion_rule("CPlWpGun").has_value());
-        assert(motion::weapon_class_of_bank(8) == "CPlWpGun" && motion::weapon_class_of_bank(18) == "CPlWpGun");
-        assert(motion::weapon_class_of_bank(0).empty());
+        assert(motion::weapon_class_of_bank("pl000.pac", 8) == "CPlWpGun" &&
+               motion::weapon_class_of_bank("pl000.pac", 18) == "CPlWpGun");
+        assert(motion::weapon_class_of_bank("pl000.pac", 0).empty());
         for (const auto& row : motion::weapon_state_rows()) {
             assert(row.state < 64U && row.record.branch < 64U && motion::weapon_state_record(row.class_name, row.state) == &row.record);
         }
@@ -955,6 +958,12 @@ int main() {
         const auto probed = dmcresource::probe("slot_0005.bin", file.data(), file.size());
         assert(probed.format == dmcresource::Format::MotionScript);
         assert(script->nested() && !script->has_resources());
+        // Opcode 4 tells the blade and the sheath of Yamato apart, 5 clears both.
+        auto lanes = file;
+        lanes[26] = 0x04; lanes[27] = 0x02; lanes[28] = 0x01;
+        const auto two = motion::MotionScriptFile::parse(lanes)->summarize(0U, 0U);
+        assert(two && two->second_signals.size() == 1U && two->second_signals[0].channels[0] == 2U &&
+               two->second_signals[0].channels[1] == 1U);
 
         // Enemy form (bind mode 1): A lists banks directly, B maps actions
         // to MOT ids (group * 100 + slot) with a loop flag.
@@ -977,6 +986,33 @@ int main() {
         assert(played.size() == 1U && played[0].id == 12U && played[0].loop == 1U &&
                played[0].group() == 0U && played[0].slot() == 12U);
         assert(enemy_script->resources(0U, 1U).front().id == 101U);
+        // Keys that step back in time: read, and left as they are.
+        {
+            std::vector<std::uint8_t> mot(0x20, 0U);
+            mot[0] = 0x20; mot[4] = 'M'; mot[5] = 'O'; mot[6] = 'T'; mot[0x1C] = 1U; mot[0x1E] = 0x40;
+            for (const std::uint8_t b : {1, 0, 0, 0, 0x1C, 0, 3, 0, 2, 0, 0, 0}) mot.push_back(b);
+            mot.resize(mot.size() + 8U, 0U);
+            for (const std::uint8_t b : {0, 0, 0, 0, 9, 0, 0, 0, 4, 0, 0, 0}) mot.push_back(b);
+            const auto odd = motion::parse_motion(std::as_bytes(std::span{mot}));
+            assert(odd.ok() && odd.document->tracks[0].keys2.size() == 3U && odd.document->tracks[0].keys2[2].time_control == 4U);
+            mot.resize(mot.size() - 6U);
+            assert(!motion::parse_motion(std::as_bytes(std::span{mot})).ok());
+        }
+        // The motion's row is the one opcode 1 names (0x14005A36F), not the
+        // action's own number.
+        auto other_row = enemy;
+        other_row[21] = 0x01;
+        assert(motion::MotionScriptFile::parse(other_row)->resources(0U, 0U).front().id == 101U);
+        // Without the end flag the next command follows at the motion's end.
+        const std::vector<std::uint8_t> on{
+            0x06, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x04, 0x00, 0xFF, 0xFF, 0x04, 0x00, 0xFF, 0xFF,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x7F, 0x00, 0x00, 0xFF, 0x7F, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x03, 0x07, 0xFF, 0x7F, 0x00, 0x00, 0xFF, 0x7F, 0x01, 0x00};
+        const auto chain = motion::MotionScriptFile::parse(on)->summarize(0U, 0U);
+        assert(chain && chain->goes_on && !chain->hands_over && chain->next_bank == 3U && chain->next_index == 7U);
+        auto over = on;
+        over[26] = 0x01;
+        assert(!motion::MotionScriptFile::parse(over)->summarize(0U, 0U)->goes_on);
         assert(enemy_script->resources(0U, 2U).empty());      // past the 0xFFFF end
         assert(enemy_script->actions_for(101U).size() == 1U &&
                enemy_script->actions_for(101U)[0].action == 1U);
@@ -995,6 +1031,8 @@ int main() {
         const auto view = dmcresource::views::render_motion_script_view(*script);
         assert(view.available() && view.width == 1080U);
         assert(motion::player_motion_bank("motion/PL000_00_13.PAC") == 13U);
+        assert(motion::player_motion_bank("pl021_00_3.pac") == 3U);
+        assert(motion::weapon_class_of_bank("pl021.pac", 5) == "CPlWpFoeceEdge");
         assert(!motion::player_motion_bank("pl000.pac").has_value());
         const auto* hand = motion::weapon_state_record("CPlWpSword", 2U);
         assert(hand != nullptr && hand->joint == 9U && near(hand->translation[0], -7.6F));

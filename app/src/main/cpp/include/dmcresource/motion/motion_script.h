@@ -52,9 +52,13 @@ struct ScriptSummary final {
     std::uint16_t waits{};       // opcode 0 blocks
     std::uint16_t last_frame{};  // highest wait frame below 0x7FFF
     bool loops{};                // opcode 2 (backward jump)
-    bool hands_over{};           // a second opcode 1
+    bool hands_over{};           // a second opcode 1 before the motion's end
+    bool goes_on{};              // another motion follows at its end
+    std::uint8_t next_bank{};    // the row of either
+    std::uint8_t next_index{};
     std::vector<WeaponStateKey> states;
     std::vector<ScriptSignalKey> signals;
+    std::vector<ScriptSignalKey> second_signals;  // opcode 4, the second five bytes; opcode 5 clears them
     std::array<std::uint16_t, 64> opcodes{};  // count per opcode (0..63)
 };
 
@@ -106,6 +110,8 @@ public:
     // Motion resources an action plays (empty without table B).
     [[nodiscard]] std::vector<MotionResource> resources(std::size_t bank,
                                                         std::size_t action) const;
+    // One row of the motion table by its own numbers.
+    [[nodiscard]] std::vector<MotionResource> resource_row(std::size_t bank, std::size_t action) const;
 
     // Actions whose resources play motion id `id` (group * 100 + slot).
     [[nodiscard]] std::vector<ScriptAction> actions_for(std::uint16_t id) const;
@@ -156,7 +162,7 @@ struct MotionGroupBinding final {
 [[nodiscard]] std::uint8_t weapon_state_at(const std::vector<WeaponStateKey>& keys,
                                            float frame) noexcept;
 
-// "pl000_00_<N>.pac" (any directory, any case) -> N.
+// "pl000_00_<N>.pac", "pl021_00_<N>.pac", ... (any directory, any case) -> N.
 [[nodiscard]] std::optional<std::size_t> player_motion_bank(std::string_view archive_name) noexcept;
 
 }  // namespace dmcresource::motion

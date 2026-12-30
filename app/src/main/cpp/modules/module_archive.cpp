@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "dmc_rengine/formats/mot/parser.hpp"
+#include "dmcresource/motion/motion_clip.h"
 #include "dmc_rengine/formats/pac.hpp"
 #include "dmc_rengine/formats/pnst.hpp"
 #include "dmcresource/archive_entry.h"
@@ -347,7 +348,7 @@ PipelineResult run_mot_module(const NativeModule& module,
     try {
         const auto span = std::span<const std::byte>{
             reinterpret_cast<const std::byte*>(bytes), size};
-        const auto parsed = dmc::rengine::formats::mot::Parser::parse(span);
+        const auto parsed = motion::parse_motion(span);
         if (!parsed.ok()) {
             return module_support::reject(probe, module.id,
                                           "MOT rejected by canonical parser: " + parsed.message);

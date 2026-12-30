@@ -138,16 +138,18 @@ namespace {
     for (const std::string_view look : {"pl011", "pl013", "pl015", "pl016", "pl018"}) {
         if (has_stem(archive_name, look)) return "pl000";
     }
+    if (has_stem(archive_name, "pl023")) return "pl021";  // Vergil without his coat
     return archive_name;
 }
 
 struct ActionStart final {
+    std::string_view stem;
     std::uint8_t bank;
     std::uint8_t action;
     std::uint16_t frame;
 };
-constexpr ActionStart kDanteStarts[] = {
-#define ACTION_START(bank, action, frame) {bank, action, frame},
+constexpr ActionStart kPlayerStarts[] = {
+#define ACTION_START(stem, bank, action, frame) {stem, bank, action, frame},
 #include "action_starts.inc"
 #undef ACTION_START
 };
@@ -155,9 +157,10 @@ constexpr ActionStart kDanteStarts[] = {
 
 std::uint16_t action_start_frame(std::string_view archive_name, std::uint32_t script_slot, std::size_t bank,
                                  std::size_t action) noexcept {
-    if (script_slot != 5U || !has_stem(played_as(archive_name), "pl000")) return 0U;
-    for (const auto& start : kDanteStarts) {
-        if (start.bank == bank && start.action == action) return start.frame;
+    if (script_slot != 5U) return 0U;
+    archive_name = played_as(archive_name);
+    for (const auto& start : kPlayerStarts) {
+        if (has_stem(archive_name, start.stem) && start.bank == bank && start.action == action) return start.frame;
     }
     return 0U;
 }

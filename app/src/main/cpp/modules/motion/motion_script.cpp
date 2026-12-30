@@ -147,9 +147,21 @@ std::optional<ScriptSummary> MotionScriptFile::summarize(std::size_t bank,
         ++out.instructions;
         if (op == 0U) {
             const auto frame = u16(p + 2U);
-            if (frame == 0xFFFFFFFFU || frame == 0x7FFFU) break;
+            if (frame == 0xFFFFFFFFU) break;
+            // Byte 4, bit 0: the script is over there; else it goes on
+            // (0x140059B59), at the motion's end when the frame is 0x7FFF.
+            const bool over = p + 4U < s.size() && (s[p + 4U] & 1U) != 0U;
+            if (frame == 0x7FFFU) {
+                if (!over && p + 14U <= s.size() && s[p + 6U] == 1U) {
+                    out.next_bank = s[p + 10U];
+                    out.next_index = s[p + 11U];
+                    out.goes_on = true;
+                }
+                break;
+            }
             ++out.waits;
             out.last_frame = static_cast<std::uint16_t>(std::max<std::size_t>(out.last_frame, frame));
+            if (over) break;
             after = static_cast<float>(frame);
             p += 6U;
             continue;
@@ -157,6 +169,10 @@ std::optional<ScriptSummary> MotionScriptFile::summarize(std::size_t bank,
         if (op == 1U) {
             if (started) {
                 out.hands_over = true;
+                if (p + 6U <= s.size()) {
+                    out.next_bank = s[p + 4U];
+                    out.next_index = s[p + 5U];
+                }
                 break;
             }
             started = true;
@@ -178,6 +194,10 @@ std::optional<ScriptSummary> MotionScriptFile::summarize(std::size_t bank,
             const auto state = static_cast<std::uint8_t>(s[p + 2U] & 0x3FU);
             if (state != 0U) out.states.push_back({after, state});
         }
+        if (op == 4U && p + 6U <= s.size()) {
+            out.second_signals.push_back({after, {s[p + 1U], s[p + 2U], s[p + 3U], s[p + 4U], s[p + 5U]}});
+        }
+        if (op == 5U) out.second_signals.push_back({after, {}});
         const auto length = opcode_length(op);
         if (length == 0U) break;
         p += length;
@@ -199,6 +219,15 @@ std::vector<ScriptSignalKey> MotionScriptFile::signals(std::size_t bank,
 
 std::vector<MotionResource> MotionScriptFile::resources(std::size_t bank,
                                                         std::size_t action) const {
+    // The row is the one opcode 1 names in its bytes 4 and 5 (0x14005A36F,
+    // 0x14005A38A), which is not always the action's own number.
+    const auto script = summarize(bank, action);
+    if (script && script->opcodes[1] != 0U) return resource_row(script->play_bank, script->play_index);
+    return resource_row(bank, action);
+}
+
+std::vector<MotionResource> MotionScriptFile::resource_row(std::size_t bank,
+                                                           std::size_t action) const {
     std::vector<MotionResource> out;
     if (resources_ == 0U) return out;
     const auto& s = bytes_;
@@ -411,10 +440,12 @@ std::uint8_t weapon_state_at(const std::vector<WeaponStateKey>& keys, float fram
 std::optional<std::size_t> player_motion_bank(std::string_view name) noexcept {
     const auto slash = name.find_last_of("/\\");
     if (slash != std::string_view::npos) name.remove_prefix(slash + 1U);
-    constexpr std::string_view prefix = "pl000_00_";
+    // Any player: Dante's pl000_00_, Vergil's pl021_00_, ...
+    constexpr std::string_view prefix = "pl???_00_";
     if (name.size() <= prefix.size() + 4U) return std::nullopt;
     for (std::size_t i = 0U; i < prefix.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(name[i])) != prefix[i]) return std::nullopt;
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (prefix[i] == '?' ? std::isdigit(c) == 0 : std::tolower(c) != prefix[i]) return std::nullopt;
     }
     std::size_t value = 0U;
     std::size_t i = prefix.size();

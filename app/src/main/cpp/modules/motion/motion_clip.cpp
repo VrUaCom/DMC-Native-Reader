@@ -181,13 +181,66 @@ bool evaluate_raw_track(const mot::TrackRecord& track,
     return true;
 }
 
+mot::ParseResult parse_motion(std::span<const std::byte> bytes) {
+    auto parsed = mot::Parser::parse(bytes);
+    if (parsed.ok() || parsed.error != mot::ParseError::non_monotonic_key_time) return parsed;
+    using Abi = mot::TrackAbi;
+    std::vector<std::byte> even{bytes.begin(), bytes.end()};
+    const auto u16 = [&even](std::size_t o) {
+        return static_cast<std::uint16_t>(std::to_integer<unsigned>(even[o]) | (std::to_integer<unsigned>(even[o + 1U]) << 8U));
+    };
+    // The sizes were checked by the parser up to the track it stopped at, not
+    // behind it: every step looks at the end of the file.
+    if (even.size() < 4U) return parsed;
+    struct Step final {
+        std::size_t track;
+        std::size_t key;
+        std::uint16_t control;
+    };
+    std::vector<Step> steps;
+    std::size_t cursor = static_cast<std::size_t>(u16(0U)) + 4U;
+    for (std::size_t index = 0U; cursor + 8U <= even.size(); ++index) {
+        const std::size_t span = u16(cursor + Abi::span_field);
+        const std::size_t count = u16(cursor + Abi::key_count_field);
+        const auto kind = u16(cursor + Abi::compression_field);
+        if (span < 8U || cursor + span > even.size()) break;
+        const std::size_t first = kind == Abi::compression_2 ? Abi::compression_2_prefix_size : Abi::compression_3_prefix_size;
+        const std::size_t stride = kind == Abi::compression_2 ? Abi::compression_2_key_size : Abi::compression_3_key_size;
+        if ((kind == Abi::compression_2 || kind == Abi::compression_3) && first + count * stride <= span) {
+            std::uint16_t latest = 0U;
+            for (std::size_t key = 0U; key < count; ++key) {
+                const std::size_t at = cursor + first + key * stride;
+                const auto control = u16(at);
+                const auto time = static_cast<std::uint16_t>(control & 0x7FFFU);
+                if (time < latest) {
+                    steps.push_back({index, key, control});
+                    even[at] = static_cast<std::byte>(latest & 0xFFU);
+                    even[at + 1U] = static_cast<std::byte>((latest >> 8U) | ((control >> 8U) & 0x80U));
+                } else {
+                    latest = time;
+                }
+            }
+        }
+        cursor += span;
+    }
+    auto again = mot::Parser::parse(even);
+    if (!again.ok()) return parsed;
+    for (const auto& step : steps) {
+        if (step.track >= again.document->tracks.size()) continue;
+        auto& track = again.document->tracks[step.track];
+        if (step.key < track.keys2.size()) track.keys2[step.key].time_control = step.control;
+        if (step.key < track.keys3.size()) track.keys3[step.key].time_control = step.control;
+    }
+    return again;
+}
+
 std::expected<MotionClip, ClipError> MotionClip::bind(
     std::span<const std::byte> mot_bytes,
     const SkeletonRig& rig,
     std::string* parse_message,
     bool leading_joints) {
     try {
-        auto parsed = mot::Parser::parse(mot_bytes);
+        auto parsed = parse_motion(mot_bytes);
         if (parse_message != nullptr) *parse_message = parsed.message;
         if (!parsed.ok()) return std::unexpected(ClipError::ParseRejected);
 

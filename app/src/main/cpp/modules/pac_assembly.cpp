@@ -929,6 +929,9 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                     binding.rest = motion::weapon_state_record(record->class_name, 0U) != nullptr ? 0U : 40U;
                     binding.second = record->class_name == "CPlWpGun" && entries[model_entry[part]].slot == 1U;
                     if (record->class_name == "CPlWpLadyGun" && entries[model_entry[part]].slot == 4U) binding.after = 1U;
+                    if (record->class_name == "CPlWpNewVergilSword") {
+                        binding.lane = entries[model_entry[part]].slot == 1U ? 1U : 2U;
+                    }
                     binding.rest = static_cast<std::uint8_t>(binding.rest + binding.after);
                     (void)motion::set_weapon_state(assembled.get(), binding, binding.rest);
                     assembled->weapon_bindings.push_back(binding);

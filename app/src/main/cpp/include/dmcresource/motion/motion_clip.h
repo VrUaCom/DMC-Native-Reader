@@ -9,10 +9,16 @@
 #include <vector>
 
 #include "dmc_rengine/formats/mot/ir.hpp"
+#include "dmc_rengine/formats/mot/parser.hpp"
 #include "dmcresource/motion/animated_local.h"
 #include "dmcresource/motion/skeleton_rig.h"
 
 namespace dmcresource::motion {
+
+// The parser, and one thing the game allows and the parser does not: keys that
+// step back in time (one of 1729 motions, em026.pac 11/87). The game walks the
+// keys one by one and plays such a file; its keys stay as they are.
+[[nodiscard]] dmc::rengine::formats::mot::ParseResult parse_motion(std::span<const std::byte> bytes);
 
 enum class ClipError : std::uint8_t {
     ParseRejected,

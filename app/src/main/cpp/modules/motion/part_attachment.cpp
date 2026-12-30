@@ -976,7 +976,12 @@ std::optional<WeaponMotionRule> weapon_motion_rule(std::string_view class_name) 
     return std::nullopt;
 }
 
-std::string_view weapon_class_of_bank(int bank) noexcept {
+std::string_view weapon_class_of_bank(std::string_view archive_name, int bank) noexcept {
+    if (visibility_rule_for(archive_name) == VisibilityRule::new_vergil) {
+        // Watched on CPlNewVergil: the bank of a blow with each weapon in hand.
+        constexpr std::array<std::string_view, 3> held{"CPlWpNewVergilSword", "CPlWpFight", "CPlWpFoeceEdge"};
+        return bank >= 3 && bank <= 5 ? held[static_cast<std::size_t>(bank - 3)] : std::string_view{};
+    }
     // Banks 13-22 hold the style moves of the same ten weapons.
     if (bank >= 13 && bank <= 22) bank -= 10;
     for (const auto& known : kDanteWeaponMotionBanks) {

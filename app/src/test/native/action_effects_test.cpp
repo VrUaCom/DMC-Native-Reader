@@ -64,7 +64,7 @@ int main() {
             stem = row.stem;
         }
         assert(row.owner.starts_with(row.stem.starts_with("pl") ? "C" : "CEm"));
-        assert(row.file.empty() || (row.stem == "pl000" && row.file.starts_with("plwp_")));
+        assert(row.file.empty() || (row.stem.starts_with("pl") && row.file.starts_with("plwp_")));
         assert(row.kind == 'V' || row.kind == 'E' || row.kind == 'G' || row.kind == 'P');
         assert(row.mode <= 3U && row.offset < static_cast<int>(offsets.size()));
         assert(row.choices != 1U && (row.choices == 0U ? row.choice == 0U : row.choice < row.choices));
@@ -77,7 +77,8 @@ int main() {
     // Dante in any of his coats; the pistols' flash sits at the hands.
     const auto dante = action_effects_of("pl000.pac");
     assert(!dante.empty() && action_effects_of("PL013.PAC").data() == dante.data());
-    assert(action_effects_of("pl021.pac").empty());
+    assert(action_effects_of("pl021.pac").data() == action_effects_of("pl023.pac").data());
+    assert(action_effects_of("pl002.pac").empty());
     bool flash = false;
     for (const auto& row : dante) flash = flash || (row.bank == 8U && row.kind == 'V' && row.id == 34U && row.joint == 9U);
     assert(flash);
@@ -104,8 +105,17 @@ int main() {
     assert(second && second->pack_slot == 4U && second->index == 31U && !second->repeats);
     const auto core = own_motion_of("em012.pac", 3U, 8, 0);
     assert(core && core->pack_slot == 8U && core->index == 10U);
-    const auto blade = own_motion_of("em035.pac", 25U, 3, 5);
+    const auto blade = own_motion_of("em035.pac", 25U, 10, 5);
     assert(blade && blade->pack_slot == 37U && blade->index == 5U && !blade->repeats);
+    // Told by a script of its own, 38; the other form's by 43.
+    assert(own_motion_by_script("em035.pac", 38)->model_slot == 25U);
+    assert(own_motion_by_script("em035.pac", 43)->model_slot == 17U);
+    assert(own_motion_by_script("em035.pac", 11) == nullptr);
+    // Arachne's other half has files of its own beside the first one's.
+    assert(own_motion_of("em010.pac", 2U, 8, 3)->pack_slot == 12U);
+    assert(own_motion_of("em010.pac", 2U, 12, 3)->pack_slot == 12U);
+    assert(!own_motion_of("em010.pac", 1U, 8, 3));
+    assert(is_own_motion_pack("em010.pac", 14U) && !is_own_motion_pack("em010.pac", 10U));
     assert(!own_motion_of("em030.pac", 1U, 2, 0) && !own_motion_of("em001.pac", 5U, 2, 0));
     assert(is_own_motion_pack("em030.pac", 6U) && !is_own_motion_pack("em030.pac", 2U));
     assert(slot_in_name("slot_0021.efm") == 21U && !slot_in_name("wings.mod"));
@@ -129,7 +139,7 @@ int main() {
     // ---- where an action begins ----
     assert(action_start_frame("pl000.pac", 5U, 3U, 3U) == 23U && action_start_frame("pl013.pac", 5U, 3U, 3U) == 23U);
     assert(action_start_frame("pl000.pac", 5U, 0U, 0U) == 0U && action_start_frame("pl000.pac", 6U, 3U, 3U) == 0U);
-    assert(action_start_frame("pl021.pac", 5U, 3U, 3U) == 0U);
+    assert(action_start_frame("pl002.pac", 5U, 3U, 3U) == 0U);
 
     // ---- growth, turning and the texture's slide of an E record ----
     {

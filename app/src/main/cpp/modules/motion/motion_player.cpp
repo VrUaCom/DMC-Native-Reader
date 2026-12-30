@@ -51,7 +51,17 @@ struct PartMotion final {
     Matrix4 placement{};
     bool placed{false};
     std::vector<Matrix4f> locals;
+    // A player's body is moved by two lanes (joint +0xF8, 0x140310A90): when
+    // an action names another file for lane 0, that one moves root and legs.
+    std::optional<MotionClip> lower;
+    bool lower_loops{};
+    std::vector<Matrix4f> lower_locals;
 };
+
+// Lane 1 of a player's 24 joints, read from the running class (CPlDante).
+[[nodiscard]] constexpr bool upper_body_node(std::size_t node) noexcept {
+    return (node >= 2U && node <= 13U) || node == 23U;
+}
 
 [[nodiscard]] Vec3 transform_row_vector(const Vec3& p, const std::array<float, 16>& m) noexcept {
     return {p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12],
@@ -122,6 +132,7 @@ struct WeaponClip final {
 
 struct MotionState final {
     std::vector<WeaponClip> weapon_clips;
+    std::vector<ScriptSignalKey> weapon_lanes;  // opcode 4: Yamato's blade and sheath
     int weapon_bank{-1};  // the motion bank whose weapon is in hand
     float action_start{};  // the motion frame the action begins at
     struct ActiveScriptTrack final {
@@ -1394,7 +1405,23 @@ private:
 
 // The parts that hang on the body and move by files of their own
 // (own_motions.h) while file `body_index` of pack `body_pack` plays.
-void bind_own_motions(const Session& session, MotionState& state, int body_pack, int body_index) {
+// While an action plays, the script of the part itself tells its file.
+[[nodiscard]] std::optional<OwnMotionFile> own_file_of_action(const Session& session, std::uint32_t model_slot,
+                                                              std::size_t bank, std::size_t action) {
+    for (const auto& own : own_motions()) {
+        if (own.script < 0 || own.model_slot != model_slot || own_motion_by_script(session.archive_name, own.script) != &own) continue;
+        for (const auto& binding : session.motion_scripts) {
+            if (binding.archive != 0U || binding.script == nullptr || static_cast<int>(binding.archive_slot) != own.script) continue;
+            const auto rows = binding.script->resources(bank, action);
+            if (rows.empty()) return std::nullopt;
+            return OwnMotionFile{7U + own.pack_add + rows.front().group(), rows.front().slot(), false};
+        }
+    }
+    return std::nullopt;
+}
+
+void bind_own_motions(const Session& session, MotionState& state, int body_pack, int body_index,
+                      const ScriptAction* action = nullptr) {
     state.own_parts.clear();
     if (session.own_motion_files.empty()) return;
     for (std::size_t index = 0U; index < session.composite_parts.size(); ++index) {
@@ -1402,7 +1429,10 @@ void bind_own_motions(const Session& session, MotionState& state, int body_pack,
         if (part.placement.mode != CompositePlacementMode::HostJointSkeleton || part.scene.rig == nullptr) continue;
         const auto slot = slot_in_name(part.name);
         if (!slot) continue;
-        const auto wanted = own_motion_of(session.archive_name, *slot, body_pack, body_index);
+        auto wanted = own_motion_of(session.archive_name, *slot, body_pack, body_index);
+        if (action != nullptr) {
+            if (const auto told = own_file_of_action(session, *slot, action->bank, action->action)) wanted = told;
+        }
         if (!wanted) continue;
         for (const auto& file : session.own_motion_files) {
             if (file.pack_slot != static_cast<int>(wanted->pack_slot) ||
@@ -1767,7 +1797,19 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
                                   const CompositePlacement* placement,
                                   const std::string& label) {
             std::string reason;
-            auto part = bind_part(scene, vertex_cursor, node_cursor, placement, mot, &reason, leading_joints);
+            // A second body with files of its own (Arachne's other half).
+            auto file = mot;
+            if (library_entry != nullptr && library_entry->pack_slot >= 0) {
+                if (const auto slot = slot_in_name(label)) {
+                    const auto wanted = own_motion_of(session->archive_name, *slot, library_entry->pack_slot, library_entry->mot_slot);
+                    for (const auto& own : session->own_motion_files) {
+                        if (wanted && own.pack_slot == static_cast<int>(wanted->pack_slot) && own.mot_slot == static_cast<int>(wanted->index)) {
+                            file = {reinterpret_cast<const std::byte*>(own.bytes.data()), own.bytes.size()};
+                        }
+                    }
+                }
+            }
+            auto part = bind_part(scene, vertex_cursor, node_cursor, placement, file, &reason, leading_joints);
             if (!part.has_value()) part = companions.bind(scene, vertex_cursor, node_cursor, placement, leading_joints);
             if (part.has_value()) {
                 state->parts.push_back(std::move(*part));
@@ -2272,6 +2314,15 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
         const auto evaluate_parts = [&]() -> bool {
         for (auto& part : state.parts) {
             if (!part.clip.evaluate_locals(frame, part.locals)) return false;
+            if (part.lower) {
+                const float end = part.lower->end_frame();
+                const float at = part.lower_loops && end > 0.0F ? std::fmod(frame, end) : std::min(frame, end);
+                part.lower_locals.resize(part.locals.size());
+                if (!part.lower->evaluate_locals(at, part.lower_locals)) return false;
+                for (std::size_t node = 0U; node < part.locals.size(); ++node) {
+                    if (!upper_body_node(node)) part.locals[node] = part.lower_locals[node];
+                }
+            }
             const auto current = animation::build_animated_world_matrices(
                 part.rig->domain, part.locals, identity);
             if (!current.has_value() || current->size() != part.inverse_rest.size()) return false;
@@ -2356,11 +2407,18 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
                 if (frame > key.after_frame) since = std::max(key.after_frame, state.action_start);
             }
             const auto called = weapon_state_at(state.weapon_keys, frame);
-            const auto in_hand = weapon_class_of_bank(state.weapon_bank);
+            const auto in_hand = weapon_class_of_bank(session->archive_name, state.weapon_bank);
+            std::array<std::uint8_t, 2> lanes{};
+            for (const auto& key : state.weapon_lanes) {
+                if (frame > key.after_frame) lanes = {key.channels[0], key.channels[1]};
+            }
             for (auto& binding : session->weapon_bindings) {
                 // The state speaks to the weapon in hand; the others rest.
-                auto wanted = in_hand.empty() || in_hand == binding.class_name
-                    ? static_cast<std::uint8_t>(called + binding.after) : binding.rest;
+                auto wanted = binding.rest;
+                if (in_hand.empty() || in_hand == binding.class_name) {
+                    wanted = binding.lane != 0U ? lanes[binding.lane - 1U]
+                                                : static_cast<std::uint8_t>(called + binding.after);
+                }
                 if (weapon_state_record(binding.class_name, wanted) == nullptr) wanted = binding.rest;
                 if (wanted != binding.state) (void)set_weapon_state(session, binding, wanted);
                 if (session->weapon_motions.empty()) continue;
@@ -2582,11 +2640,25 @@ std::vector<ScriptActionEntry> script_action_list(const Session* session) {
     for (std::size_t s = 0U; s < session->motion_scripts.size(); ++s) {
         const auto& binding = session->motion_scripts[s];
         if (binding.script == nullptr) continue;
+        // The script of a hanging part runs beside the body's: the body then
+        // plays its own file for the same action.
+        const MotionScriptFile* body_script = nullptr;
+        std::uint32_t pack_script = binding.archive_slot;
+        if (binding.archive == 0U && own_motion_by_script(session->archive_name, static_cast<int>(binding.archive_slot)) != nullptr) {
+            for (const auto& other : session->motion_scripts) {
+                if (other.archive == 0U && other.script != nullptr && other.role == Session::MotionScriptRole::Primary &&
+                    own_motion_by_script(session->archive_name, static_cast<int>(other.archive_slot)) == nullptr) {
+                    body_script = other.script.get();
+                    pack_script = other.archive_slot;
+                    break;
+                }
+            }
+        }
         // Resource id -> the motion that serves it: a player's banks by their
         // number, the others by the pack their class reads for the group.
         std::vector<std::pair<std::uint16_t, int>> pack_of;
         if (!binding.script->nested()) {
-            for (const auto& g : bind_motion_groups(*binding.script, packs, session->archive_name, binding.archive_slot)) {
+            for (const auto& g : bind_motion_groups(body_script != nullptr ? *body_script : *binding.script, packs, session->archive_name, pack_script)) {
                 if (g.archive_slot) pack_of.emplace_back(g.group, static_cast<int>(*g.archive_slot));
             }
         }
@@ -2608,7 +2680,7 @@ std::vector<ScriptActionEntry> script_action_list(const Session* session) {
         };
         for (std::size_t bank = 0U; bank < binding.script->bank_count(); ++bank) {
             for (std::size_t action = 0U; action < binding.script->script_count(bank); ++action) {
-                const auto resources = binding.script->resources(bank, action);
+                const auto resources = (body_script != nullptr ? body_script : binding.script.get())->resources(bank, action);
                 if (resources.empty()) continue;  // no motion of its own: nothing to show
                 ScriptActionEntry entry;
                 entry.script_index = s;
@@ -2777,12 +2849,40 @@ MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, 
             state.weapon_keys = binding.script->weapon_states(selection->bank, selection->action);
             state.weapon_bank = payload.bank;
         }
+        if (binding.archive == 0U && !session->own_motion_files.empty()) {
+            const ScriptAction played{selection->bank, selection->action};
+            bind_own_motions(*session, state, payload.pack_slot, payload.mot_slot, &played);
+        }
+        if (binding.script->nested() && binding.archive == 0U && !state.parts.empty() &&
+            state.parts.front().locals.size() == 24U) {
+            const auto rows = binding.script->resources(selection->bank, selection->action);
+            const auto legs = std::find_if(rows.begin(), rows.end(), [](const auto& r) { return r.object == 0U; });
+            if (legs != rows.end() && (legs->group() != payload.bank || legs->slot() != payload.index)) {
+                for (const auto& file : session->motion_library) {
+                    if (file.bank != legs->group() || file.index != legs->slot()) continue;
+                    auto& body = state.parts.front();
+                    auto clip = MotionClip::bind(
+                        std::span<const std::byte>{reinterpret_cast<const std::byte*>(file.bytes.data()), file.bytes.size()}, *body.rig);
+                    if (clip) {
+                        body.lower = std::move(*clip);
+                        body.lower_loops = legs->loop == 1U;
+                        report.detail += "\nThe legs move by " + file.name;
+                    }
+                    break;
+                }
+            }
+        }
         {
             // The script's own start frame, else the one its class gives.
             const auto summary = binding.script->summarize(selection->bank, selection->action);
             const std::uint16_t start = summary && summary->play_start != 0x7FFFU ? summary->play_start
                 : binding.archive == 0U ? action_start_frame(session->archive_name, binding.archive_slot,
                                                              selection->bank, selection->action) : std::uint16_t{0U};
+            if (summary) state.weapon_lanes = summary->second_signals;
+            if (summary && (summary->goes_on || summary->hands_over)) {
+                report.detail += "\nIn the script motion " + std::to_string(summary->next_bank) + "/" + std::to_string(summary->next_index) +
+                                 (summary->goes_on ? " follows at its end" : " takes over at frame " + std::to_string(summary->last_frame));
+            }
             if (start != 0U && static_cast<float>(start) < state.end_frame) {
                 state.action_start = static_cast<float>(start);
                 if (state.loop_start_frame < state.action_start) state.loop_start_frame = state.action_start;
