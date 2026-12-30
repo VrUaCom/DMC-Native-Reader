@@ -6,6 +6,8 @@
 #include <unordered_set>
 #include "dmcresource/spider/picture_run.h"
 #include "dmcresource/spider/about.h"
+#include "dmcresource/spider/blender.h"
+#include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/playback.h"
 #include "dmcresource/spider/touch.h"
 #include "dmcresource/spider/view_switches.h"
@@ -1756,6 +1758,23 @@ jfloatArray write_touch(JNIEnv* env, const TouchState& state, const fingers::Vie
     if (out != nullptr) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
     return out;
 }
+// What a gesture may need of the session, asked for only then.
+fingers::Host touch_host(jlong handle) {
+    fingers::Host host;
+    if (handle == 0) return host;
+    host.take_camera = [handle]() -> std::optional<dmcresource::view_gesture::Orbit> {
+        const SessionLock jni_lock{session_mutex()};
+        const auto at = dmcresource::demo::take_camera(from_handle(handle));
+        if (!at) return std::nullopt;
+        dmcresource::camera::enter_fly(at->eye);
+        return dmcresource::view_gesture::Orbit{at->yaw, at->pitch, at->zoom, 0.0F, 0.0F, 0.0F};
+    };
+    host.camera_metrics = [handle] {
+        const SessionLock jni_lock{session_mutex()};
+        return std::pair{dmcresource::session_camera_distance(from_handle(handle)), dmcresource::session_dolly_limit(from_handle(handle))};
+    };
+    return host;
+}
 TouchState* touch_state(jlong handle) { return reinterpret_cast<TouchState*>(handle); }
 }  // namespace
 
@@ -1778,20 +1797,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_touchSend(
         env->GetFloatArrayRegion(on, 0, count, raw.data());
         std::vector<fingers::Finger> all;
         for (std::size_t i = 0; i + 2U < raw.size(); i += 3U) all.push_back({static_cast<std::int64_t>(raw[i]), raw[i + 1U], raw[i + 2U]});
-        fingers::Host host;
-        if (handle != 0) {
-            host.take_camera = [handle]() -> std::optional<dmcresource::view_gesture::Orbit> {
-                const SessionLock jni_lock{session_mutex()};
-                const auto at = dmcresource::demo::take_camera(from_handle(handle));
-                if (!at) return std::nullopt;
-                dmcresource::camera::enter_fly(at->eye);
-                return dmcresource::view_gesture::Orbit{at->yaw, at->pitch, at->zoom, 0.0F, 0.0F, 0.0F};
-            };
-            host.camera_metrics = [handle] {
-                const SessionLock jni_lock{session_mutex()};
-                return std::pair{dmcresource::session_camera_distance(from_handle(handle)), dmcresource::session_dolly_limit(from_handle(handle))};
-            };
-        }
+        const fingers::Host host = touch_host(handle);
         const fingers::Surface surface{width, height, density, per_mm, static_cast<std::uint32_t>(allowed), room == JNI_TRUE, flat == JNI_TRUE};
         state->events = state->recogniser.touch(static_cast<fingers::Phase>(phase), changed, all, seconds, surface, host, &held);
         return write_touch(env, *state, held, view);
@@ -1836,6 +1842,65 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_touchScrub(JNIEnv*, jclass, jlong 
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_touchClear(JNIEnv*, jclass, jlong touch) {
     if (touch != 0) touch_state(touch)->recogniser.clear();
+}
+
+// A phone as the camera (spider/phone_camera.h): the state, the window, its
+// button, the code as ARGB (a square), the phone's fingers onto the view.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneState(JNIEnv*, jclass) {
+    try { return static_cast<jint>(dmcresource::spider::phone::shared().status().state); } catch (...) { return 0; }
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneMenu(JNIEnv* env, jclass) {
+    try { return menu_object(env, dmcresource::spider::phone::shared().menu()); } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phonePress(JNIEnv*, jclass, jint id) {
+    try { dmcresource::spider::phone::shared().press(id); } catch (...) {}
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneCode(JNIEnv* env, jclass, jint scale) {
+    try {
+        int side = 0;
+        const auto rgba = dmcresource::spider::phone::shared().code(scale, &side);
+        if (rgba.empty()) return nullptr;
+        std::vector<int> pixels(rgba.size() / 4U);
+        for (std::size_t i = 0; i < pixels.size(); ++i) pixels[i] = rgba[i * 4U] == 0U ? static_cast<int>(0xFF000000U) : -1;
+        return int_array(env, pixels);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTick(JNIEnv* env, jclass, jlong handle, jdouble seconds, jboolean room, jfloatArray view) {
+    fingers::View held;
+    if (!read_touch_view(env, view, &held)) return JNI_FALSE;
+    try {
+        if (!dmcresource::spider::phone::shared().tick(seconds, room == JNI_TRUE, touch_host(handle), &held)) return JNI_FALSE;
+        (void)write_touch(env, TouchState{}, held, view);
+        return JNI_TRUE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+// What is open for Blender (spider/blender.h): the .glb, null when there is
+// no model; `said`: {its file name, the message}.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_blenderModel(JNIEnv* env, jclass, jlong handle, jstring name, jfloat frame, jobjectArray said) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto handoff = dmcresource::spider::blender::make(from_handle(handle), to_utf8(env, name), frame);
+        if (said != nullptr && env->GetArrayLength(said) >= 2) {
+            env->SetObjectArrayElement(said, 0, utf(env, handoff.files.empty() ? std::string{} : handoff.files.front().name));
+            env->SetObjectArrayElement(said, 1, utf(env, handoff.message));
+        }
+        if (handoff.files.empty()) return nullptr;
+        const auto& bytes = handoff.files.front().bytes;
+        jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
+        if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+        return out;
+    } catch (...) { return nullptr; }
 }
 
 // A Java-held clock: {end, loop start, frame, playing, sound} (spider/playback.h).

@@ -540,6 +540,111 @@ void App::toggle_panel(const std::string& title, std::function<std::vector<Row>(
     frame_dirty_ = dirty_ = true;
 }
 
+// A phone as the camera: everything said and every button is the core's.
+void App::show_phone() {
+    show_panel("Phone as camera", [this] {
+        std::vector<Row> rows;
+        dmc_menu* menu = dmc_phone_menu();
+        if (menu == nullptr) return rows;
+        for (const auto& line : wrap(copy(dmc_menu_message(menu)), 44)) rows.push_back(note(line, kText));
+        // The code is made anew only when it changed.
+        const int state = dmc_phone_state();
+        if (state != DMC_PHONE_WAITING) phone_code_.reset();
+        else if (!phone_code_) phone_code_ = take_image(dmc_phone_code(6));
+        if (phone_code_) {
+            Row code;
+            code.kind = Row::Kind::Code;
+            code.picture = phone_code_;
+            rows.push_back(std::move(code));
+        }
+        for (const MenuRow& item : take_menu(menu))
+            rows.push_back(action(item.label, [this, id = item.id] {
+                phone_code_.reset();
+                dmc_phone_press(id);
+                dirty_ = true;
+            }));
+        return rows;
+    });
+}
+
+// What is open, as a copy in Blender (spider/blender.h).
+void App::open_in_blender() {
+    if (!session_) return;
+    const std::unique_ptr<dmc_handoff, void (*)(dmc_handoff*)> handoff(
+        dmc_blender_make(session_.get(), title_.c_str(), has_motion() ? clock_.frame : std::numeric_limits<float>::quiet_NaN()), dmc_handoff_free);
+    frame_dirty_ = true;
+    blender_said_ = copy(dmc_handoff_message(handoff.get()));
+    blender_waits_ = false;
+    const std::uint8_t* bytes = nullptr;
+    const char* name = nullptr;
+    std::size_t size = 0;
+    if (!dmc_handoff_model(handoff.get(), &name, &bytes, &size)) return say(blender_said_);
+    blender_folder_ = host_.data_dir() / "blender" / from_utf8(name).stem();
+    if (const std::string why = take(dmc_handoff_write(handoff.get(), utf8(blender_folder_).c_str())); !why.empty()) return say(why);
+    show_blender(from_utf8(name));
+    start_blender();
+}
+
+void App::start_blender() {
+    const std::string program = take(dmc_blender_find(stored("blender").c_str()));
+    if (program.empty()) {
+        blender_state_ = "Blender was not found on this computer. Choose where it is, or save the copy and import it by hand.";
+        dirty_ = true;
+        return;
+    }
+    const std::string why = take(dmc_blender_open(program.c_str(), utf8(blender_folder_).c_str()));
+    blender_waits_ = why.empty();
+    blender_state_ = why.empty() ? "Blender is starting (" + program + ")\xE2\x80\xA6" : why;
+    dirty_ = true;
+}
+
+void App::show_blender(const fs::path& model) {
+    show_panel("Open in Blender", [this, model] {
+        std::vector<Row> rows;
+        for (const auto& line : wrap(blender_said_, 44)) rows.push_back(note(line, kText));
+        for (const auto& line : wrap(blender_state_, 44)) rows.push_back(note(line, blender_waits_ ? kDim : kGood));
+        rows.push_back(note("A copy: the game's file is not touched, and what you"));
+        rows.push_back(note("change in Blender does not come back into it."));
+        rows.push_back(action("Start Blender again", [this] { start_blender(); }));
+        rows.push_back(action("Choose Blender\xE2\x80\xA6", [this] {
+            choose_files("Blender's program", false, [this](const auto& p) {
+                if (take(dmc_blender_find(utf8(p.front()).c_str())) != utf8(p.front())) return say("That is not a program this computer can start.");
+                store("blender", utf8(p.front()));
+                start_blender();
+            });
+        }));
+        rows.push_back(action("Save the copy (.glb)\xE2\x80\xA6", [this, model] {
+            choose_save(utf8(model), [this, model](const fs::path& path) {
+                std::error_code error;
+                fs::copy_file(blender_folder_ / model, path, fs::copy_options::overwrite_existing, error);
+                say(error ? "Could not write " + utf8(path) + "." : "Saved " + utf8(path.filename()) + ".");
+            });
+        }));
+        return rows;
+    });
+}
+
+// Twice a second: what Blender said, the phone's window.
+void App::look_around(float seconds) {
+    if ((look_around_ += seconds) < 0.5F) return;
+    look_around_ = 0.0F;
+    if (blender_waits_) {
+        if (std::string said = take(dmc_blender_result(utf8(blender_folder_).c_str())); !said.empty()) {
+            blender_waits_ = false;
+            blender_state_ = said;
+            say(std::move(said));
+            dirty_ = true;
+        }
+    }
+    const bool now = !panels_.empty() && panels_.back().title == "Phone as camera";
+    if (now || dmc_phone_state() != phone_state_) {
+        phone_state_ = dmc_phone_state();
+        dirty_ = true;
+        // The question comes up wherever the user is.
+        if (phone_state_ == DMC_PHONE_ASKING && !now) show_phone();
+    }
+}
+
 void App::show_text(std::string title, std::string text, std::vector<Row> actions) {
     std::vector<Row> rows = std::move(actions);
     if (!text.empty()) rows.push_back(action("Save as text...", [this, title, text] { save_text(title, text); }));
@@ -1438,8 +1543,8 @@ void App::draw_panel() {
     const Rect body{head.x, head.y + head.h, head.w, panel_rect_.h - head.h};
     canvas_.clip(body);
     const std::vector<Row> rows = panel.build();
-    const auto tall = [](const Row& row) {
-        return row.kind == Row::Kind::Picture ? 58 : row.kind == Row::Kind::Note ? 15 : row.kind == Row::Kind::Heading ? 26 : kRow + 2;
+    const auto tall = [this](const Row& row) {
+        return row.kind == Row::Kind::Code ? std::max(120, std::min(panel_rect_.w - 24, 300)) : row.kind == Row::Kind::Picture ? 58 : row.kind == Row::Kind::Note ? 15 : row.kind == Row::Kind::Heading ? 26 : kRow + 2;
     };
     int total = 12;
     for (const Row& row : rows) total += tall(row);
@@ -1450,6 +1555,10 @@ void App::draw_panel() {
         const Rect r{body.x + 6, y, body.w - 16, h - 2};
         y += h;
         if (r.y + r.h < body.y || r.y > body.y + body.h) continue;
+        if (row.kind == Row::Kind::Code) {
+            if (row.picture) canvas_.picture(fit(r, row.picture->width, row.picture->height), row.picture->width, row.picture->height, row.picture->rgba.data());
+            continue;
+        }
         if (row.kind == Row::Kind::Note) {
             canvas_.text(r.x + 4, r.y, row.label, row.colour != 0 ? row.colour : kDim, r.w - 6);
             continue;
@@ -1843,6 +1952,10 @@ bool App::tick(float seconds) {
     } else if (session_ && !picture_ && !room_name_.empty() && room_shown_ && (applied_.render_flags & render_flag(RenderFlag::RoomAnimate)) != 0U && dmc_room_animated(session_.get())) {
         frame_dirty_ = true;
     }
+    look_around(seconds);
+    phone_clock_ += seconds;
+    if (session_ && !picture_ && phone_state_ != DMC_PHONE_OFF && phone_state_ != DMC_PHONE_ENDED &&
+        dmc_phone_tick(session_.get(), phone_clock_, !room_name_.empty() && room_shown_, &view_)) frame_dirty_ = true;
     if (photo_) {
         photo_step(seconds);
     }

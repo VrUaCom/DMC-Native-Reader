@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- "Phone as camera" listens in the local Wi-Fi, only while it is open;
+         the Reader calls nobody (spider/phone_camera.h). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
         android:extractNativeLibs="false"

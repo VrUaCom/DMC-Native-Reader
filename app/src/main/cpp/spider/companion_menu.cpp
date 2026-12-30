@@ -169,6 +169,10 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
     if (open) add(menu.rows, Companion::Preflight, "File check\xE2\x80\xA6");
     if (!file_links::related(session).empty()) add(menu.rows, Companion::BelongsWith, "Belongs with\xE2\x80\xA6");
+    if (has(widow::StateFlag::CanRender)) {
+        add(menu.rows, Companion::Blender, "Open in Blender\xE2\x80\xA6");
+        add(menu.rows, Companion::PhoneCamera, "Phone as camera\xE2\x80\xA6");
+    }
     // One browser for the archive the scene came from.
     if (facts.files_button) {
         // ☰ lists them.

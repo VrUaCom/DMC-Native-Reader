@@ -45,7 +45,9 @@
 #include "dmcresource/texture_override.h"
 #include "dmcresource/view_benchmark.h"
 #include "dmcresource/spider/base_rooms.h"
+#include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/camera_files.h"
+#include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/tool_bar.h"
@@ -2255,6 +2257,22 @@ void put_view(const fingers::View& from, dmc_view* to) {
     to->dolly = from.dolly;
     to->follow = from.follow;
 }
+// What a gesture may need of the session, asked for only then.
+fingers::Host touch_host(dmc_session* session) {
+    fingers::Host host;
+    if (session == nullptr) return host;
+    host.take_camera = [session]() -> std::optional<dmcresource::view_gesture::Orbit> {
+        float at[3]{};
+        if (!dmc_cutscene_take_camera(session, at)) return std::nullopt;
+        return dmcresource::view_gesture::Orbit{at[0], at[1], at[2], 0.0F, 0.0F, 0.0F};
+    };
+    host.camera_metrics = [session] {
+        float distance = 0.0F, limit = 0.9F;
+        (void)dmc_camera_metrics(session, &distance, &limit);
+        return std::pair{distance, limit};
+    };
+    return host;
+}
 }  // namespace
 
 dmc_touch* dmc_touch_new(void) { return new (std::nothrow) dmc_touch{}; }
@@ -2267,19 +2285,7 @@ size_t dmc_touch_send(dmc_touch* touch, dmc_session* session, int phase, int64_t
     try {
         std::vector<fingers::Finger> all;
         for (size_t i = 0; i < count; ++i) all.push_back({on[i].id, on[i].x, on[i].y});
-        fingers::Host host;
-        if (session != nullptr) {
-            host.take_camera = [session]() -> std::optional<dmcresource::view_gesture::Orbit> {
-                float at[3]{};
-                if (!dmc_cutscene_take_camera(session, at)) return std::nullopt;
-                return dmcresource::view_gesture::Orbit{at[0], at[1], at[2], 0.0F, 0.0F, 0.0F};
-            };
-            host.camera_metrics = [session] {
-                float distance = 0.0F, limit = 0.9F;
-                (void)dmc_camera_metrics(session, &distance, &limit);
-                return std::pair{distance, limit};
-            };
-        }
+        const fingers::Host host = touch_host(session);
         auto held = touched_view(*view);
         touch->events = touch->recogniser.touch(static_cast<fingers::Phase>(phase), changed, all, seconds, surface_of(*surface), host, &held);
         put_view(held, view);
@@ -2310,6 +2316,93 @@ void dmc_touch_scrub(dmc_touch* touch) {
 }
 void dmc_touch_clear(dmc_touch* touch) {
     if (touch != nullptr) touch->recogniser.clear();
+}
+
+int dmc_phone_state(void) {
+    try { return static_cast<int>(dmcresource::spider::phone::shared().status().state); } catch (...) { return DMC_PHONE_OFF; }
+}
+
+dmc_menu* dmc_phone_menu(void) {
+    try {
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, dmcresource::spider::phone::shared().menu());
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+void dmc_phone_press(int id) {
+    try { dmcresource::spider::phone::shared().press(id); } catch (...) {}
+}
+
+dmc_image* dmc_phone_code(int pixels_per_module) {
+    try {
+        dmcresource::RgbaImage image;
+        image.pixels = dmcresource::spider::phone::shared().code(pixels_per_module, &image.width);
+        image.height = image.width;
+        return image_of(image);
+    } catch (...) { return nullptr; }
+}
+
+bool dmc_phone_tick(dmc_session* session, double seconds, bool room_shown, dmc_view* view) {
+    if (view == nullptr) return false;
+    try {
+        auto held = touched_view(*view);
+        if (!dmcresource::spider::phone::shared().tick(seconds, room_shown, touch_host(session), &held)) return false;
+        put_view(held, view);
+        return true;
+    } catch (...) { return false; }
+}
+
+struct dmc_handoff { dmcresource::spider::blender::Handoff held; };
+
+dmc_handoff* dmc_blender_make(dmc_session* session, const char* name, float frame) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return new dmc_handoff{dmcresource::spider::blender::make(core(session), name == nullptr ? "" : name, frame)};
+    } catch (...) { return nullptr; }
+}
+void dmc_handoff_free(dmc_handoff* handoff) { delete handoff; }
+const char* dmc_handoff_message(const dmc_handoff* handoff) { return handoff == nullptr ? "There was not enough memory for the copy." : handoff->held.message.c_str(); }
+bool dmc_handoff_model(const dmc_handoff* handoff, const char** name, const uint8_t** bytes, size_t* size) {
+    if (handoff == nullptr || handoff->held.files.empty()) return false;
+    const auto& file = handoff->held.files.front();
+    if (name != nullptr) *name = file.name.c_str();
+    if (bytes != nullptr) *bytes = file.bytes.data();
+    if (size != nullptr) *size = file.bytes.size();
+    return true;
+}
+
+namespace {
+std::filesystem::path path_of(const char* text) {
+    const std::string_view all{text == nullptr ? "" : text};
+    return std::filesystem::path{std::u8string{reinterpret_cast<const char8_t*>(all.data()), all.size()}};
+}
+}  // namespace
+
+char* dmc_handoff_write(const dmc_handoff* handoff, const char* folder) {
+    try {
+        std::string why;
+        if (handoff == nullptr) return copy_string(dmc_handoff_message(nullptr));
+        return dmcresource::spider::blender::write(handoff->held, path_of(folder), &why) ? nullptr : copy_string(why);
+    } catch (...) { return copy_string("The files for Blender could not be written."); }
+}
+char* dmc_blender_find(const char* chosen) {
+    try {
+        const auto text = dmcresource::spider::blender::find(path_of(chosen)).u8string();
+        return text.empty() ? nullptr : copy_string(std::string{reinterpret_cast<const char*>(text.data()), text.size()});
+    } catch (...) { return nullptr; }
+}
+char* dmc_blender_open(const char* program, const char* folder) {
+    try {
+        std::string why;
+        return dmcresource::spider::blender::open(path_of(program), path_of(folder), &why) ? nullptr : copy_string(why);
+    } catch (...) { return copy_string("Blender did not start."); }
+}
+char* dmc_blender_result(const char* folder) {
+    try {
+        const std::string said = dmcresource::spider::blender::result(path_of(folder));
+        return said.empty() ? nullptr : copy_string(said);
+    } catch (...) { return nullptr; }
 }
 
 int dmc_cutscene_vibration(const dmc_session* session, float frame) {

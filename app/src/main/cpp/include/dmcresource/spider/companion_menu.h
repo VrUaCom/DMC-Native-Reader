@@ -63,6 +63,10 @@ enum class Companion : int {
     Preflight = 34,
     // The other files of its archive a file belongs with (file_links.h).
     BelongsWith = 35,
+    // rows: a phone moves the view (phone_camera.h)
+    PhoneCamera = 36,
+    // rows: what is open, in Blender (blender.h)
+    Blender = 37,
 };
 
 // What only the shell knows.

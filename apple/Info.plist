@@ -20,6 +20,8 @@
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Phone as camera: a phone in your Wi-Fi moves the view, only while its window is open.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

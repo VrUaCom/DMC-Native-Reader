@@ -93,6 +93,30 @@ public final class DmcRenderView extends View {
         }
     };
 
+    // Another phone's fingers move the view (spider/phone_camera.h), from its code to its end.
+    private int phoneState;
+    private final Runnable phoneTick = new Runnable() {
+        @Override public void run() {
+            final int state = NativeBridge.phoneState();
+            if (state == 2 && phoneState != 2) notice("A phone asks to move the camera: \u22ee \u2192 Phone as camera\u2026");
+            phoneState = state;
+            if (state == 0 || state == 5) return;
+            if (session != 0 && !staticImagePreview && !isUvLayoutVisible()) {
+                fillTouchView();
+                if (NativeBridge.phoneTick(session, SystemClock.uptimeMillis() / 1000.0, (renderFlags & RENDER_ROOM) != 0, touchView)) {
+                    onTouchEvents(null, false);
+                    renderThrottled(false);
+                }
+            }
+            postOnAnimation(this);
+        }
+    };
+
+    public void followPhone() {
+        removeCallbacks(phoneTick);
+        postOnAnimation(phoneTick);
+    }
+
     // Fly camera (stages, collision views): the camera stands at its own eye;
     // a joystick appears under each finger — left half: move (forward / back,
     // sideways), right half: look (turn, tilt). Flying forward follows the

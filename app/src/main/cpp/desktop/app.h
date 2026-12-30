@@ -69,7 +69,7 @@ struct RgbaPicture {
 
 // One line of the side panel.
 struct Row {
-    enum class Kind { Action, Heading, Note, Picture } kind{Kind::Action};
+    enum class Kind { Action, Heading, Note, Picture, Code } kind{Kind::Action};
     std::string label, detail;
     std::function<void()> run;     // a click on the row
     std::function<void()> remove;  // its x
@@ -253,6 +253,11 @@ private:
     // Panels
     void show_panel(std::string title, std::function<std::vector<Row>()> build);
     void toggle_panel(const std::string& title, std::function<std::vector<Row>()> build);
+    void show_phone();
+    void open_in_blender();
+    void start_blender();
+    void show_blender(const fs::path& model);
+    void look_around(float seconds);
     void show_text(std::string title, std::string text, std::vector<Row> actions = {});
     std::vector<Row> model_rows();
     std::vector<Row> scene_rows();
@@ -362,6 +367,14 @@ private:
         float velocity_x{}, velocity_y{};
         int sample_x{}, sample_y{};
     } drag_;
+
+    std::shared_ptr<RgbaPicture> phone_code_;
+    int phone_state_{};
+    double phone_clock_{};
+    float look_around_{};
+    std::string blender_said_, blender_state_;
+    fs::path blender_folder_;
+    bool blender_waits_{};
 
     std::vector<Panel> panels_;
     std::vector<std::pair<Rect, Row>> shown_rows_;

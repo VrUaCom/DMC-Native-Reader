@@ -112,6 +112,8 @@ EXPECTED_CTESTS = (
     "shell_steps",
     "tool_bar",
     "touch",
+    "phone_camera",
+    "blender",
     "preflight",
     "about",
     "video",

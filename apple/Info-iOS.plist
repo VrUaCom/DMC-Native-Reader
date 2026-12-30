@@ -207,6 +207,8 @@
 			</dict>
 		</dict>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Phone as camera: another phone in your Wi-Fi moves the view, only while its window is open.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

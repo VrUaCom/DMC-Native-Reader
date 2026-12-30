@@ -87,6 +87,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_STAGE_CLOTH = 1009;
     private static final int REQUEST_STAGE_OTHER = 1010;
     private static final int REQUEST_EXPORT_DIAGNOSTICS = 1019;
+    private static final int REQUEST_SAVE_BLENDER = 1041;
+    private byte[] blenderModel;  // waits for the place to save it
     private static final int REQUEST_ROOM_SOUNDS = 1020;
     private static final int REQUEST_COMMON_EFFECTS = 1021;
     private static final int REQUEST_TEXTURE_OVER = 1022;
@@ -4290,6 +4292,8 @@ public final class MainActivity extends Activity {
             case CompanionMenu.STAGE_CLOTH: chooseStagedAssets(REQUEST_STAGE_CLOTH, true); break;
             case CompanionMenu.STAGE_OTHER: chooseStagedAssets(REQUEST_STAGE_OTHER, true); break;
             case CompanionMenu.DIAGNOSTICS: showDiagnosticsDialog(); break;
+            case CompanionMenu.PHONE_CAMERA: showPhoneCamera(); break;
+            case CompanionMenu.BLENDER: handToBlender(); break;
             case CompanionMenu.PREFLIGHT:
                 showPanel("File check", panelText(NativeBridge.preflight(session), 12f), null, null, null);
                 break;
@@ -4905,6 +4909,111 @@ public final class MainActivity extends Activity {
             builder.setPositiveButton("Close", null).setNeutralButton(extraLabel, (d, w) -> extra.run());
         }
         return builder.show();
+    }
+
+    /** Another phone moves this view: its code, the question, the state, all written by the core. */
+    private void showPhoneCamera() {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(12));
+        final AlertDialog dialog = showPanel("Phone as camera", box, null, null, null);
+        final String[] drawn = {null};
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                final NativeMenu menu = NativeBridge.phoneMenu();
+                // The clock in the message changes, the buttons and the code do not.
+                final String kind = menu == null ? "" : NativeBridge.phoneState() + java.util.Arrays.toString(menu.ids);
+                if (menu != null && kind.equals(drawn[0])) {
+                    ((TextView) box.getChildAt(0)).setText(menu.message);
+                } else if (menu != null) {
+                    drawn[0] = kind;
+                    fillPhoneCamera(box, menu, () -> { drawn[0] = null; run(); });
+                }
+                box.removeCallbacks(this);
+                box.postDelayed(this, 500);
+            }
+        };
+        refresh.run();
+    }
+
+    private void fillPhoneCamera(LinearLayout box, NativeMenu menu, Runnable pressed) {
+        box.removeAllViews();
+        final TextView message = new TextView(this);
+        message.setText(menu.message);
+        message.setTextColor(Color.WHITE);
+        message.setTextSize(15f);
+        message.setPadding(0, dp(4), 0, dp(12));
+        box.addView(message);
+        final int[] pixels = NativeBridge.phoneCode(4);
+        if (pixels != null && pixels.length > 0) {
+            final int side = (int) Math.round(Math.sqrt(pixels.length));
+            final android.widget.ImageView code = new android.widget.ImageView(this);
+            final android.graphics.drawable.BitmapDrawable picture = new android.graphics.drawable.BitmapDrawable(getResources(),
+                    Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888));
+            picture.setFilterBitmap(false);
+            code.setImageDrawable(picture);
+            code.setContentDescription("The code to scan with the other phone");
+            final LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(dp(260), dp(260));
+            place.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            place.bottomMargin = dp(12);
+            box.addView(code, place);
+        }
+        for (int i = 0; i < menu.ids.length && i < menu.labels.length; ++i) {
+            final int id = menu.ids[i];
+            final Button button = new Button(this);
+            button.setText(menu.labels[i]);
+            button.setAllCaps(false);
+            button.setOnClickListener(v -> {
+                NativeBridge.phonePress(id);
+                renderView.followPhone();
+                pressed.run();
+            });
+            box.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    /** The model and the motion that is on, as a .glb that Blender on a computer opens. */
+    private void handToBlender() {
+        if (session == 0) return;
+        final String[] said = {"", ""};
+        final float frame = NativeBridge.hasMotion(session) ? renderView.motionFrame() : Float.NaN;
+        final byte[] model = NativeBridge.blenderModel(session, titleView.getText().toString(), frame, said);
+        if (model == null) {
+            notice(said[1] == null || said[1].isEmpty() ? "There is no model here to open in Blender." : said[1], Toast.LENGTH_LONG);
+            return;
+        }
+        new PanelBuilder().setTitle("Open in Blender")
+                .setMessage(said[1] + "\n\nBlender runs on a computer: save this copy, move it there, then in Blender "
+                        + "File \u2192 Import \u2192 glTF 2.0. On Windows, macOS and Linux the Reader opens Blender itself.")
+                .setPositiveButton("Save .glb", (d, w) -> {
+                    blenderModel = model;
+                    final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("model/gltf-binary");
+                    intent.putExtra(Intent.EXTRA_TITLE, said[0]);
+                    startActivityForResult(intent, REQUEST_SAVE_BLENDER);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void saveBlenderModel(Uri target) {
+        final byte[] model = blenderModel;
+        blenderModel = null;
+        boolean saved = false;
+        if (target != null && model != null) {
+            try (OutputStream output = getContentResolver().openOutputStream(target, "w")) {
+                if (output != null) {
+                    output.write(model);
+                    output.flush();
+                    saved = true;
+                }
+            } catch (Exception ignored) {
+                saved = false;
+            }
+        }
+        notice(saved ? "Saved for Blender" : "Could not save the file", Toast.LENGTH_LONG);
     }
 
     private void chooseInfoExport(String snapshot) {
@@ -5547,11 +5656,17 @@ public final class MainActivity extends Activity {
             }
             if (requestCode == REQUEST_EXPORT_INFO) pendingInfoExportText = "";
             if (requestCode == REQUEST_SAVE_SOURCE) pendingSaveSession = 0;
+            if (requestCode == REQUEST_SAVE_BLENDER) blenderModel = null;
             return;
         }
 
         if (requestCode == REQUEST_SAVE_SOURCE) {
             saveSourceToUri(data.getData());
+            return;
+        }
+
+        if (requestCode == REQUEST_SAVE_BLENDER) {
+            saveBlenderModel(data.getData());
             return;
         }
 

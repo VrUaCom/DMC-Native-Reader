@@ -227,6 +227,19 @@ public final class NativeBridge {
     /** What the opened file is, in one plain line (spider/about.h). */
     public static native String aboutLine(long handle, String name);
 
+    /** A phone as the camera (phone_camera.h): 0 off, 1 waiting, 2 asking, 3 connected, 4 silent, 5 ended. */
+    public static native int phoneState();
+    /** What to say now, and the buttons to send back. */
+    public static native NativeMenu phoneMenu();
+    public static native void phonePress(int id);
+    /** The code to scan, a square of ARGB pixels; null when there is none to show. */
+    public static native int[] phoneCode(int pixelsPerModule);
+    /** The phone's fingers onto the view (as touchSend's); true: draw it. */
+    public static native boolean phoneTick(long handle, double seconds, boolean roomShown, float[] view);
+
+    /** The model as .glb for Blender (blender.h), or null; said: {its file name, the message}. */
+    public static native byte[] blenderModel(long handle, String name, float motionFrame, String[] said);
+
     /** The file check (preflight.h): SHA-256 of the files, every slot's reader, what is open. */
     public static native String preflight(long handle);
 

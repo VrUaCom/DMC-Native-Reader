@@ -698,6 +698,39 @@ void dmc_card_free(dmc_card* card);
  * closed with dmc_close) with DMC_STEP_OPEN_SESSION. */
 dmc_outcome dmc_run_card_action(int marker, int id, dmc_session** opened);
 
+/* ---- A phone as the camera (spider/phone_camera.h) --------------------------
+ * One for the program. While the window is open the shell shows
+ * dmc_phone_menu's message and buttons (asked for again about twice a second)
+ * and, when there is one, the code's picture above them; a button goes back
+ * through dmc_phone_press. */
+enum { DMC_PHONE_OFF = 0, DMC_PHONE_WAITING = 1, DMC_PHONE_ASKING = 2, DMC_PHONE_CONNECTED = 3, DMC_PHONE_SILENT = 4, DMC_PHONE_ENDED = 5 };
+int dmc_phone_state(void);
+dmc_menu* dmc_phone_menu(void);
+void dmc_phone_press(int id);
+dmc_image* dmc_phone_code(int pixels_per_module);   /* NULL: none to show */
+/* With every frame from the start of a session to its end: the phone's
+ * fingers onto `view`. True: draw it. */
+bool dmc_phone_tick(dmc_session* session, double seconds, bool room_shown, dmc_view* view);
+
+/* ---- What is open, in Blender (spider/blender.h) ------------------------------ */
+typedef struct dmc_handoff dmc_handoff;
+/* A copy for Blender: glTF, notes, the script Blender runs. `frame`: where the
+ * motion that is on stands, NaN without one. */
+dmc_handoff* dmc_blender_make(dmc_session* session, const char* name, float frame);
+void dmc_handoff_free(dmc_handoff* handoff);
+const char* dmc_handoff_message(const dmc_handoff* handoff);
+/* The model alone (.glb), to save or share; false when there is none. */
+bool dmc_handoff_model(const dmc_handoff* handoff, const char** name, const uint8_t** bytes, size_t* size);
+/* Into a folder (made, or used again). NULL: done; else why not. */
+char* dmc_handoff_write(const dmc_handoff* handoff, const char* folder);
+/* A computer's Blender: `chosen` (a program, a folder, a Mac application) or
+ * where it installs itself. NULL: not found. */
+char* dmc_blender_find(const char* chosen);
+/* Starts it on such a folder. NULL: started; else why not. */
+char* dmc_blender_open(const char* program, const char* folder);
+/* What it said when it was done; NULL while it works. */
+char* dmc_blender_result(const char* folder);
+
 /* ---- Group 5: the companion menu, effects, sounds -------------------------- */
 
 /* What only the shell knows when it asks for the menu. */

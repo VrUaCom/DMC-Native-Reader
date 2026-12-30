@@ -474,6 +474,11 @@ final class ViewerModel: ObservableObject {
     @Published var partsShown: [PartInfo] = []
     @Published var diagnosticsText = ""
     @Published var diagnosticsTitle = "Diagnostics"
+    /// The window of a phone as the camera (PhoneCamera.swift).
+    @Published var phoneShown = false
+    var phoneTimer: Timer?
+    /// The last copy made for Blender (Blender.swift).
+    @Published var blender: BlenderCopy?
     @Published var classEvents: [String] = []
     @Published var roomBroken = false
     /// Files staged beside the model, listed in Info.

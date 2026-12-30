@@ -231,7 +231,7 @@ struct ContentView: View {
     /// What used to be sheets over the window: one at a time, in a panel beside the view.
     private var hasPanel: Bool {
         model.settingsShown || model.texturesShown || model.crashReport != nil || model.infoShown || model.markerCard != nil || model.collisionReport != nil ||
-            model.askTextureFormat || !model.partsShown.isEmpty || !model.diagnosticsText.isEmpty
+            model.askTextureFormat || !model.partsShown.isEmpty || !model.diagnosticsText.isEmpty || model.phoneShown || model.blender != nil
     }
 
     @ViewBuilder private var sidePanel: some View {
@@ -245,6 +245,12 @@ struct ContentView: View {
         } else if let report = model.collisionReport {
             CollisionReportSheet(report: report)
                 .environment(\.closePanel, ClosePanelAction { model.collisionReport = nil })
+        } else if model.phoneShown {
+            PhoneCameraPanel(model: model)
+                .environment(\.closePanel, ClosePanelAction { model.phoneShown = false })
+        } else if let copy = model.blender {
+            BlenderPanel(model: model, copy: copy)
+                .environment(\.closePanel, ClosePanelAction { model.blender = nil })
         } else if model.askTextureFormat {
             TextureFormatSheet(model: model)
                 .environment(\.closePanel, ClosePanelAction { model.askTextureFormat = false })

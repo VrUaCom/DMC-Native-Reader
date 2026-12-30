@@ -85,6 +85,12 @@ constexpr Feature kFeatures[] = {
     {"Companion menu and its actions",
      "companion_menu run_companion_action",
      "companionMenu runCompanionAction"},
+    {"A phone as the camera",
+     "phone_state phone_menu phone_press phone_code phone_tick",
+     "phoneState phoneMenu phonePress phoneCode phoneTick"},
+    {"What is open, for Blender",
+     "blender_make handoff_message handoff_model",
+     "blenderModel"},
     {"Motions, strip, scripts",
      "motion_strip_build load_library_motion load_scripted_motion load_motion",
      "motionStrip loadLibraryMotion loadLibraryMotionScript loadMotion"},
@@ -167,6 +173,11 @@ constexpr Feature kFeatures[] = {
 
 // Functions a shell need not call, and why.
 const std::map<std::string, std::string_view> kNotForShells{
+    {"blender_find", "computers, where Blender runs; a phone saves the copy"},
+    {"blender_open", "computers, where Blender runs"},
+    {"blender_result", "computers, where Blender runs"},
+    {"handoff_write", "computers, where Blender runs"},
+    {"handoff_free", "freeing"},
     {"angle_delta", "view arithmetic; touch screens go through the recogniser (touch_send)"},
     {"write_webp", "for macOS, whose system writes none; Android has its own encoder, the desktop shell takes the core's directly"},
     {"text_glyph", "for the desktop shell, which draws its text itself; Android and macOS have the system's fonts"},

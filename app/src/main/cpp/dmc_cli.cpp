@@ -28,7 +28,9 @@
 
 #include "capi/include/dmc_reader.h"
 #include "desktop/png_io.h"
+#include "dmcresource/motion/motion_player.h"
 #include "dmcresource/preflight.h"
+#include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/session_actions.h"
 #include "dmcresource/dmc_resource.h"
 #include "dmcresource/inspection_format.h"
@@ -288,6 +290,32 @@ int CmdPreflight(const fs::path& path, bool as_json) {
     std::cout << (as_json ? dmcresource::preflight::json(report) : dmcresource::preflight::text(report));
     using dmcresource::preflight::Status;
     return report.structure.status == Status::pass ? 0 : report.structure.status == Status::fail ? 2 : 3;
+}
+
+// What the Blender button hands over (blender.h), into a folder; with a motion
+// of the file's library, that motion. Blender itself is not started.
+int CmdBlender(const fs::path& path, const fs::path& folder, int motion) {
+    const auto bytes = ReadFileBytes(path);
+    auto opened = dmcresource::spider::actions::open_resource(path.filename().string(), bytes.data(), bytes.size());
+    if (!opened.session) {
+        std::cerr << "error: " << opened.title << "\n";
+        return 1;
+    }
+    if (motion >= 0) {
+        const auto report = dmcresource::motion::load_library_motion(opened.session.get(), static_cast<std::size_t>(motion));
+        if (!report.ok) {
+            std::cerr << "error: " << report.detail << "\n";
+            return 1;
+        }
+    }
+    const auto handoff = dmcresource::spider::blender::make(opened.session.get(), path.filename().string(), 0.0F);
+    std::string error;
+    if (!dmcresource::spider::blender::write(handoff, folder, &error)) {
+        std::cerr << "error: " << error << "\n";
+        return 1;
+    }
+    std::cout << handoff.message << "\n";
+    return 0;
 }
 
 int CmdReport(const fs::path& path, const fs::path& out_path) {
@@ -879,6 +907,7 @@ void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  preflight <file> [--json]\n"
+              << "  blender <file> <folder> [motion number]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
               << "  workspace-scan <folder> --json <out.json>\n"
@@ -917,6 +946,7 @@ int main(int argc, char** argv) {
         return CmdInspect(fs::path(argv[2]), topic);
     }
     if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
+    if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1);
     if (command == "report" && argc >= 5 && std::string_view(argv[3]) == "--json") {
         return CmdReport(fs::path(argv[2]), fs::path(argv[4]));
     }

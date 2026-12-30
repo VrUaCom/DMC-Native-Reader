@@ -1,0 +1,68 @@
+#pragma once
+
+// The page a phone gets from phone_camera.cpp: a surface for fingers. It only
+// reports them; what they mean is decided by touch.cpp here.
+
+#include <string_view>
+
+namespace dmcresource::spider::phone {
+
+inline constexpr std::string_view kPhonePage = R"page(<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>DMC Native Reader camera</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0b0e;color:#ebebee;font:16px system-ui,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#say{padding:max(14px,env(safe-area-inset-top)) 16px 10px;font-weight:600}
+#pad{flex:1;margin:0 12px;border:1px solid #333342;border-radius:14px;background:#121216;touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.7;color:#a6a6b2}
+#pad.on{border-color:#78aaff}
+#row{display:flex;gap:12px;padding:12px 12px max(14px,env(safe-area-inset-bottom))}
+button{flex:1;min-height:48px;border:1px solid #333342;border-radius:12px;background:#1a1a22;color:#ebebee;font:inherit}
+</style>
+<div id="say" role="status">Connecting…</div>
+<div id="pad"><div>One finger: turn<br>Two fingers: move, pinch to zoom, twist<br>One held, one sliding: come closer</div></div>
+<div id="row"><button id="reset">Reset view</button><button id="end">End</button></div>
+<script>
+"use strict";
+const say=document.getElementById("say"),pad=document.getElementById("pad");
+const code=location.pathname,store="nr"+code;
+let key=null,state="",queue=[],busy=false,fails=0,last=0;
+try{key=sessionStorage.getItem(store)}catch(e){}
+const fingers=new Map(),names=new Map();
+const text={asking:"Allow this phone on the other screen",on:"Your fingers move the camera",ended:"The session has ended"};
+function show(s){if(s===state)return;state=s;say.textContent=text[s]||s;pad.className=s==="on"?"on":"";if(s==="ended"){try{sessionStorage.removeItem(store)}catch(e){}}}
+function put(phase,id){let line=phase+" "+id+" "+Math.round(performance.now()+1);for(const [i,p] of fingers)line+=" "+i+" "+Math.round(p[0]*10)+" "+Math.round(p[1]*10);
+ const at=queue.length-1;if(phase===1&&at>=0&&queue[at][0]===1)queue[at]=[1,line];else queue.push([phase,line]);send()}
+async function send(){if(busy||!key||state==="ended")return;busy=true;const now=queue;queue=[];last=performance.now();
+ try{const box=pad.getBoundingClientRect();
+  const r=await fetch("/s/"+key,{method:"POST",body:Math.round(box.width)+" "+Math.round(box.height)+"\n"+now.map(m=>m[1]).join("\n"),signal:AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
+  fails=0;show(r.ok?await r.text():"ended")}
+ catch(e){if(++fails>1){state="";say.textContent="No connection. Trying again…"}}
+ busy=false;if(queue.length&&fails===0)send()}
+function at(e){const b=pad.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
+function name(e){if(!names.has(e.pointerId)){let n=0;while([...names.values()].includes(n))n++;names.set(e.pointerId,n)}return names.get(e.pointerId)}
+pad.addEventListener("pointerdown",e=>{e.preventDefault();try{pad.setPointerCapture(e.pointerId)}catch(x){}const n=name(e);fingers.set(n,at(e));put(0,n)});
+pad.addEventListener("pointermove",e=>{if(!names.has(e.pointerId))return;const n=name(e);fingers.set(n,at(e));put(1,n)});
+function up(e){if(!names.has(e.pointerId))return;const n=name(e);if(e.type==="pointerup")fingers.set(n,at(e));put(e.type==="pointerup"?2:3,n);
+ if(e.type==="pointerup")fingers.delete(n);else fingers.clear();names.delete(e.pointerId);if(e.type!=="pointerup")names.clear()}
+pad.addEventListener("pointerup",up);pad.addEventListener("pointercancel",up);
+for(const t of ["touchstart","touchmove","contextmenu","gesturestart"])document.addEventListener(t,e=>{if(!(e.target instanceof HTMLButtonElement))e.preventDefault()},{passive:false});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&fingers.size){fingers.clear();names.clear();put(3,0)}});
+document.getElementById("reset").onclick=()=>{queue.push([9,"r"]);send()};
+document.getElementById("end").onclick=()=>{queue.push([9,"e"]);send()};
+setInterval(()=>{if(performance.now()-last>(state==="on"?900:400))send()},200);
+(async()=>{if(key)return send();
+ try{const r=await fetch(code+"/join",{method:"POST"});if(!r.ok){show("ended");say.textContent="This code was already used. Make a new one.";return}
+  key=await r.text();try{sessionStorage.setItem(store,key)}catch(e){}show("asking")}
+ catch(e){say.textContent="No connection. Scan the code again."}})();
+</script></html>
+)page";
+
+inline constexpr std::string_view kPhoneGone = R"page(<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DMC Native Reader camera</title>
+<body style="background:#0b0b0e;color:#ebebee;font:18px system-ui,sans-serif;padding:24px">This code is no longer valid. Make a new one in the Reader and scan it.</body></html>
+)page";
+
+}  // namespace dmcresource::spider::phone
