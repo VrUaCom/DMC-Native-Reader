@@ -39,7 +39,7 @@ android {
         applicationId = "com.dmcrengine.nativereader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 155
+        versionCode = 156
         versionName = "2.0.2"
 
         // Do not set -std= or other semantic C++ flags here. Gradle's CMake
@@ -96,3 +96,44 @@ val checkRequestCodes by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(checkRequestCodes) }
+
+// The licence texts and notices of what the APK ships, as assets/licenses:
+// the ones every package carries (packaging/notices/collect.sh) and the ones
+// only Android needs (packaging/notices/android).
+abstract class CollectNotices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val repository: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val execution: ExecOperations
+
+    @TaskAction
+    fun collect() {
+        val notices = repository.get().dir("packaging/notices").asFile
+        val target = output.get().asFile
+        target.deleteRecursively()
+        val licenses = target.resolve("licenses")
+        execution.exec { commandLine("bash", notices.resolve("collect.sh").path, licenses.path) }
+        notices.resolve("android").listFiles()!!.forEach { it.copyTo(licenses.resolve(it.name)) }
+    }
+}
+val collectNotices by tasks.registering(CollectNotices::class) {
+    val root = rootProject.layout.projectDirectory
+    repository.set(root)
+    sources.from(
+        root.dir("packaging/notices"),
+        root.file("NOTICE.md"),
+        fileTree("src/main/cpp/third_party") { include("*/README.md", "noto_text/OFL.txt") })
+}
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(collectNotices, CollectNotices::output)
+    }
+}
