@@ -58,6 +58,8 @@ std::optional<ImagePreview> render_motion_chart(const mot::Document& document, i
         if (!binding) return std::nullopt;
         float end = document.raw_f32_0c;
         if (!(end > 0.0F) || !std::isfinite(end)) end = 60.0F;
+        end = std::min(end, 1.0e6F);
+        const int every = std::max(10, static_cast<int>(end / 200.0F));
         const int samples = std::clamp(static_cast<int>(width) - 120, 64, 2048);
 
         std::vector<Curve> curves;
@@ -142,10 +144,11 @@ std::optional<ImagePreview> render_motion_chart(const mot::Document& document, i
             hi += pad;
             const int plot_top = panel_top + 9 * scale + 10;
             const auto to_y = [&](float v) {
-                return bottom - 4 - static_cast<int>((v - lo) / (hi - lo) * (bottom - 4 - plot_top));
+                const float share = (v - lo) / (hi - lo);
+                return bottom - 4 - static_cast<int>((std::isfinite(share) ? std::clamp(share, 0.0F, 1.0F) : 0.0F) * static_cast<float>(bottom - 4 - plot_top));
             };
             // Frame grid every 10 frames, zero line.
-            for (int f = 0; f <= static_cast<int>(end); f += 10) {
+            for (int f = 0; f <= static_cast<int>(end); f += every) {
                 const int x = left + static_cast<int>((right - left) * (static_cast<float>(f) / end));
                 canvas.line(x, plot_top, x, bottom - 2, grid);
             }
@@ -169,7 +172,7 @@ std::optional<ImagePreview> render_motion_chart(const mot::Document& document, i
         }
         // Frame axis labels under the last panel.
         const int axis_y = height - 9 * scale - 4;
-        const int step = end > 120.0F ? 30 : 10;
+        const int step = std::max(end > 120.0F ? 30 : 10, every);
         for (int f = 0; f <= static_cast<int>(end); f += step) {
             const int x = left + static_cast<int>((right - left) * (static_cast<float>(f) / end));
             canvas.text(std::min(x, right - 18 * scale), axis_y, std::to_string(f), label, scale);

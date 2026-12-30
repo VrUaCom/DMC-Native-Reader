@@ -55,8 +55,9 @@ struct Handoff final {
 // A computer's Blender: `chosen` when it is one, else where Blender installs
 // itself, the newest first; empty: not found. Phones have none.
 [[nodiscard]] std::filesystem::path find(const std::filesystem::path& chosen);
-// Starts it on a folder write() filled. False: `error` says why.
-[[nodiscard]] bool open(const std::filesystem::path& program, const std::filesystem::path& folder, std::string* error);
+// Starts it on a folder write() filled. False: `error` says why. Without a
+// `window` it opens the copy, answers and ends (machines without a screen).
+[[nodiscard]] bool open(const std::filesystem::path& program, const std::filesystem::path& folder, std::string* error, bool window = true);
 // What that Blender said when it was done: one line, empty while it works.
 [[nodiscard]] std::string result(const std::filesystem::path& folder);
 

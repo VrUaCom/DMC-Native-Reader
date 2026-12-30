@@ -85,7 +85,7 @@ ImagePreview render_timeline(const demo::Document& doc) {
     const auto x_of = [&](float frame) {
         return left + static_cast<int>(std::clamp(frame / end, 0.0F, 1.0F) * static_cast<float>(right - left));
     };
-    for (int s = 0; s <= static_cast<int>(end / 600.0F); ++s) {
+    for (int s = 0; s <= static_cast<int>(std::min(end / 600.0F, 400.0F)); ++s) {
         const int x = x_of(static_cast<float>(s) * 600.0F);
         canvas.line(x, top - 8, x, canvas.height() - 30, raster::kGrid);
         canvas.text(x + 3, top - 30, std::to_string(s * 10) + "s", raster::kDim, 2);

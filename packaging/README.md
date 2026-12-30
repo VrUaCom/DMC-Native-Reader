@@ -13,3 +13,6 @@ package on GitHub's machines; when `docs/releases/<tag>.md` exists for a platfor
 
 No package holds game files. None is signed with a paid certificate: Windows and macOS warn at the first start, the
 `.ipa` has to be signed by its user, the APK carries the repository's test signature.
+
+The notes of a version that is not released yet wait in `docs/v2/release-notes/`; until they stand in `docs/releases/` the
+workflows only build, install and start its packages.

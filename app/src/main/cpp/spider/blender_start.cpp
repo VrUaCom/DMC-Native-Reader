@@ -124,7 +124,7 @@ bool write(const Handoff& handoff, const fs::path& folder, std::string* error) {
 #if defined(DMC_NO_BLENDER)
 
 fs::path find(const fs::path&) { return {}; }
-bool open(const fs::path&, const fs::path&, std::string* error) {
+bool open(const fs::path&, const fs::path&, std::string* error, bool) {
     if (error != nullptr) *error = "Blender does not run on this device.";
     return false;
 }
@@ -159,7 +159,7 @@ fs::path find(const fs::path& chosen) {
     return {};
 }
 
-bool open(const fs::path& program, const fs::path& folder, std::string* error) {
+bool open(const fs::path& program, const fs::path& folder, std::string* error, bool window) {
     const auto fail = [error](std::string why) { if (error != nullptr) *error = std::move(why); return false; };
     const fs::path script = folder / kScriptFile;
     std::error_code problem;
@@ -167,7 +167,7 @@ bool open(const fs::path& program, const fs::path& folder, std::string* error) {
     if (!fs::is_regular_file(script, problem)) return fail("The files for Blender are missing.");
 #if defined(_WIN32)
     // Neither path can hold a quotation mark on Windows, and neither ends in a backslash.
-    std::wstring line = L"\"" + program.wstring() + L"\" --python-exit-code 1 --python \"" + script.wstring() + L"\"";
+    std::wstring line = L"\"" + program.wstring() + (window ? L"\"" : L"\" --background") + L" --python-exit-code 1 --python \"" + script.wstring() + L"\"";
     STARTUPINFOW start{};
     start.cb = sizeof start;
     PROCESS_INFORMATION made{};
@@ -178,7 +178,8 @@ bool open(const fs::path& program, const fs::path& folder, std::string* error) {
     return true;
 #else
     std::string name = program.string(), stop = "--python-exit-code", one = "1", run = "--python", file = script.string();
-    char* const words[] = {name.data(), stop.data(), one.data(), run.data(), file.data(), nullptr};
+    std::string hidden = "--background";
+    char* const words[] = {name.data(), stop.data(), one.data(), run.data(), file.data(), window ? nullptr : hidden.data(), nullptr};
     posix_spawn_file_actions_t actions;
     ::posix_spawn_file_actions_init(&actions);
     ::posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);

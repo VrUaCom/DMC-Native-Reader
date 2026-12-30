@@ -461,7 +461,7 @@ try:
                 if area.type == "VIEW_3D":
                     area.spaces.active.shading.type = "MATERIAL"
                     area.spaces.active.clip_end = 10000
-    meshes = [thing for thing in bpy.data.objects if thing.type == "MESH"]
+    meshes = [thing for thing in bpy.data.objects if thing.type == "MESH" and thing.material_slots]
     bones = sum(len(thing.data.bones) for thing in bpy.data.objects if thing.type == "ARMATURE")
     say("ok: Blender %s opened %s: %d objects, %d bones, %d motions." %
         (bpy.app.version_string, handoff["name"], len(meshes), bones, len(bpy.data.actions)))

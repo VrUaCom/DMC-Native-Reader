@@ -54,9 +54,11 @@ jobs:
       - name: Started by the Reader
         run: |
           cli="$(find build -name 'dmc_native_reader_cli*' -type f \( -perm -u+x -o -name '*.exe' \) | head -1)"
-          run=()
+          run=() open=--open
+          # The Windows machine has no graphics Blender could open a window with.
+          [ "$RUNNER_OS" = Windows ] && open=--open-hidden
           [ "$RUNNER_OS" = Linux ] && run=(xvfb-run -a)
-          "${run[@]}" "$cli" blender samples/robot.pac "handed over" 0 --open | tee said.txt || { cat "handed over/blender_log.txt" || true; exit 1; }
+          "${run[@]}" "$cli" blender samples/robot.pac "handed over" 0 "$open" | tee said.txt || { cat "handed over/blender_log.txt" || true; exit 1; }
           grep -q "^Blender .* opened robot" said.txt
       - name: What came in
         env:

@@ -135,6 +135,8 @@ void Canvas::put(int x, int y, Rgb c) {
 }
 
 void Canvas::line(int x0, int y0, int x1, int y1, Rgb c) {
+    // Far outside the picture is far enough: a damaged file names any number.
+    for (int* v : {&x0, &y0, &x1, &y1}) *v = std::clamp(*v, -20000, 20000);
     const int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
     const int dy = -std::abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
     int err = dx + dy;

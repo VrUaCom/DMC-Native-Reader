@@ -2,6 +2,7 @@
 // opened, drawn, described, posed and handed to Blender as a shell does it. Built against
 // a core with -fsanitize=address,undefined; every finding ends the run.
 //   fuzz <seconds> <seed> <largest sample, bytes> <files...>
+// With 0 seconds every file is taken once as it is: a finding again.
 // The last input stays in the temporary folder.
 #include <cmath>
 #include <string>
@@ -27,6 +28,7 @@ static void run(const char* name,const std::vector<unsigned char>& b,bool deep){
 int main(int c,char**a){ // seconds seed maxbytes files...
   std::mt19937 rng(atoi(a[2])); size_t most=strtoull(a[3],0,10); struct F{std::string n;std::vector<unsigned char>b;}; std::vector<F> f;
   for(int i=4;i<c;++i){std::ifstream in(a[i],std::ios::binary);std::vector<unsigned char>b((std::istreambuf_iterator<char>(in)),{}); if(b.size()&&b.size()<=most)f.push_back({std::filesystem::path(a[i]).filename().string(),b});}
+  if(atoi(a[1])==0){ for(auto& s:f){ run(s.n.c_str(),s.b,true); printf("%s: ok\n",s.n.c_str()); } return 0; }
   time_t end=time(0)+atoi(a[1]); long n=0;
   while(time(0)<end){ auto& s=f[rng()%f.size()]; auto b=s.b; int k=rng()%4;
     if(k==0) b.resize(rng()%b.size());

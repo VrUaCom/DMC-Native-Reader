@@ -296,7 +296,7 @@ int CmdPreflight(const fs::path& path, bool as_json) {
 // What the Blender button hands over (blender.h), into a folder; with a motion
 // of the file's library, that motion. `start`: this computer's Blender is
 // started on it, as the button does, and its answer awaited.
-int CmdBlender(const fs::path& path, const fs::path& folder, int motion, bool start) {
+int CmdBlender(const fs::path& path, const fs::path& folder, int motion, bool start, bool window) {
     const auto bytes = ReadFileBytes(path);
     auto opened = dmcresource::spider::actions::open_resource(path.filename().string(), bytes.data(), bytes.size());
     if (!opened.session) {
@@ -320,7 +320,7 @@ int CmdBlender(const fs::path& path, const fs::path& folder, int motion, bool st
     if (!start) return 0;
     const fs::path program = dmcresource::spider::blender::find({});
     std::cout << "Blender: " << program.string() << "\n";
-    if (!dmcresource::spider::blender::open(program, folder, &error)) {
+    if (!dmcresource::spider::blender::open(program, folder, &error, window)) {
         std::cerr << "error: " << error << "\n";
         return 1;
     }
@@ -924,7 +924,7 @@ void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  preflight <file> [--json]\n"
-              << "  blender <file> <folder> [motion number, -1: none] [--open]\n"
+              << "  blender <file> <folder> [motion number, -1: none] [--open | --open-hidden]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
               << "  workspace-scan <folder> --json <out.json>\n"
@@ -963,7 +963,7 @@ int main(int argc, char** argv) {
         return CmdInspect(fs::path(argv[2]), topic);
     }
     if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
-    if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1, std::string_view(argv[argc - 1]) == "--open");
+    if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1, std::string_view(argv[argc - 1]).starts_with("--open"), std::string_view(argv[argc - 1]) != "--open-hidden");
     if (command == "report" && argc >= 5 && std::string_view(argv[3]) == "--json") {
         return CmdReport(fs::path(argv[2]), fs::path(argv[4]));
     }

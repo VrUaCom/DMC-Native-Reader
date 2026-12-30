@@ -22,7 +22,7 @@ devices by a person, and none is recorded. The owner decides the release.
 | V2-03 the route of every slot | tests | tests | tests | tests | builds | builds | comparison with the engine |
 | V2-04 free camera | tests | tests | tests | tests | started | started | hands on a real touch screen |
 | V2-05 a phone as the camera | tests | tests | tests | tests | started | builds | a real phone in a real Wi-Fi, with each system as the host |
-| V2-06 open in Blender | tests | tests | tests | tests | started (saves the copy) | builds (saves the copy) | a run with Blender itself on each computer |
+| V2-06 open in Blender | tests | tests | tests | tests | started (saves the copy) | builds (saves the copy) | a window of Blender on a Windows PC; a real character looked at by a person |
 | V2-07 changes back from Blender | - | - | - | - | - | - | not part of the Reader: it does not write game files |
 | V2-08 file check | tests | tests | tests | tests | builds | builds | recorded runs in the game; without them the report says *unknown* |
 | V2-10 packages of one commit | - | started | started | started | started | started | installation by a person; update over 1.1.0 |
@@ -34,7 +34,9 @@ devices by a person, and none is recorded. The owner decides the release.
   sides ended a session. That was one Linux machine talking to itself, not a phone.
 - **Blender.** The glTF file was read by a separate program of ours that follows the glTF rules: sizes, joints, weights, textures.
   The program itself compares the exported skeleton with the picture on the screen at three frames of every motion and writes a
-  part without bones, and says so, when they differ. Blender itself: `.github/workflows/blender.yml`, see the runs.
+  part without bones, and says so, when they differ. Blender 5.3.1 itself opens the sample robot in `.github/workflows/blender.yml`: started by the Reader with its
+  window on Linux and macOS, without one on Windows, where that machine has no graphics; objects, triangles, bones, textures,
+  height and the motion agree.
 - **Damaged files.** See [ROBUSTNESS.md](ROBUSTNESS.md).
 
 ## For the person who accepts it
