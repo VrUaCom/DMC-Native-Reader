@@ -1,4 +1,5 @@
 #include "dmcresource/pac_assembly.h"
+#include "dmcresource/motion/own_motions.h"
 #include "dmcresource/motion/object_visibility.h"
 
 #include <algorithm>
@@ -124,7 +125,8 @@ void collect(const Session& container,
 void label_enemy_motions(const motion::MotionScriptFile& script,
                          std::string_view archive_name,
                          std::vector<Session::MotionPayload>& motions,
-                         std::string* detail) {
+                         std::string* detail,
+                         std::uint32_t script_slot) {
     std::vector<motion::MotionPack> packs;
     for (const auto& m : motions) {
         if (m.pack_slot < 0 || m.mot_slot < 0) continue;
@@ -141,7 +143,7 @@ void label_enemy_motions(const motion::MotionScriptFile& script,
               [](const motion::MotionPack& a, const motion::MotionPack& b) {
                   return a.archive_slot < b.archive_slot;
               });
-    const auto groups = motion::bind_motion_groups(script, packs, archive_name);
+    const auto groups = motion::bind_motion_groups(script, packs, archive_name, script_slot);
     for (const auto& g : groups) {
         if (detail != nullptr) {
             *detail += " motionGroup" + std::to_string(g.group) + "=" +
@@ -506,6 +508,9 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         std::unique_ptr<Session> assembled;
         if (models.size() == 1U) {
             assembled = std::move(models.front());
+            if (const auto& entry = entries[model_entry.front()]; entry.archive == 0U && entry.container.empty()) {
+                assembled->single_model_slot = entry.slot;
+            }
             if (texture_for_model.front().has_value()) {
                 const auto& ptx = entries[*texture_for_model.front()];
                 if (spider::actions::attach_ptx(assembled.get(), ptx.name,
@@ -1342,7 +1347,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
             if (!shared->nested() &&
                 role != Session::MotionScriptRole::LadyComponent0) {
                 label_enemy_motions(*shared, archive_name, motions,
-                                    &report.detail_attachments);
+                                    &report.detail_attachments, *e.slot);
             }
 
             if (assembled->motion_script == nullptr ||
@@ -1383,7 +1388,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
             if (binding.script == nullptr) continue;
 
             auto groups = motion::bind_motion_groups(
-                *binding.script, motion_packs, archive_name);
+                *binding.script, motion_packs, archive_name, binding.archive_slot);
 
             // em034_013 has a class-specific resource array independent of the
             // body script: bank4/group4 -> top-level PAC slot11.
@@ -1466,8 +1471,12 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
             std::vector<Session::MotionPayload> drivable;
             drivable.reserve(motions.size());
             for (auto& m : motions) {
-                if (!m.script_links.empty() ||
-                    motion::motion_can_drive(*assembled, m.bytes)) {
+                // A look of one part does not list the motions of the others
+                // (Lady's scripts also move a part that is let go of first).
+                const bool lady = !assembled->lady_component_bindings.empty();
+                const bool own = m.pack_slot >= 0 && assembled->composite_parts.size() > 1U &&
+                                 motion::is_own_motion_pack(archive_name, static_cast<std::uint32_t>(m.pack_slot));
+                if ((lady && !m.script_links.empty()) || own || motion::motion_can_drive(*assembled, m.bytes)) {
                     drivable.push_back(std::move(m));
                 }
             }
@@ -1480,6 +1489,21 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
             report.motions = motions.size();
         }
         assembled->motion_library = std::move(motions);
+        if (std::any_of(motion::own_motions().begin(), motion::own_motions().end(), [&](const auto& own) {
+                return motion::own_motion_of(archive_name, own.model_slot, 0, 0).has_value();
+            })) {
+            for (const auto& entry : entries) {
+                if (entry.kind.format != Format::Mot || entry.archive != 0U || entry.depth != 1U || !entry.slot) continue;
+                const auto pack = motion::slot_in_name(entry.container);
+                if (!pack) continue;
+                Session::MotionPayload file;
+                file.name = entry.name;
+                file.bytes = *entry.bytes;
+                file.pack_slot = static_cast<int>(*pack);
+                file.mot_slot = static_cast<int>(*entry.slot);
+                assembled->own_motion_files.push_back(std::move(file));
+            }
+        }
         assembled->archive_name = std::string{archive_name};
         // One profile registry callback serves every archive. It installs
         // only EXE/corpus-confirmed data for the current profile; unknown
@@ -1667,6 +1691,23 @@ std::optional<Session::EffectBank> load_effect_bank(
             texture.image.available()) {
             retained.textures.push_back(std::move(texture));
         }
+    }
+    // The models that mode 5 effects show, with the texture set beside them.
+    for (const auto& record : retained.bank.records) {
+        if (record.kind != 'M' || record.bytes.size() < 16U) continue;
+        const bool efm = std::memcmp(record.bytes.data(), "EFM ", 4U) == 0;
+        if (!efm && std::memcmp(record.bytes.data(), "MOD ", 4U) != 0) continue;
+        auto shown = open_session(efm ? "effect.efm" : "effect.mod", record.bytes.data(), record.bytes.size());
+        if (shown == nullptr || shown->render_mesh.indices.empty()) continue;
+        if (record.companion.size() > 64U) {
+            (void)spider::actions::attach_ptx(shown.get(), "effect.ptx", record.companion.data(), record.companion.size());
+        }
+        Session::EffectModel model;
+        model.id = record.id;
+        model.mesh = std::move(shown->render_mesh);
+        model.triangle_textures = std::move(shown->render_triangle_texture_slots);
+        model.textures = std::move(shown->attached_textures);
+        retained.models.push_back(std::move(model));
     }
     return retained;
 }

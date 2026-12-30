@@ -148,7 +148,8 @@ struct MotionGroupBinding final {
 
 [[nodiscard]] std::vector<MotionGroupBinding> bind_motion_groups(
     const MotionScriptFile& script, std::span<const MotionPack> packs,
-    std::string_view archive_name);
+    std::string_view archive_name,
+    std::optional<std::uint32_t> script_slot = std::nullopt);
 
 // Weapon state at `frame` from a timeline (0 when none applies yet).
 [[nodiscard]] std::uint8_t weapon_state_at(const std::vector<WeaponStateKey>& keys,

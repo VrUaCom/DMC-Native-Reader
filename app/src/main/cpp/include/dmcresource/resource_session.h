@@ -157,6 +157,9 @@ struct Session {
         std::vector<ScriptLink> script_links;
     };
     std::vector<MotionPayload> motion_library;
+    // The files that move parts hanging on the body (motion/own_motions.h),
+    // whether or not the library lists them.
+    std::vector<MotionPayload> own_motion_files;
 
     // Non-canonical reads the viewer still shows (orange warning in the UI).
     std::vector<std::string> non_canonical_notes;
@@ -252,6 +255,12 @@ struct Session {
     // enemy_effect_generation.
     std::vector<std::pair<std::uint32_t, std::uint64_t>> enemy_effect_actors;
     std::uint64_t enemy_effect_generation{};
+    // Action effects (motion/action_effects.h): the frame last seen and how
+    // many times the action started over; and, when the archive showed one
+    // model alone, its slot.
+    float action_effect_frame{-1.0F};
+    std::uint32_t action_effect_round{};
+    std::optional<std::uint32_t> single_model_slot;
 
     // Boss-Lady CEm034 uses a different runtime: five persistent component
     // managers with two placement presets, plus separate dynamic CShell actors.
@@ -292,11 +301,19 @@ struct Session {
         std::uint16_t id{};
         ImagePreview image;
     };
+    // An M record ready to draw: its model in rest, a texture per triangle.
+    struct EffectModel final {
+        std::uint16_t id{};
+        Mesh mesh;
+        std::vector<std::uint32_t> triangle_textures;  // into `textures`
+        std::vector<ImagePreview> textures;
+    };
     struct EffectBank final {
         std::uint32_t resource_slot{};
         std::shared_ptr<const std::vector<std::uint8_t>> source;
         effect_bank::Bank bank;
         std::vector<EffectTexture> textures;
+        std::vector<EffectModel> models;
     };
     std::vector<EffectBank> effect_banks;
 

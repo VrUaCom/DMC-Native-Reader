@@ -256,6 +256,7 @@ std::optional<EffectDescriptor> effect_descriptor(const Record& record) {
         out.lifetime_known = true;
         out.held_by_parent = b[0x84U] != 0U;
     }
+    if (out.mode == 5U && b.size() >= 0x2AU) out.model = u16(b, 0x28U);
     if (b.size() >= 0x1F6U) {
         const auto mean = [&b](std::size_t o) {
             return 0.5F * (f32(b, o) + f32(b, o + 4U));

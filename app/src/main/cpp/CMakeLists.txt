@@ -182,6 +182,8 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/ptx_rgba.cpp
     modules/plain_text.cpp
     modules/motion/object_visibility.cpp
+    modules/motion/own_motions.cpp
+    modules/motion/action_effects.cpp
     modules/motion/coat_states.cpp
     modules/texture_override.cpp
     modules/frame_profile.cpp

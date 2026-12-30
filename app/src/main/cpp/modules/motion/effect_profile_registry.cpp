@@ -5,6 +5,7 @@
 #include <cctype>
 #include <string_view>
 
+#include "dmcresource/motion/action_effects.h"
 #include "dmcresource/motion/enemy_effects.h"
 #include "dmcresource/resource_session.h"
 
@@ -166,46 +167,6 @@ std::span<const EffectBinding> em034_effect_bindings_impl() noexcept {
     return kBindings;
 }
 
-bool install_effect_bindings(Session* session) noexcept {
-    if (session == nullptr) return false;
-
-    session->script_effect_bindings.clear();
-
-    bool is_em034 = false;
-    const std::string_view archive_name = session->archive_name;
-    constexpr std::string_view prefix = "em034";
-    if (archive_name.size() >= prefix.size()) {
-        for (std::size_t start = 0U;
-             start + prefix.size() <= archive_name.size(); ++start) {
-            bool match = true;
-            for (std::size_t i = 0U; i < prefix.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(
-                        archive_name[start + i])) != prefix[i]) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) {
-                is_em034 = true;
-                break;
-            }
-        }
-    }
-    if (!is_em034 ||
-        std::find(session->effect_bank_slots.begin(),
-                  session->effect_bank_slots.end(), 28U) ==
-            session->effect_bank_slots.end()) {
-        return false;
-    }
-
-    try {
-        return set_script_effect_bindings(session, em034_effect_bindings_impl());
-    } catch (...) {
-        return false;
-    }
-}
-
-
 [[nodiscard]] bool em034_profile_matches(
     const dmcresource::Session* session) noexcept {
     if (session == nullptr ||
@@ -286,6 +247,14 @@ bool install_effect_bindings(dmcresource::Session* session) noexcept {
             session->script_effect_bridge.reset = em000_bridge_reset;
         }
         return set_script_effect_bindings(session, bindings);
+    }
+    try {
+        if (action_effects_match(session) && install_action_effects(session)) {
+            session->script_effect_bridge.step = action_effects_step;
+            session->script_effect_bridge.reset = action_effects_reset;
+            return true;
+        }
+    } catch (...) {
     }
     return false;
 }

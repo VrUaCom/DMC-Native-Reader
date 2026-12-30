@@ -64,6 +64,9 @@ struct CompositePlacement final {
     // Chain/cloth simulation of listed nodes (.clt, solver 0x1402C9450);
     // shared so copies of the placement keep one running state.
     std::shared_ptr<motion::ClothState> cloth;
+    // HostJointSkeleton: node locals of the part's own motion at the frame
+    // shown (motion/own_motions.h); empty: the rest pose.
+    std::vector<Matrix4> own_locals;
 };
 
 // One canonical source MOD inside a composite scene. asset_id / instance_id are

@@ -16,6 +16,7 @@
 #include "dmcresource/matrix_ops.h"
 #include "dmcresource/motion/motion_clip.h"
 #include "dmcresource/motion/motion_script.h"
+#include "dmcresource/motion/own_motions.h"
 #include "dmcresource/motion/part_attachment.h"
 #include "dmcresource/motion/uv_scroll.h"
 #include "dmcresource/resource_session.h"
@@ -101,6 +102,13 @@ struct PartMotion final {
 
 }  // namespace
 
+struct OwnPartMotion final {
+    std::size_t part{};
+    MotionClip clip;
+    bool repeats{};
+    std::vector<Matrix4f> locals;
+};
+
 struct MotionState final {
     struct ActiveScriptTrack final {
         ScriptControllerId controller{};
@@ -112,6 +120,8 @@ struct MotionState final {
 
     std::string name;
     std::vector<PartMotion> parts;
+    // Parts that hang on the body and move by files of their own.
+    std::vector<OwnPartMotion> own_parts;
     std::size_t static_parts{};
     std::vector<Vec3> source_vertices;
     std::vector<Matrix4> source_node_world;
@@ -272,7 +282,7 @@ struct ResolvedScriptTrack final {
     if (groups.empty() && motion.pack_slot >= 0) {
         const auto packs = session_motion_packs(session);
         for (const auto& g : bind_motion_groups(
-                 *binding.script, packs, session.archive_name)) {
+                 *binding.script, packs, session.archive_name, binding.archive_slot)) {
             if (g.archive_slot &&
                 static_cast<int>(*g.archive_slot) == motion.pack_slot) {
                 groups.push_back(g.group);
@@ -1317,6 +1327,104 @@ void advance_lady_dynamic_visuals(Session* session, float frame) noexcept {
     return part;
 }
 
+// Parts with their own motion set (Cerberus' heads, a carriage): the class
+// plays the same MOT index from each part's own motion PAC. A part the main
+// MOT cannot drive takes the first unused other motion PAC (in slot order)
+// whose MOT at the same index binds.
+class CompanionMotions final {
+public:
+    CompanionMotions(const Session& session, const Session::MotionPayload* played) noexcept
+        : session_(session), played_(played) {}
+
+    [[nodiscard]] std::optional<PartMotion> bind(const RenderScene& scene, std::size_t vertex_begin,
+                                                 std::size_t node_begin, const CompositePlacement* placement,
+                                                 bool leading_joints) {
+        if (played_ == nullptr || played_->pack_slot < 0 || played_->mot_slot < 0) return std::nullopt;
+        const auto used = [this](int pack) { return std::find(used_.begin(), used_.end(), pack) != used_.end(); };
+        std::vector<const Session::MotionPayload*> candidates;
+        const auto collect = [&] {
+            for (const auto& entry : session_.motion_library) {
+                if (entry.pack_slot >= 0 && entry.pack_slot != played_->pack_slot &&
+                    entry.mot_slot == played_->mot_slot && !used(entry.pack_slot)) {
+                    candidates.push_back(&entry);
+                }
+            }
+        };
+        collect();
+        // Every other pack used once: start over, so an overlay of a part
+        // (Cerberus' ice heads over the heads) takes the same packs in order.
+        if (candidates.empty()) {
+            used_.clear();
+            collect();
+        }
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto* a, const auto* b) { return a->pack_slot < b->pack_slot; });
+        for (const auto* entry : candidates) {
+            const auto own = std::span<const std::byte>{reinterpret_cast<const std::byte*>(entry->bytes.data()),
+                                                        entry->bytes.size()};
+            std::string ignored;
+            auto part = bind_part(scene, vertex_begin, node_begin, placement, own, &ignored, leading_joints);
+            if (part.has_value()) {
+                used_.push_back(entry->pack_slot);
+                return part;
+            }
+        }
+        return std::nullopt;
+    }
+
+private:
+    const Session& session_;
+    const Session::MotionPayload* played_;
+    std::vector<int> used_;
+};
+
+// The parts that hang on the body and move by files of their own
+// (own_motions.h) while file `body_index` of pack `body_pack` plays.
+void bind_own_motions(const Session& session, MotionState& state, int body_pack, int body_index) {
+    state.own_parts.clear();
+    if (session.own_motion_files.empty()) return;
+    for (std::size_t index = 0U; index < session.composite_parts.size(); ++index) {
+        const auto& part = session.composite_parts[index];
+        if (part.placement.mode != CompositePlacementMode::HostJointSkeleton || part.scene.rig == nullptr) continue;
+        const auto slot = slot_in_name(part.name);
+        if (!slot) continue;
+        const auto wanted = own_motion_of(session.archive_name, *slot, body_pack, body_index);
+        if (!wanted) continue;
+        for (const auto& file : session.own_motion_files) {
+            if (file.pack_slot != static_cast<int>(wanted->pack_slot) ||
+                file.mot_slot != static_cast<int>(wanted->index)) {
+                continue;
+            }
+            auto clip = MotionClip::bind(
+                std::span<const std::byte>{reinterpret_cast<const std::byte*>(file.bytes.data()), file.bytes.size()},
+                *part.scene.rig);
+            if (!clip) break;
+            OwnPartMotion own;
+            own.part = index;
+            own.clip = std::move(*clip);
+            own.repeats = wanted->repeats;
+            own.locals.resize(part.scene.rig->node_count());
+            state.own_parts.push_back(std::move(own));
+            break;
+        }
+    }
+}
+
+// Their poses at this frame, handed to the attachment pass. A repeating file
+// runs by the clock that keeps going when the body's motion starts over.
+[[nodiscard]] bool pose_own_parts(Session* session, MotionState& state, float frame) {
+    for (auto& own : state.own_parts) {
+        if (own.part >= session->composite_parts.size()) return false;
+        const float end = own.clip.end_frame();
+        const float at = own.repeats && end > 0.0F ? std::fmod(state.scroll_clock, end) : std::min(frame, end);
+        if (!own.clip.evaluate_locals(at, own.locals)) return false;
+        auto& locals = session->composite_parts[own.part].placement.own_locals;
+        locals.resize(own.locals.size());
+        for (std::size_t node = 0U; node < own.locals.size(); ++node) locals[node].values = own.locals[node].values;
+    }
+    return true;
+}
+
 // Stage collision of the character (Reader proxy; the retail
 // character-vs-HITS response is not decoded): the motion-driven vertex centre
 // is a sphere of kStageCharacterRadius moved along the frame's root motion
@@ -1639,60 +1747,14 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
         std::string reasons;
         std::size_t vertex_cursor = 0U;
         std::size_t node_cursor = 0U;
-        // Parts with their own motion set (Cerberus' heads, a carriage):
-        // the class plays the same MOT index from each part's own motion
-        // PAC. A part the main MOT cannot drive takes the first unused
-        // other motion PAC (in slot order) whose MOT at the same index binds.
-        std::vector<int> companion_packs;
-        const auto try_companion = [&](const RenderScene& scene, const CompositePlacement* placement)
-            -> std::optional<PartMotion> {
-            if (library_entry == nullptr || library_entry->pack_slot < 0 || library_entry->mot_slot < 0) {
-                return std::nullopt;
-            }
-            std::vector<const Session::MotionPayload*> candidates;
-            // Every other pack used once: start over, so an overlay of a part
-            // (Cerberus' ice heads over the heads) takes the same packs in order.
-            bool any_unused = false;
-            for (const auto& entry : session->motion_library) {
-                if (entry.pack_slot >= 0 && entry.pack_slot != library_entry->pack_slot &&
-                    entry.mot_slot == library_entry->mot_slot &&
-                    std::find(companion_packs.begin(), companion_packs.end(), entry.pack_slot) ==
-                        companion_packs.end()) {
-                    any_unused = true;
-                }
-            }
-            if (!any_unused) companion_packs.clear();
-            for (const auto& entry : session->motion_library) {
-                if (entry.pack_slot < 0 || entry.pack_slot == library_entry->pack_slot ||
-                    entry.mot_slot != library_entry->mot_slot) {
-                    continue;
-                }
-                if (std::find(companion_packs.begin(), companion_packs.end(), entry.pack_slot) !=
-                    companion_packs.end()) {
-                    continue;
-                }
-                candidates.push_back(&entry);
-            }
-            std::sort(candidates.begin(), candidates.end(),
-                      [](const auto* a, const auto* b) { return a->pack_slot < b->pack_slot; });
-            for (const auto* entry : candidates) {
-                const auto own = std::span<const std::byte>{
-                    reinterpret_cast<const std::byte*>(entry->bytes.data()), entry->bytes.size()};
-                std::string ignored;
-                auto part = bind_part(scene, vertex_cursor, node_cursor, placement, own, &ignored, leading_joints);
-                if (part.has_value()) {
-                    companion_packs.push_back(entry->pack_slot);
-                    return part;
-                }
-            }
-            return std::nullopt;
-        };
+        CompanionMotions companions{*session, library_entry};
+        std::vector<std::pair<std::size_t, std::string>> attached;  // hanging parts: index, what they follow
         const auto try_part = [&](const RenderScene& scene,
                                   const CompositePlacement* placement,
                                   const std::string& label) {
             std::string reason;
             auto part = bind_part(scene, vertex_cursor, node_cursor, placement, mot, &reason, leading_joints);
-            if (!part.has_value()) part = try_companion(scene, placement);
+            if (!part.has_value()) part = companions.bind(scene, vertex_cursor, node_cursor, placement, leading_joints);
             if (part.has_value()) {
                 state->parts.push_back(std::move(*part));
             } else {
@@ -1711,13 +1773,12 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
                 if (part.placement.mode == CompositePlacementMode::HostJointSkeleton) {
                     // Driven by its host joint (IPlayer coat), not by the MOT.
                     ++state->static_parts;
-                    if (!reasons.empty()) reasons += "; ";
-                    reasons += part.placement.node_constraints.empty()
-                        ? part.name + ": follows host joint " +
-                              std::to_string(part.placement.attachment_selector)
-                        : part.name + ": follows " +
-                              std::to_string(part.placement.node_constraints.size()) +
-                              " host joints (node constraints)";
+                    attached.emplace_back(
+                        static_cast<std::size_t>(&part - session->composite_parts.data()),
+                        part.placement.node_constraints.empty()
+                            ? part.name + ": follows host joint " + std::to_string(part.placement.attachment_selector)
+                            : part.name + ": follows " + std::to_string(part.placement.node_constraints.size()) +
+                                  " host joints (node constraints)");
                     vertex_cursor += scene_vertex_count(part.scene);
                     node_cursor += part.scene.nodes.size();
                     continue;
@@ -1731,7 +1792,18 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
             report.detail = "Motion: session projection does not match its model parts";
             return report;
         }
-        if (state->parts.empty()) {
+        if (library_entry != nullptr) {
+            bind_own_motions(*session, *state, library_entry->pack_slot, library_entry->mot_slot);
+        }
+        for (const auto& [index, why] : attached) {
+            if (std::any_of(state->own_parts.begin(), state->own_parts.end(),
+                            [part = index](const auto& own) { return own.part == part; })) {
+                continue;
+            }
+            if (!reasons.empty()) reasons += "; ";
+            reasons += why;
+        }
+        if (state->parts.empty() && state->own_parts.empty()) {
             report.detail = "Motion " + std::string{name} +
                             " could not drive any model part: " + reasons;
             return report;
@@ -1743,21 +1815,24 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
             state->source_node_world.push_back(node.world);
         }
         state->source_overlay = session->hierarchy_overlay;
-        state->end_frame = state->parts.front().clip.end_frame();
-        state->loop_start_frame = state->parts.front().clip.loop_start_frame();
+        auto& lead = state->parts.empty() ? state->own_parts.front().clip : state->parts.front().clip;
+        state->end_frame = lead.end_frame();
+        state->loop_start_frame = lead.loop_start_frame();
+        const std::size_t moving = state->parts.size() + state->own_parts.size();
+        const std::size_t still = state->static_parts - std::min(state->static_parts, state->own_parts.size());
 
-        const auto& stats = state->parts.front().clip.stats();
+        const auto& stats = lead.stats();
         report.ok = true;
-        report.animated_parts = state->parts.size();
-        report.static_parts = state->static_parts;
+        report.animated_parts = moving;
+        report.static_parts = still;
         report.end_frame = state->end_frame;
         // First for everyone; then what a researcher asks of it.
         char length[32];
         std::snprintf(length, sizeof length, "%.1f", static_cast<double>(state->end_frame) / 60.0);
         report.detail = "Plays " + std::string{name} + ": " + std::to_string(static_cast<int>(state->end_frame)) + " frames, " + length +
             " seconds\nMotion " + std::string{name} +
-            ": animatedParts=" + std::to_string(state->parts.size()) +
-            " staticParts=" + std::to_string(state->static_parts) +
+            ": animatedParts=" + std::to_string(moving) +
+            " staticParts=" + std::to_string(still) +
             " endFrame=" + std::to_string(static_cast<int>(state->end_frame)) +
             " tracks=" + std::to_string(stats.tracks) +
             " comp3=" + std::to_string(stats.compression3_tracks) +
@@ -1766,8 +1841,12 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
             " heldAtRest=" + std::to_string(stats.unsupported_tracks) +
             " local=EXE 0x140310310 world=local*parent skin=inverseRest*world";
         // Whether the motion stretches or shrinks bones (a scale channel off 1).
-        report.detail += state->parts.front().clip.scales_bones() ? "\nBones scaled: yes (the motion stretches or shrinks bones)"
+        report.detail += lead.scales_bones() ? "\nBones scaled: yes (the motion stretches or shrinks bones)"
                                                                     : "\nBones scaled: no";
+        for (const auto& own : state->own_parts) {
+            report.detail += "\n" + session->composite_parts[own.part].name + " moves by its own motion" +
+                             (own.repeats ? ", over and over" : "");
+        }
         if (!reasons.empty()) report.detail += "\nStatic parts: " + reasons;
 
         session->motion = std::move(state);
@@ -1907,6 +1986,8 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
         }
 
         std::string reasons;
+        std::optional<CompanionMotions> companions;
+        std::size_t companion_track = 0U;
         std::size_t vertex_cursor = 0U;
         std::size_t node_cursor = 0U;
         for (std::size_t part_index = 0U; part_index < part_count; ++part_index) {
@@ -1936,6 +2017,14 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
                     reinterpret_cast<const std::byte*>(payload.bytes.data()),
                     payload.bytes.size()},
                 &reason);
+            if (!part_motion.has_value() && track.role == Session::MotionScriptRole::Primary) {
+                // A part with a motion set of its own (Cerberus' heads).
+                if (!companions || companion_track != track_index) {
+                    companions.emplace(*session, &payload);
+                    companion_track = track_index;
+                }
+                part_motion = companions->bind(scene, vertex_cursor, node_cursor, placement, false);
+            }
             if (part_motion.has_value()) {
                 state->parts.push_back(std::move(*part_motion));
                 track_bound[track_index] = true;
@@ -1980,6 +2069,7 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
         const auto& primary = tracks[primary_index];
         const auto& primary_binding = session->motion_scripts[primary.controller];
         const auto& primary_payload = session->motion_library[primary.motion_index];
+        bind_own_motions(*session, *state, primary_payload.pack_slot, primary_payload.mot_slot);
         state->script_role = primary.role;
         state->script_slot = primary_binding.archive_slot;
         state->script_controller = primary.controller;
@@ -2244,6 +2334,7 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
             state.scroll_clock += delta < 0.0F ? 1.0F : delta;
         }
         state.last_frame = frame;
+        if (!pose_own_parts(session, state, frame)) return false;
         // Weapon in hand / on the back as the motion script says; before the
         // first key the default state 0 (idle record) holds.
         if (!session->weapon_bindings.empty()) {
@@ -2326,6 +2417,9 @@ void clear_motion(Session* session) noexcept {
     if (session->motion == nullptr) return;
     auto state = std::move(session->motion);
     session->motion.reset();
+    for (const auto& own : state->own_parts) {
+        if (own.part < session->composite_parts.size()) session->composite_parts[own.part].placement.own_locals.clear();
+    }
     if (state->source_vertices.size() == session->render_mesh.vertices.size()) {
         session->render_mesh.vertices = std::move(state->source_vertices);
     }
@@ -2420,9 +2514,99 @@ bool motion_script_can_play_motion(const Session* session,
     }
 }
 
+namespace {
+[[nodiscard]] MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, std::size_t motion_index,
+                                                  const std::optional<ScriptMotionSelection>& wanted) noexcept;
+}  // namespace
+
 MotionLoadReport load_scripted_motion(Session* session,
                                       std::size_t script_index,
                                       std::size_t motion_index) noexcept {
+    return load_scripted_impl(session, script_index, motion_index, std::nullopt);
+}
+
+std::vector<ScriptActionEntry> script_action_list(const Session* session) {
+    std::vector<ScriptActionEntry> out;
+    if (session == nullptr) return out;
+    const auto packs = session_motion_packs(*session);
+    for (std::size_t s = 0U; s < session->motion_scripts.size(); ++s) {
+        const auto& binding = session->motion_scripts[s];
+        if (binding.script == nullptr) continue;
+        // Resource id -> the motion that serves it: a player's banks by their
+        // number, the others by the pack their class reads for the group.
+        std::vector<std::pair<std::uint16_t, int>> pack_of;
+        if (!binding.script->nested()) {
+            for (const auto& g : bind_motion_groups(*binding.script, packs, session->archive_name, binding.archive_slot)) {
+                if (g.archive_slot) pack_of.emplace_back(g.group, static_cast<int>(*g.archive_slot));
+            }
+        }
+        const bool component = binding.role == Session::MotionScriptRole::LadyComponent0;
+        const auto motion_for = [&](std::uint16_t group, std::uint16_t slot) -> std::optional<std::size_t> {
+            for (std::size_t m = 0U; m < session->motion_library.size(); ++m) {
+                const auto& motion = session->motion_library[m];
+                if (binding.script->nested()) {
+                    if (motion.bank == static_cast<int>(group) && motion.index == static_cast<int>(slot)) return m;
+                    continue;
+                }
+                if (motion.mot_slot != static_cast<int>(slot)) continue;
+                if (component ? motion.pack_slot == 11
+                              : std::find(pack_of.begin(), pack_of.end(), std::pair{group, motion.pack_slot}) != pack_of.end()) {
+                    return m;
+                }
+            }
+            return std::nullopt;
+        };
+        for (std::size_t bank = 0U; bank < binding.script->bank_count(); ++bank) {
+            for (std::size_t action = 0U; action < binding.script->script_count(bank); ++action) {
+                const auto resources = binding.script->resources(bank, action);
+                if (resources.empty()) continue;  // no motion of its own: nothing to show
+                ScriptActionEntry entry;
+                entry.script_index = s;
+                entry.script_slot = binding.archive_slot;
+                entry.bank = bank;
+                entry.action = action;
+                entry.motion_id = resources.front().id;
+                entry.loops = resources.front().loop == 1U;
+                for (const auto& r : resources) {
+                    if (const auto found = motion_for(r.group(), r.slot())) {
+                        entry.motion_index = found;
+                        entry.motion_id = r.id;
+                        entry.loops = r.loop == 1U;
+                        break;
+                    }
+                }
+                out.push_back(entry);
+            }
+        }
+    }
+    return out;
+}
+
+MotionLoadReport load_script_action(Session* session, std::size_t script_index, std::size_t bank,
+                                    std::size_t action) noexcept {
+    MotionLoadReport report;
+    try {
+        for (const auto& entry : script_action_list(session)) {
+            if (entry.script_index != script_index || entry.bank != bank || entry.action != action) continue;
+            if (!entry.motion_index) {
+                report.detail = "This action's motion " + std::to_string(entry.motion_id) + " is not loaded";
+                return report;
+            }
+            return load_scripted_impl(session, script_index, *entry.motion_index,
+                                      ScriptMotionSelection{bank, action, entry.motion_id});
+        }
+        report.detail = "No such action";
+    } catch (...) {
+        report = {};
+        report.detail = "MotionScript: playback failed";
+    }
+    return report;
+}
+
+namespace {
+
+MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, std::size_t motion_index,
+                                    const std::optional<ScriptMotionSelection>& wanted) noexcept {
     MotionLoadReport report;
     if (session == nullptr ||
         script_index >= session->motion_scripts.size() ||
@@ -2441,8 +2625,8 @@ MotionLoadReport load_scripted_motion(Session* session,
                 *session,
                 script_index,
                 ScriptActionId{
-                    std::numeric_limits<std::size_t>::max(),
-                    std::numeric_limits<std::size_t>::max(),
+                    wanted ? wanted->bank : std::numeric_limits<std::size_t>::max(),
+                    wanted ? wanted->action : std::numeric_limits<std::size_t>::max(),
                     motion_index});
             const auto pair = body.has_value()
                 ? lady_component_pair(*body)
@@ -2480,8 +2664,13 @@ MotionLoadReport load_scripted_motion(Session* session,
             }
         }
 
-        std::optional<ScriptMotionSelection> selection;
-        if (materialized_link != nullptr) {
+        std::optional<ScriptMotionSelection> selection = wanted;
+        if (wanted && materialized_link != nullptr &&
+            (materialized_link->bank != wanted->bank || materialized_link->action != wanted->action)) {
+            materialized_link = nullptr;  // its Lady state is another action's
+        }
+        if (selection.has_value()) {
+        } else if (materialized_link != nullptr) {
             selection = ScriptMotionSelection{
                 materialized_link->bank,
                 materialized_link->action,
@@ -2518,8 +2707,8 @@ MotionLoadReport load_scripted_motion(Session* session,
             }
         }
 
-        report = load_motion(
-            session, payload.name, payload.bytes.data(), payload.bytes.size());
+        // With its library entry, so that the other parts take their own files.
+        report = load_motion_impl(session, payload.name, payload.bytes.data(), payload.bytes.size(), false, &payload);
         if (!report.ok || session->motion == nullptr) return report;
 
         auto& state = *session->motion;
@@ -2622,6 +2811,8 @@ MotionLoadReport load_scripted_motion(Session* session,
         return report;
     }
 }
+
+}  // namespace
 
 RuntimeStepResult run_script_frame(Session* session,
                                    ScriptControllerId controller,

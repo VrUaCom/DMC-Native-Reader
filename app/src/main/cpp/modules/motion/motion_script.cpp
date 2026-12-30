@@ -84,11 +84,25 @@ std::optional<MotionScriptFile> MotionScriptFile::parse(std::span<const std::uin
 }
 
 bool MotionScriptFile::looks_like(std::span<const std::uint8_t> bytes) {
-    if (bytes.size() < 16U || (bytes[0] & 1U) != 0U || bytes[1] != 0U || bytes[0] > 64U) {
-        return false;
-    }
+    if (bytes.size() < 16U || (bytes[0] & 1U) != 0U || (bytes[2] & 1U) != 0U) return false;
+    // Either table may come first: the motion resources lead in em014.pac#6,
+    // em016.pac#6 and the chess pieces' scripts, and a third offset of 0xFFFF
+    // closes their header.
+    const bool scripts_first = bytes[1] == 0U && bytes[0] <= 64U;
+    const bool resources_first = bytes[2] == 6U && bytes[3] == 0U && bytes[4] == 0xFFU && bytes[5] == 0xFFU;
+    if (!scripts_first && !resources_first) return false;
     const auto file = parse(bytes);
     if (!file) return false;
+    if (!scripts_first) {
+        // Less to go by at the start: every script must play a motion that the
+        // resource table names.
+        for (std::size_t bank = 0U; bank < file->bank_count(); ++bank) {
+            for (std::size_t i = 0U; i < file->script_count(bank); ++i) {
+                const auto script = file->summarize(bank, i);
+                if (!script || script->opcodes[1] == 0U || file->resources(bank, i).empty()) return false;
+            }
+        }
+    }
     std::size_t scripts = 0U;
     for (std::size_t bank = 0U; bank < file->bank_count(); ++bank) {
         const auto count = file->script_count(bank);
@@ -280,23 +294,67 @@ namespace {
 
 struct ExeGroups final {
     std::string_view stem;
+    int script;                // the script's own slot; -1 = the archive's only one
     std::array<int, 7> slots;  // group -> top-level PAC slot; -1 = not closed
 };
 
-// Motion PAC arrays read from class init/runtime evidence. A single physical
-// pack may serve more than one script resource group (CEm034 slot6 serves
-// groups 4 and 6), so EXE-confirmed bindings are intentionally reusable.
-constexpr std::array<ExeGroups, 3> kExeGroups{{
-    {"em028", {2, 3, -1, -1, -1, -1, -1}},
-    {"em000", {35, -1, -1, -1, -1, -1, -1}},
-    {"em034", {-1, 3, 4, 5, 6, -1, 6}},
+// Motion PAC arrays of the classes: em000, em028 and em034 from their init
+// code, the rest read by running each class and looking at the array its
+// action player was given (exec+0x68, 0x1400594B0;
+// docs/research/dmc3-action-effects-v200.md). A single physical pack may serve
+// more than one script resource group (CEm034 slot6 serves groups 4 and 6), so
+// these bindings are intentionally reusable.
+constexpr std::array<ExeGroups, 40> kExeGroups{{
+    {"em028", -1, {2, 3, -1, -1, -1, -1, -1}},
+    {"em000", -1, {35, 37, -1, -1, -1, -1, -1}},  // group 1: CEm005 alone
+    {"em034", -1, {-1, 3, 4, 5, 6, -1, 6}},
+    {"em008", -1, {19, 20, 20, -1, -1, -1, -1}},
+    {"em010", -1, {7, 8, 9, 10, -1, -1, -1}},
+    {"em011", -1, {3, 4, 5, 6, -1, -1, -1}},
+    {"em012", -1, {6, 7, 8, 9, -1, -1, -1}},
+    {"em013", -1, {4, 5, 6, 7, -1, -1, -1}},
+    {"em014", -1, {8, -1, -1, -1, -1, -1, -1}},
+    {"em016", -1, {8, -1, -1, -1, -1, -1, -1}},
+    {"em017", 4, {3, -1, -1, -1, -1, -1, -1}},
+    {"em017", 9, {8, -1, -1, -1, -1, -1, -1}},
+    {"em017", 14, {13, -1, -1, -1, -1, -1, -1}},
+    {"em017", 19, {18, -1, -1, -1, -1, -1, -1}},
+    {"em021", 4, {3, -1, -1, -1, -1, -1, -1}},
+    {"em021", 9, {8, -1, -1, -1, -1, -1, -1}},
+    {"em023", -1, {9, -1, -1, -1, -1, -1, -1}},
+    {"em026", 12, {11, -1, -1, -1, -1, -1, -1}},
+    {"em026", 13, {11, -1, -1, -1, -1, -1, -1}},
+    {"em029", 12, {11, -1, -1, -1, -1, -1, -1}},
+    {"em029", 16, {15, -1, -1, -1, -1, -1, -1}},
+    {"em029", 20, {19, -1, -1, -1, -1, -1, -1}},
+    {"em029", 24, {23, -1, -1, -1, -1, -1, -1}},
+    {"em029", 28, {27, -1, -1, -1, -1, -1, -1}},
+    {"em029", 32, {31, -1, -1, -1, -1, -1, -1}},
+    {"em030", 8, {2, -1, -1, -1, -1, -1, -1}},
+    {"em030", 9, {4, -1, -1, -1, -1, -1, -1}},
+    {"em030", 10, {6, -1, -1, -1, -1, -1, -1}},
+    {"em031", -1, {5, -1, -1, -1, -1, -1, -1}},
+    {"em032", -1, {3, -1, -1, -1, -1, -1, -1}},
+    {"em035", 11, {7, 8, 9, 10, -1, -1, -1}},
+    {"em035", 38, {34, 35, 36, 37, -1, -1, -1}},
+    {"em035", 43, {39, 40, 41, 42, -1, -1, -1}},
+    {"em037", -1, {3, 4, 5, 6, -1, -1, -1}},
+    {"em006", -1, {-1, -1, -1, -1, -1, -1, -1}},
+    {"em007", -1, {-1, -1, -1, -1, -1, -1, -1}},
+    // Cerberus: body and three heads, four scripts and four packs of the same
+    // numbers, taken in order (from the files, not from the class).
+    {"em025", 21, {15, -1, -1, -1, -1, -1, -1}},
+    {"em025", 22, {16, -1, -1, -1, -1, -1, -1}},
+    {"em025", 23, {17, -1, -1, -1, -1, -1, -1}},
+    {"em025", 24, {18, -1, -1, -1, -1, -1, -1}},
 }};
 
 }  // namespace
 
 std::vector<MotionGroupBinding> bind_motion_groups(const MotionScriptFile& script,
                                                    std::span<const MotionPack> packs,
-                                                   std::string_view archive_name) {
+                                                   std::string_view archive_name,
+                                                   std::optional<std::uint32_t> script_slot) {
     std::vector<MotionGroupBinding> out;
     for (const auto id : script.resource_ids()) {
         const std::uint16_t group = id / 100U;
@@ -306,7 +364,7 @@ std::vector<MotionGroupBinding> bind_motion_groups(const MotionScriptFile& scrip
     const auto stem = lower_stem(archive_name);
     const ExeGroups* exe = nullptr;
     for (const auto& e : kExeGroups) {
-        if (e.stem == stem) exe = &e;
+        if (e.stem == stem && (e.script < 0 || (script_slot && static_cast<int>(*script_slot) == e.script))) exe = &e;
     }
     std::vector<bool> used(packs.size(), false);
     const auto covers = [](const MotionPack& pack, const std::vector<std::uint32_t>& need) {

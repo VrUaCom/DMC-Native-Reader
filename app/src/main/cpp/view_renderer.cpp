@@ -1261,10 +1261,14 @@ template <class Project>
     const Vec3 up{0.0F, cp, -sp};
     for (const auto& sprite : view.effect_sprites) {
         if (!sprite.solid && (sprite.texture == nullptr || !sprite.texture->available())) continue;
-        const float uv[4][2] = {
+        float uv[4][2] = {
             {sprite.u0, sprite.v1}, {sprite.u1, sprite.v1},
             {sprite.u1, sprite.v0}, {sprite.u0, sprite.v0},
         };
+        for (std::size_t i = 0U; sprite.mapped && i < 4U; ++i) {
+            uv[i][0] = sprite.corner_uv[i][0];
+            uv[i][1] = sprite.corner_uv[i][1];
+        }
         const auto emit_quad = [&](const Vec3 (&corners)[4]) {
             EffectQuad quad;
             quad.texture = sprite.texture;

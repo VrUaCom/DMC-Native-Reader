@@ -196,6 +196,10 @@ struct ViewState {
         // Untextured polygon (CPtclPoly00 / Line records): texture is null and
         // the tint is the whole colour.
         bool solid{false};
+        // One triangle of an effect's model (E records of mode 5): corners 2
+        // and 3 are the same, each corner with its own texture coordinates.
+        bool mapped{false};
+        std::array<std::array<float, 2>, 4> corner_uv{};
     };
     std::span<const EffectSprite> effect_sprites{};
     // Texture for triangles without one (neutral_texture.h); lit by a

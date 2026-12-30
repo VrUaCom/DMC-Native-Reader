@@ -143,6 +143,10 @@ struct Range final {
         locals[node] = world::build_local_matrix(
             domain.local_transform_records_by_node_index[node]);
     }
+    // The part's own motion (own_motions.h) in place of its rest pose.
+    if (placement.own_locals.size() == count) {
+        for (std::size_t node = 0U; node < count; ++node) locals[node].values = placement.own_locals[node].values;
+    }
     if (placement.root_local_identity && !domain.node_at_order_position.empty()) {
         const auto root = static_cast<std::size_t>(domain.node_at_order_position.front());
         if (root < count) locals[root] = world::identity_matrix();

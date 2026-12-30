@@ -104,6 +104,22 @@ void clear_motion(Session* session) noexcept;
                                                     std::size_t script_index,
                                                     std::size_t motion_index) noexcept;
 
+// Every action of the archive's scripts that plays a motion, in the scripts'
+// order. `motion_index` is empty when the motion's pack is not loaded (a
+// player's pl000_00_N.pac).
+struct ScriptActionEntry final {
+    std::size_t script_index{};
+    std::uint32_t script_slot{};
+    std::size_t bank{};
+    std::size_t action{};
+    std::uint16_t motion_id{};  // pack group * 100 + file
+    bool loops{};
+    std::optional<std::size_t> motion_index;
+};
+[[nodiscard]] std::vector<ScriptActionEntry> script_action_list(const Session* session);
+[[nodiscard]] MotionLoadReport load_script_action(Session* session, std::size_t script_index, std::size_t bank,
+                                                  std::size_t action) noexcept;
+
 using ScriptControllerId = std::size_t;
 
 // Generic Script Play frame boundary. `motion_index` is optional: when left at

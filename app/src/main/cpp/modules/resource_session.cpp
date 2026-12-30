@@ -6,6 +6,7 @@
 #include "dmcresource/frame_profile.h"
 #include "dmcresource/texture_reencode.h"
 #include "dmcresource/demo_session.h"
+#include "dmcresource/motion/action_effects.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/skeleton_rig.h"
 #include "dmc_rengine/formats/mod/world_transform.hpp"
@@ -1154,6 +1155,7 @@ struct PreparedView final {
     std::vector<std::uint8_t> room_collision_kinds;
     HierarchyOverlay stage_hierarchy;
     std::shared_ptr<const Session> effect_host;  // keeps the stage bank's textures alive
+    std::shared_ptr<const Session> common_host;  // and the common bank's
     std::shared_ptr<const stage_room::Room> room;
     // The stage configuration drawn over the room or stage scene, and its lines.
     std::shared_ptr<const stage_markers::StageConfig> stage_config;
@@ -1301,6 +1303,69 @@ void set_effect_view_basis(float yaw, float pitch) noexcept {
     };
 }
 
+// E records of mode 5: the model the record names, scaled and turned by the
+// record like a mode 2 quad, coloured by its track. Drawn in rest, a triangle
+// at a time with the other effects.
+void append_effect_model(const Session& session, const effect_bank::EffectDescriptor& descriptor,
+                         const effect_bank::Record& record, std::uint32_t slot, const Matrix4& world, float age,
+                         std::vector<ViewState::EffectSprite>* out) {
+    const auto* bank = find_effect_bank(session, slot);
+    if (bank == nullptr) return;
+    const auto model = std::find_if(bank->models.begin(), bank->models.end(),
+                                    [&](const Session::EffectModel& m) { return m.id == descriptor.model; });
+    if (model == bank->models.end()) return;
+    constexpr float kDegreesToRadians = 0.017453292519943295769F;
+    const Matrix4 rotation = motion::attach_local_matrix_zyx(
+        {0.0F, 0.0F, 0.0F}, {descriptor.rotation_degrees[0] * kDegreesToRadians,
+                             descriptor.rotation_degrees[1] * kDegreesToRadians,
+                             descriptor.rotation_degrees[2] * kDegreesToRadians});
+    Matrix4 local_to_world;
+    if (!matrix_ops::multiply(rotation, world, &local_to_world)) return;
+    std::array<std::uint8_t, 4> colour{0x80U, 0x80U, 0x80U, 0x80U};
+    if (descriptor.colour_known) {
+        const auto track = particle::read_track(record.bytes, effect_bank::kEffectColourTrack);
+        const auto now = particle::track_color_at(track, 4U, age);
+        for (std::size_t k = 0U; k < 4U; ++k) colour[k] = now[k];
+    }
+    if (colour[3] == 0U) return;
+    const Mesh& mesh = model->mesh;
+    const auto& scale = descriptor.scale;
+    std::vector<Vec3> placed;
+    placed.reserve(mesh.vertices.size());
+    for (const auto& v : mesh.vertices) {
+        placed.push_back(effect_row_transform({v.x * scale[0], v.y * scale[1], v.z * scale[2]}, local_to_world));
+    }
+    ViewState::EffectSprite sprite{};
+    sprite.oriented = true;
+    sprite.mapped = true;
+    sprite.per_vertex = true;
+    for (std::size_t t = 0U; t + 2U < mesh.indices.size(); t += 3U) {
+        const std::array<std::uint32_t, 4> corner{mesh.indices[t], mesh.indices[t + 1U], mesh.indices[t + 2U], mesh.indices[t + 2U]};
+        if (std::max({corner[0], corner[1], corner[2]}) >= placed.size()) continue;
+        const std::size_t triangle = t / 3U;
+        sprite.texture = nullptr;
+        if (triangle < model->triangle_textures.size() && model->triangle_textures[triangle] < model->textures.size() &&
+            model->textures[model->triangle_textures[triangle]].available()) {
+            sprite.texture = &model->textures[model->triangle_textures[triangle]];
+        }
+        sprite.solid = sprite.texture == nullptr;
+        const std::uint8_t own = corner[0] < mesh.blend0.size() ? mesh.blend0[corner[0]] & 0xFU : 0U;
+        sprite.additive = descriptor.blend == effect_bank::kEffectBlendAdditive || own == 2U;
+        for (std::size_t c = 0U; c < 4U; ++c) {
+            const auto v = corner[c];
+            sprite.corners[c] = placed[v];
+            sprite.corner_uv[c] = mesh.has_uv0() ? std::array<float, 2>{mesh.uv0[v].u, mesh.uv0[v].v} : std::array<float, 2>{};
+            for (std::size_t k = 0U; k < 4U; ++k) {
+                // Both colours count 0x80 as one.
+                const int vertex = mesh.has_color0() ? mesh.color0[v][k] : 0x80;
+                sprite.corner_tint[c][k] =
+                    static_cast<std::uint8_t>(std::min(255, (static_cast<int>(colour[k]) * vertex / 128 * 255 + 64) / 128));
+            }
+        }
+        out->push_back(sprite);
+    }
+}
+
 [[nodiscard]] bool append_effect_sprite(
     const Session& session, const motion::EffectChildRef& child,
     const Matrix4& world, float age,
@@ -1312,7 +1377,11 @@ void set_effect_view_basis(float yaw, float pitch) noexcept {
     const auto descriptor = effect_bank::effect_descriptor(*record);
     if (!descriptor.has_value()) return false;
     // CEffect draw 0x1402E5C70 dispatches modes 0/1/2/5; modes 3 and 4 draw
-    // nothing. Modes 0 and 5 keep their undecoded resource contracts.
+    // nothing. Mode 0 keeps its undecoded resource contract.
+    if (descriptor->mode == 5U) {
+        append_effect_model(session, *descriptor, *record, child.resource_slot, world, age, out);
+        return true;
+    }
     if (descriptor->mode != 1U && descriptor->mode != 2U) return true;
 
     effect_bank::SpriteFrame frame = descriptor->rectangle;
@@ -1697,42 +1766,51 @@ bool collect_effect_children(
 
 [[nodiscard]] bool build_effect_presentation(
     const Session& session, PreparedView* out) {
-    if (out == nullptr || session.effect_runtime == nullptr ||
-        session.effect_banks.empty()) return false;
+    if (out == nullptr || session.effect_runtime == nullptr) return false;
     try {
         set_effect_view_basis(out->view.yaw_radians, out->view.pitch_radians);
         std::vector<ViewState::EffectSprite> staged;
+        const auto common = stage_room::common_effect_host();
+        // One effect that cannot be drawn leaves the others.
         for (const auto& instance : session.effect_runtime->presentation_instances()) {
             const auto& source = instance.source;
             if (!source.world_authoritative) continue;
+            const std::size_t before = staged.size();
+            const Session* host = &session;
+            std::uint32_t slot = source.resource_slot;
+            if (slot == motion::kCommonEffectSlot) {
+                // From the common bank (static_effect.pac).
+                host = nullptr;
+                for (std::size_t i = 0U; common != nullptr && i < common->effect_banks.size() && host == nullptr; ++i) {
+                    slot = common->effect_banks[i].resource_slot;
+                    if (find_effect_record(*common, source.effect_kind, static_cast<std::uint16_t>(source.effect_id), slot) != nullptr) {
+                        host = common.get();
+                    }
+                }
+                if (host == nullptr) continue;
+                out->common_host = common;
+            }
+            bool drawn = true;
             if (!source.children.empty()) {
                 // The binding's child span is the root V's entry table.
                 for (const auto& child : source.children) {
-                    if (!collect_effect_children(
-                            session, instance, child, source.world,
-                            instance.age -
-                                effect_entry_spawn_age(child.activation_offset),
-                            &staged, 0U)) {
-                        return false;
-                    }
+                    drawn = drawn && collect_effect_children(*host, instance, child, source.world,
+                                                             instance.age - effect_entry_spawn_age(child.activation_offset),
+                                                             &staged, 0U);
                 }
-                continue;
+            } else {
+                // A generic profile may register an E/V root without a prebuilt
+                // child span. Resolve that root through the same raw bank path.
+                motion::EffectChildRef root;
+                root.effect_kind = source.effect_kind;
+                root.effect_id = static_cast<std::uint16_t>(source.effect_id);
+                root.resource_slot = slot;
+                root.dispatch_kind = dispatch_kind_for_effect_kind(source.effect_kind);
+                root.evidence = source.evidence;
+                root.scale = {1.0F, 1.0F, 1.0F};
+                drawn = collect_effect_children(*host, instance, root, source.world, instance.age, &staged, 0U);
             }
-            // A generic profile may register an E/V root without a prebuilt
-            // child span. Resolve that root through the same raw bank path.
-            motion::EffectChildRef root;
-            root.effect_kind = source.effect_kind;
-            root.effect_id = static_cast<std::uint16_t>(source.effect_id);
-            root.resource_slot = source.resource_slot;
-            root.dispatch_kind =
-                dispatch_kind_for_effect_kind(source.effect_kind);
-            root.evidence = source.evidence;
-            root.scale = {1.0F, 1.0F, 1.0F};
-            if (!collect_effect_children(
-                    session, instance, root, source.world, instance.age,
-                    &staged, 0U)) {
-                return false;
-            }
+            if (!drawn) staged.resize(before);
         }
         if (staged.empty()) return false;
         out->effect_sprites.insert(

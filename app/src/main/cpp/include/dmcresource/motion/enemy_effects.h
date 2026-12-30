@@ -111,6 +111,13 @@ void for_each_em000_event(std::size_t bank, std::size_t action, float from, floa
     }
 }
 
+// Starts an effect binding (actor, state) once per `key` and generation of
+// the runtime; later calls move it with `world` for `follow_ticks` frames.
+// actor_events() holds only the current step, so the bridge keeps the
+// instances it created in the session.
+void emit_enemy_effect(dmcresource::Session& session, std::uint8_t actor, std::uint32_t key, std::size_t state,
+                       float spawn_frame, float frame, const Matrix4& world, float follow_ticks);
+
 // Script Play bridge hooks (ScriptEffectBridge::step / reset).
 void em000_bridge_step(dmcresource::Session* session, float frame) noexcept;
 void em000_bridge_reset(dmcresource::Session* session) noexcept;

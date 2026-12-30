@@ -171,6 +171,9 @@ struct EffectDescriptor final {
     // ff aa 5a 80 / 80 70 30 20), otherwise alpha.
     bool colour_known{};
     std::uint8_t blend{};
+    // The M record a mode 5 effect shows (+0x28): 509 of the 510 mode 5
+    // records of the banks read name one of their own bank there.
+    std::uint16_t model{0xFFFFU};
 };
 inline constexpr std::size_t kEffectColourTrack = 0x174U;
 inline constexpr std::uint8_t kEffectBlendAdditive = 2U;

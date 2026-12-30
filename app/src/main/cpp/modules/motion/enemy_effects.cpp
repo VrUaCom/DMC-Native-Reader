@@ -183,13 +183,19 @@ constexpr std::array<DeathCode, 8> kDeathSchedule{{
 // Spawned records follow their joint for as long as they can live.
 constexpr float kFollowTicks = 90.0F;
 
-// Spawn once per (actor, index); later steps update the spawned instance.
-// actor_events() holds only the current step, so the bridge keeps the
-// instances it created in the session.
 void emit_joint_event(Session& session, std::uint8_t actor, std::size_t index, std::size_t state,
                       float spawn_frame, float frame, const Matrix4& world) {
-    auto& runtime = *session.effect_runtime;
     const auto key = (static_cast<std::uint32_t>(actor) << 16U) | static_cast<std::uint32_t>(index & 0xFFFFU);
+    emit_enemy_effect(session, actor, key, state, spawn_frame, frame, world, kFollowTicks);
+}
+
+constexpr std::array<const char*, 1> kEm000ClassEvents{{"Death"}};
+
+}  // namespace
+
+void emit_enemy_effect(Session& session, std::uint8_t actor, std::uint32_t key, std::size_t state, float spawn_frame,
+                       float frame, const Matrix4& world, float follow_ticks) {
+    auto& runtime = *session.effect_runtime;
     auto& spawned = session.enemy_effect_actors;
     if (session.enemy_effect_generation != runtime.reset_count()) {
         spawned.clear();
@@ -212,16 +218,12 @@ void emit_joint_event(Session& session, std::uint8_t actor, std::size_t index, s
         spawned.emplace_back(key, runtime.actor_events().back().actor_instance);
         return;
     }
-    if (frame - spawn_frame > kFollowTicks) return;
+    if (frame - spawn_frame > follow_ticks) return;
     out.kind = DynamicActorEventKind::Update;
     out.actor_instance = it->second;
     out.script_frame = frame;
     runtime.apply_actor_event(out);
 }
-
-constexpr std::array<const char*, 1> kEm000ClassEvents{{"Death"}};
-
-}  // namespace
 
 std::span<const EnemyEventSpawn> em000_event_spawns() noexcept { return event_spawns(); }
 
