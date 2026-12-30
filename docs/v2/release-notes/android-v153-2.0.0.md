@@ -9,6 +9,7 @@
 
 - **Every file says what it is**, in plain words, and Info explains what was read line by line.
 - **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
+- **Actions**: pick any action of a character; it plays with the effects the game starts in it. Dante holds his weapons.
 - **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
 - **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
   and no file or picture is sent to it.

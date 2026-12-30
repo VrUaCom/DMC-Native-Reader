@@ -20,6 +20,7 @@ struct OwnMotion final {
     std::uint32_t pack_slot;    // its motion pack; 0: the pack the body plays
     int index;                  // the file it repeats; -1: the body's index + `add`
     int add;
+    bool listed{true};          // its files can also be picked by themselves
 };
 
 [[nodiscard]] std::span<const OwnMotion> own_motions() noexcept;

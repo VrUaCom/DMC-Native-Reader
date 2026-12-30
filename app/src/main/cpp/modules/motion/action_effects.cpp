@@ -16,9 +16,9 @@ namespace dmcresource::motion {
 namespace {
 
 constexpr ActionEffect kRows[] = {
-#define ACTION_EFFECT(stem, owner, script, bank, action, frame, every, until, kind, id, part, joint, follows, mode, \
-                      choice, choices, offset)                                                                    \
-    {stem, owner, script, bank, action, frame, every, until, kind, id, part, joint, follows, mode, choice, choices, offset},
+#define ACTION_EFFECT(stem, owner, script, bank, action, frame, every, until, kind, id, file, part, joint, follows, mode, \
+                      choice, choices, offset)                                                                          \
+    {stem, owner, script, bank, action, frame, every, until, kind, id, file, part, joint, follows, mode, choice, choices, offset},
 #include "action_effects.inc"
 #undef ACTION_EFFECT
 };
@@ -48,15 +48,19 @@ constexpr float kFollowTicks = 36000.0F;
 
 // World of node `joint` of the model in archive slot `slot`, when this look
 // shows it.
-[[nodiscard]] std::optional<Matrix4> joint_world(const Session& session, std::uint8_t slot, std::uint8_t joint) {
+[[nodiscard]] std::optional<Matrix4> joint_world(const Session& session, std::string_view file, std::uint8_t slot,
+                                                 std::uint8_t joint) {
     std::size_t begin = 0U;
     if (session.composite_parts.empty()) {
-        if (session.single_model_slot != slot || joint >= session.scene.nodes.size()) return std::nullopt;
+        if (!file.empty() || session.single_model_slot != slot || joint >= session.scene.nodes.size()) return std::nullopt;
         return session.scene.nodes[joint].world;
     }
     for (const auto& part : session.composite_parts) {
         const std::size_t count = part.scene.nodes.size();
-        if (slot_in_name(part.name) == std::uint32_t{slot}) {
+        // A part of an added archive carries that archive's name before its own.
+        const bool added = part.name.find('/') != std::string::npos && !part.name.starts_with("slot_");
+        if (slot_in_name(part.name) == std::uint32_t{slot} && added != file.empty() &&
+            (file.empty() || has_stem(part.name, file))) {
             if (joint >= count || begin + joint >= session.scene.nodes.size()) return std::nullopt;
             return session.scene.nodes[begin + joint].world;
         }
@@ -106,7 +110,7 @@ constexpr float kFollowTicks = 36000.0F;
 }
 
 [[nodiscard]] std::optional<Matrix4> row_world(const Session& session, const ActionEffect& row) {
-    auto world = row.part_slot == kWhereItStands ? standing_place(session) : joint_world(session, row.part_slot, row.joint);
+    auto world = row.part_slot == kWhereItStands ? standing_place(session) : joint_world(session, row.file, row.part_slot, row.joint);
     if (!world) return std::nullopt;
     if (row.offset >= 0 && static_cast<std::size_t>(row.offset) < std::size(kOffsets)) {
         const auto& o = kOffsets[row.offset];
@@ -128,7 +132,38 @@ constexpr float kFollowTicks = 36000.0F;
 std::span<const ActionEffect> action_effects() noexcept { return kRows; }
 std::span<const std::array<float, 12>> action_effect_offsets() noexcept { return kOffsets; }
 
+namespace {
+// Dante's looks are played by one class with one script layout.
+[[nodiscard]] std::string_view played_as(std::string_view archive_name) noexcept {
+    for (const std::string_view look : {"pl011", "pl013", "pl015", "pl016", "pl018"}) {
+        if (has_stem(archive_name, look)) return "pl000";
+    }
+    return archive_name;
+}
+
+struct ActionStart final {
+    std::uint8_t bank;
+    std::uint8_t action;
+    std::uint16_t frame;
+};
+constexpr ActionStart kDanteStarts[] = {
+#define ACTION_START(bank, action, frame) {bank, action, frame},
+#include "action_starts.inc"
+#undef ACTION_START
+};
+}  // namespace
+
+std::uint16_t action_start_frame(std::string_view archive_name, std::uint32_t script_slot, std::size_t bank,
+                                 std::size_t action) noexcept {
+    if (script_slot != 5U || !has_stem(played_as(archive_name), "pl000")) return 0U;
+    for (const auto& start : kDanteStarts) {
+        if (start.bank == bank && start.action == action) return start.frame;
+    }
+    return 0U;
+}
+
 std::span<const ActionEffect> action_effects_of(std::string_view archive_name) noexcept {
+    archive_name = played_as(archive_name);
     // Rows of one archive lie together.
     const std::span<const ActionEffect> all{kRows};
     const auto first = std::find_if(all.begin(), all.end(),
@@ -186,7 +221,7 @@ void action_effects_step(Session* session, float frame) noexcept {
         if (frame < session->action_effect_frame) ++session->action_effect_round;
         session->action_effect_frame = frame;
         const auto action = current_script_action(session);
-        if (!action) return;
+        if (!action || action->archive != 0U) return;  // a weapon's own script starts none of these
         for (const auto& row : action_effects_of(session->archive_name)) {
             if (row.script_slot != action->script_slot || row.bank != action->bank || row.action != action->action ||
                 frame < static_cast<float>(row.frame) ||

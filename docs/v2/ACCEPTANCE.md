@@ -17,7 +17,7 @@ devices by a person, and none is recorded. The owner decides the release.
 
 | Requirement | Core | Windows | macOS | Linux | Android | iOS | What is missing |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| V2-01 every resource opens | tests | tests | tests | tests | started | started | the whole game folder on each system; two enemy tables without a known meaning |
+| V2-01 every resource opens | tests | tests | tests | tests | started | started | the whole game folder on each system |
 | V2-02 links between resources | tests | tests | tests | tests | builds | builds | a look at every kind of pair in the game folder |
 | V2-03 the route of every slot | tests | tests | tests | tests | builds | builds | comparison with the engine |
 | V2-04 free camera | tests | tests | tests | tests | started | started | hands on a real touch screen |
@@ -26,6 +26,19 @@ devices by a person, and none is recorded. The owner decides the release.
 | V2-07 changes back from Blender | - | - | - | - | - | - | not part of the Reader: it does not write game files |
 | V2-08 file check | tests | tests | tests | tests | builds | builds | recorded runs in the game; without them the report says *unknown* |
 | V2-10 packages of one commit | - | started | started | started | started | started | installation by a person; update over 1.1.0 |
+
+## Characters in action
+
+Every action of an archive's scripts can be chosen (*Actions*) and plays with the effects the game starts in it, as far as they are known.
+Measured on 2026-12-30 on one Linux machine:
+
+| | Actions | Play | Show effects |
+| --- | --- | --- | --- |
+| Enemies and bosses, 24 archives | 1860 | 1700 | 161 |
+| Dante, ten weapons with their motion banks | 657 | 527 | 69 |
+
+The actions that do not play name motions that lie in none of the files at hand. An action without an effect here may have none, or one
+that is not known: [what is known and what is not](../research/dmc3-action-effects-v200.md). Nobody has compared it with the running game yet.
 
 ## How each part was checked
 

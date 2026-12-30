@@ -171,10 +171,35 @@ struct EffectDescriptor final {
     // ff aa 5a 80 / 80 70 30 20), otherwise alpha.
     bool colour_known{};
     std::uint8_t blend{};
-    // The M record a mode 5 effect shows (+0x28): 509 of the 510 mode 5
-    // records of the banks read name one of their own bank there.
+    // The M record a mode 5 effect shows: the HD one at +0x212 when +0x211 is
+    // set, else +0x28 (0x1402E4598). The older model at +0x28 has "1" for a
+    // texture then, and the game never draws such a one (0x1402E461A).
     std::uint16_t model{0xFFFFU};
+    // Growth and turning while it lives: up to three keys per axis, each
+    // reached in so many ticks, over and over when `loops` (0x1402E56C0 for
+    // the scale, 0x1402E53F0 for the turn when +0xE4 is 1; +0xE4 = 0 turns
+    // by `spin_degrees` a tick, 0x1402E5050).
+    struct KeyTrack final {
+        bool on{};
+        bool loops{};
+        float start{};
+        std::array<std::int16_t, 3> ticks{-1, -1, -1};
+        std::array<float, 3> value{};
+    };
+    std::array<KeyTrack, 3> scale_keys{};
+    std::array<KeyTrack, 3> turn_keys{};
+    std::uint8_t turning{0xFFU};
+    std::array<float, 3> spin_degrees{};
+    // A model's texture slides: where it starts and by how much a tick
+    // (+0x56, +0x1DC / +0x1E0, +0x1E4 / +0x1E8; 0x1402E4A0E).
+    bool slides{};
+    std::array<float, 2> slide_start{};
+    std::array<float, 2> slide_speed{};
 };
+[[nodiscard]] float key_track_at(const EffectDescriptor::KeyTrack& track, float age) noexcept;
+// The descriptor as it is `age` ticks after the effect started: scale and
+// rotation moved on.
+[[nodiscard]] EffectDescriptor effect_at(EffectDescriptor descriptor, float age) noexcept;
 inline constexpr std::size_t kEffectColourTrack = 0x174U;
 inline constexpr std::uint8_t kEffectBlendAdditive = 2U;
 [[nodiscard]] std::optional<EffectDescriptor> effect_descriptor(const Record& record);

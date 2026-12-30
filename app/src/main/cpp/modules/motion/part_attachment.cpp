@@ -949,16 +949,66 @@ LadyRuntimeApplyResult apply_lady_signal(Session* session,
 // Effect profile data and provider matching live in effect_profile_registry.cpp.
 // This attachment unit remains limited to transform/state consumers.
 
+namespace {
+constexpr WeaponStateRow kWeaponStateRows[] = {
+#define WEAPON_STATE(name, state, branch, joint, x, y, z, a, b, c, joint2, x2, y2, z2, a2, b2, c2) \
+    {name, state, {branch, joint, {x, y, z}, {a, b, c}, joint2, {x2, y2, z2}, {a2, b2, c2}}},
+#include "weapon_states.inc"
+#undef WEAPON_STATE
+};
+constexpr std::array<WeaponMotionRule, 7> kWeaponMotionRules{{
+    {"CPlWpSword", 4U, 1},
+    {"CPlWp2Sword", 4U, 0},
+    {"CPlWpGuitar", 3U, 0},
+    {"CPlWpShotGun", 3U, 1},
+    {"CPlWpLaser", 3U, 0},
+    {"CPlWpNunchaku", 4U, 0},  // its file 0 folds the rods while they hang at the hip
+    {"CPlWpLadyGun", 5U, 0},
+}};
+}  // namespace
+
+std::span<const WeaponStateRow> weapon_state_rows() noexcept { return kWeaponStateRows; }
+
+std::optional<WeaponMotionRule> weapon_motion_rule(std::string_view class_name) noexcept {
+    for (const auto& rule : kWeaponMotionRules) {
+        if (rule.class_name == class_name) return rule;
+    }
+    return std::nullopt;
+}
+
+std::string_view weapon_class_of_bank(int bank) noexcept {
+    // Banks 13-22 hold the style moves of the same ten weapons.
+    if (bank >= 13 && bank <= 22) bank -= 10;
+    for (const auto& known : kDanteWeaponMotionBanks) {
+        if (known.file_index == bank) return known.class_name;
+    }
+    return {};
+}
+
 const WeaponStateRecord* weapon_state_record(std::string_view class_name,
                                              std::uint8_t state) noexcept {
-    if (state >= 24U) return nullptr;
-    for (const auto& table : kWeaponStateTables) {
-        if (table.class_name != class_name) continue;
-        const auto& record = table.states[state];
-        if (record.branch > 1U) return nullptr;  // 255 empty, >= 2 special poses
-        return &record;
+    for (const auto& row : kWeaponStateRows) {
+        if (row.class_name == class_name && row.state == state) return &row.record;
     }
     return nullptr;
+}
+
+std::optional<MotionClip> weapon_motion_clip(const Session& session, const WeaponBinding& binding) {
+    const auto rule = weapon_motion_rule(binding.class_name);
+    const auto* record = weapon_state_record(binding.class_name, binding.state);
+    if (!rule || record == nullptr || binding.part >= session.composite_parts.size()) return std::nullopt;
+    const int file = static_cast<int>(record->branch) - rule->first_branch;
+    const auto& rig = session.composite_parts[binding.part].scene.rig;
+    if (file < 0 || rig == nullptr) return std::nullopt;
+    if (record->branch == 0U && binding.class_name != "CPlWpNunchaku") return std::nullopt;
+    for (const auto& motion : session.weapon_motions) {
+        if (motion.class_name != binding.class_name || motion.file != file) continue;
+        auto clip = MotionClip::bind(
+            {reinterpret_cast<const std::byte*>(motion.bytes.data()), motion.bytes.size()}, *rig);
+        if (clip) return std::move(*clip);
+        return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 bool set_weapon_state(Session* session, WeaponBinding& binding, std::uint8_t state) noexcept {
@@ -966,9 +1016,30 @@ bool set_weapon_state(Session* session, WeaponBinding& binding, std::uint8_t sta
     const auto* record = weapon_state_record(binding.class_name, state);
     if (record == nullptr) return false;
     try {
+        const auto host = session->composite_parts[binding.part].placement.host_part_index;
+        if (host < session->composite_parts.size() &&
+            record->joint >= session->composite_parts[host].scene.nodes.size()) {
+            return false;  // a joint of another body
+        }
         auto& placement = session->composite_parts[binding.part].placement;
         const auto second = weapon_second_part(binding.class_name);
-        if (second && !placement.node_constraints.empty()) {
+        const auto before = binding.state;
+        binding.state = state;
+        std::vector<Matrix4> locals;
+        if (auto clip = weapon_motion_clip(*session, binding)) {
+            std::vector<Matrix4f> pose(session->composite_parts[binding.part].scene.rig->node_count());
+            if (clip->evaluate_locals(0.0F, pose)) {
+                locals.resize(pose.size());
+                for (std::size_t node = 0U; node < pose.size(); ++node) locals[node].values = pose[node].values;
+            }
+        }
+        if (record->branch > 0U && locals.empty()) {
+            // Its motion file is not here: the weapon stays as it was.
+            binding.state = before;
+            return false;
+        }
+        placement.own_locals = std::move(locals);
+        if (second && record->branch == 0U) {
             placement.node_constraints = {
                 {second->first_node, record->joint,
                  attach_local_matrix(record->translation, record->rotation_xyz_radians)},
@@ -976,12 +1047,13 @@ bool set_weapon_state(Session* session, WeaponBinding& binding, std::uint8_t sta
                  attach_local_matrix(record->second_translation,
                                      record->second_rotation_xyz_radians)},
             };
-        } else {
-            placement.attachment_selector = record->joint;
-            placement.attachment_offset =
-                attach_local_matrix(record->translation, record->rotation_xyz_radians);
+            return true;
         }
-        binding.state = state;
+        if (second) placement.node_constraints.clear();
+        placement.attachment_selector = binding.second ? record->second_joint : record->joint;
+        placement.attachment_offset =
+            binding.second ? attach_local_matrix(record->second_translation, record->second_rotation_xyz_radians)
+                           : attach_local_matrix(record->translation, record->rotation_xyz_radians);
         return true;
     } catch (...) {
         return false;

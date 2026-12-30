@@ -75,6 +75,10 @@ go one frame back and forth; `M` takes the next motion. On a phone hold the mode
 
 ![A motion with the bones shown](pictures/motion.png)
 
+**Actions**, in the menu, lists what a character does in the game: a blow, a jump, a shot. An action plays its motion together with the
+effects the game starts in it, and the weapon goes to the hand when it should. For Dante add a weapon (`plwp_…`) and its motions
+(`pl000_00_…`) first: his effects lie in the weapon's file. Open `static_effect.pac` as *Common effects* for the ones all characters share.
+
 ## 5. Stages
 
 `stNNN.pac` opens as a place. With `stNNNcfg.pac` beside it, its lights and places are drawn in it.

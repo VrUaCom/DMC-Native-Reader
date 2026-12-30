@@ -8,12 +8,12 @@
 
 #include "dmcresource/motion/effect_runtime.h"
 
-// The effects an enemy's actions start, for every class but the sin family
+// The effects a character's actions start, for Dante and every enemy class but the sin family
 // (enemy_effects.h) and Lady (motion_player.cpp). Nothing in the archives
-// names them: each class's own code starts them. tools/research/action_effects
-// runs those classes (dmc3.exe e454272e..., the class, its action script, its
-// models and the spawn API as they are) through thousands of game frames and
-// notes each start: the action and its motion frame, the effect, and the model
+// names them: each class's own code starts them. Those classes were run
+// outside this repository (dmc3.exe e454272e..., the class, its action script,
+// its models and the spawn API as they are) through millions of game frames
+// and each start was noted: the action and its motion frame, the effect, and the model
 // part and joint it is put on. Only what recurs is kept
 // (docs/research/dmc3-action-effects-v200.md says how); archive slots,
 // numbers, frames and joints only.
@@ -30,6 +30,7 @@ struct ActionEffect final {
     std::uint16_t until{};        // ... up to this one
     char kind{};
     std::uint16_t id{};
+    std::string_view file;        // the added archive that holds the model ("plwp_sword"); empty: the same archive
     std::uint8_t part_slot{};     // the model it is put on (archive slot; kWhereItStands: none)
     std::uint8_t joint{};
     bool follows{};               // stays with the joint; else left where it starts
@@ -51,6 +52,12 @@ inline constexpr std::uint8_t kActionEffectActor = 0x30U;
 [[nodiscard]] std::span<const std::array<float, 12>> action_effect_offsets() noexcept;
 // The rows of one archive (one class of it when `owner` is not empty).
 [[nodiscard]] std::span<const ActionEffect> action_effects_of(std::string_view archive_name) noexcept;
+
+// The motion frame an action of the archive's own script begins at when its
+// class, not the script, says so (Dante's follow-up blows share one long
+// motion); 0 when nothing is known.
+[[nodiscard]] std::uint16_t action_start_frame(std::string_view archive_name, std::uint32_t script_slot,
+                                               std::size_t bank, std::size_t action) noexcept;
 
 [[nodiscard]] bool action_effects_match(const dmcresource::Session* session) noexcept;
 // One binding per row whose effect is loaded; the row is the actor state.

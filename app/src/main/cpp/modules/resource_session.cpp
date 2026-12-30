@@ -1313,7 +1313,8 @@ void append_effect_model(const Session& session, const effect_bank::EffectDescri
     if (bank == nullptr) return;
     const auto model = std::find_if(bank->models.begin(), bank->models.end(),
                                     [&](const Session::EffectModel& m) { return m.id == descriptor.model; });
-    if (model == bank->models.end()) return;
+    // A model that came without a texture is one the game does not draw (0x1402E461A).
+    if (model == bank->models.end() || model->textures.empty()) return;
     constexpr float kDegreesToRadians = 0.017453292519943295769F;
     const Matrix4 rotation = motion::attach_local_matrix_zyx(
         {0.0F, 0.0F, 0.0F}, {descriptor.rotation_degrees[0] * kDegreesToRadians,
@@ -1339,6 +1340,11 @@ void append_effect_model(const Session& session, const effect_bank::EffectDescri
     sprite.oriented = true;
     sprite.mapped = true;
     sprite.per_vertex = true;
+    // The texture's slide, whole turns left out.
+    std::array<float, 2> slide{};
+    for (std::size_t k = 0U; descriptor.slides && k < 2U; ++k) {
+        slide[k] = std::fmod(descriptor.slide_start[k] + descriptor.slide_speed[k] * age, 1.0F);
+    }
     for (std::size_t t = 0U; t + 2U < mesh.indices.size(); t += 3U) {
         const std::array<std::uint32_t, 4> corner{mesh.indices[t], mesh.indices[t + 1U], mesh.indices[t + 2U], mesh.indices[t + 2U]};
         if (std::max({corner[0], corner[1], corner[2]}) >= placed.size()) continue;
@@ -1354,7 +1360,7 @@ void append_effect_model(const Session& session, const effect_bank::EffectDescri
         for (std::size_t c = 0U; c < 4U; ++c) {
             const auto v = corner[c];
             sprite.corners[c] = placed[v];
-            sprite.corner_uv[c] = mesh.has_uv0() ? std::array<float, 2>{mesh.uv0[v].u, mesh.uv0[v].v} : std::array<float, 2>{};
+            sprite.corner_uv[c] = mesh.has_uv0() ? std::array<float, 2>{mesh.uv0[v].u + slide[0], mesh.uv0[v].v + slide[1]} : std::array<float, 2>{};
             for (std::size_t k = 0U; k < 4U; ++k) {
                 // Both colours count 0x80 as one.
                 const int vertex = mesh.has_color0() ? mesh.color0[v][k] : 0x80;
@@ -1374,8 +1380,9 @@ void append_effect_model(const Session& session, const effect_bank::EffectDescri
     const auto* record = find_effect_record(
         session, 'E', child.effect_id, child.resource_slot);
     if (record == nullptr) return false;
-    const auto descriptor = effect_bank::effect_descriptor(*record);
+    auto descriptor = effect_bank::effect_descriptor(*record);
     if (!descriptor.has_value()) return false;
+    descriptor = effect_bank::effect_at(*descriptor, age);
     // CEffect draw 0x1402E5C70 dispatches modes 0/1/2/5; modes 3 and 4 draw
     // nothing. Mode 0 keeps its undecoded resource contract.
     if (descriptor->mode == 5U) {
@@ -2821,7 +2828,7 @@ std::vector<EffectChoice> effect_choices(const Session* session) {
                     choice.id = record.id;
                     choice.slot = bank.resource_slot;
                     choice.source = source;
-                    choice.bank = host.archive_name;
+                    choice.bank = bank.archive.empty() ? host.archive_name : bank.archive;
                     choice.frames = effect_extent(host, kind, record.id, bank.resource_slot, 0);
                     if (kind == 'V') {
                         if (const auto composite = effect_bank::composite_record(record)) {

@@ -44,6 +44,7 @@ EXPECTED_DEBUG_SIGNER_SHA256 = (
 # This inventory is the exact CMake contract for the v73 candidate:
 # Phase-2 inherited regressions plus the v72/v73 MotionScript/effects tests.
 EXPECTED_CTESTS = (
+    "action_effects",
     "black_widow_state",
     "composite_builder",
     "composite_mod_scene",

@@ -256,7 +256,18 @@ std::optional<EffectDescriptor> effect_descriptor(const Record& record) {
         out.lifetime_known = true;
         out.held_by_parent = b[0x84U] != 0U;
     }
-    if (out.mode == 5U && b.size() >= 0x2AU) out.model = u16(b, 0x28U);
+    if (out.mode == 5U && b.size() >= 0x2AU) {
+        out.model = b.size() >= 0x214U && b[0x211U] != 0U ? u16(b, 0x212U) : u16(b, 0x28U);
+        if (b.size() >= 0x1ECU && b[0x56U] == 1U) {
+            out.slides = true;
+            out.slide_start = {f32(b, 0x1DCU), f32(b, 0x1E0U)};
+            out.slide_speed = {f32(b, 0x1E4U), f32(b, 0x1E8U)};
+            if (!(out.slide_speed[0] > 0.0F || out.slide_speed[1] > 0.0F)) out.slide_speed = {};
+            for (const float v : {out.slide_start[0], out.slide_start[1], out.slide_speed[0], out.slide_speed[1]}) {
+                out.slides = out.slides && std::isfinite(v);
+            }
+        }
+    }
     if (b.size() >= 0x1F6U) {
         const auto mean = [&b](std::size_t o) {
             return 0.5F * (f32(b, o) + f32(b, o + 4U));
@@ -280,6 +291,30 @@ std::optional<EffectDescriptor> effect_descriptor(const Record& record) {
             const std::size_t o = 0x150U + 12U * i;
             out.rotation_degrees[i] = b[o] == 1U ? mean(o + 4U) : 0.0F;
         }
+        const auto keys = [&b](std::size_t axis, std::size_t gate, std::size_t loop, std::size_t ticks,
+                               std::size_t start, std::size_t values) {
+            EffectDescriptor::KeyTrack track;
+            track.on = b[gate + axis] == 1U;
+            track.loops = b[loop + axis] == 1U;
+            track.start = f32(b, start + 4U * axis);
+            bool sound = std::isfinite(track.start);
+            for (std::size_t k = 0U; k < 3U; ++k) {
+                track.ticks[k] = i16(b, ticks + 2U * (3U * k + axis));
+                track.value[k] = f32(b, values + 4U * (3U * k + axis));
+                sound = sound && (track.ticks[k] < 0 || std::isfinite(track.value[k]));
+            }
+            track.on = track.on && sound;
+            return track;
+        };
+        out.turning = b[0xE4U];
+        for (std::size_t i = 0U; i < 3U; ++i) {
+            out.scale_keys[i] = keys(i, 0x88U, 0x8BU, 0x8EU, 0xA8U, 0xB4U);
+            out.turn_keys[i] = keys(i, 0xE8U, 0xEBU, 0xEEU, 0x108U, 0x114U);
+            const float spin = f32(b, 0x144U + 4U * i);
+            if (std::isfinite(spin)) out.spin_degrees[i] = spin;
+            // Where the turn starts: the drawn angle, else its track's.
+            if (b[0x150U + 12U * i] != 1U && out.turn_keys[i].on) out.rotation_degrees[i] = out.turn_keys[i].start;
+        }
         out.orientation = b[0x1F5U];
         out.colour_known = true;
         out.blend = b[0x1C8U];
@@ -289,6 +324,43 @@ std::optional<EffectDescriptor> effect_descriptor(const Record& record) {
                      std::isfinite(out.scale[i]) && std::isfinite(out.rotation_degrees[i]);
         }
         out.geometry_known = finite;
+    }
+    return out;
+}
+
+float key_track_at(const EffectDescriptor::KeyTrack& track, float age) noexcept {
+    float from = track.start;
+    if (!track.on || !(age > 0.0F)) return from;
+    std::size_t last = 0U;
+    float round = 0.0F;
+    while (last < 3U && track.ticks[last] >= 0) round += static_cast<float>(track.ticks[last++]);
+    if (last == 0U) return from;
+    if (age >= round) {
+        if (!track.loops || !(round > 0.0F)) return track.value[last - 1U];
+        from = track.value[last - 1U];
+        age = std::fmod(age, round);
+    }
+    for (std::size_t k = 0U; k < last; ++k) {
+        const auto ticks = static_cast<float>(track.ticks[k]);
+        if (age < ticks) return from + (track.value[k] - from) * (age / ticks);
+        age -= ticks;
+        from = track.value[k];
+    }
+    return from;
+}
+
+EffectDescriptor effect_at(EffectDescriptor out, float age) noexcept {
+    if (!std::isfinite(age) || age < 0.0F) age = 0.0F;
+    for (std::size_t i = 0U; i < 3U; ++i) {
+        if (out.scale_keys[i].on) out.scale[i] = key_track_at(out.scale_keys[i], age);
+        if (out.turning == 0U) {
+            out.rotation_degrees[i] = std::fmod(out.rotation_degrees[i] + out.spin_degrees[i] * age, 360.0F);
+        } else if (out.turning == 1U && out.turn_keys[i].on) {
+            // From the drawn start towards the same keys.
+            auto track = out.turn_keys[i];
+            track.start = out.rotation_degrees[i];
+            out.rotation_degrees[i] = std::fmod(key_track_at(track, age), 360.0F);
+        }
     }
     return out;
 }

@@ -160,6 +160,7 @@ struct CurrentScriptAction final {
     std::uint32_t script_slot{};
     std::size_t bank{};
     std::size_t action{};
+    std::uint32_t archive{};  // 0 the archive itself, 1.. one added to it
 };
 [[nodiscard]] std::optional<CurrentScriptAction> current_script_action(
     const Session* session) noexcept;

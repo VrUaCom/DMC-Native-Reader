@@ -47,6 +47,7 @@ struct ScriptSignalKey final {
 struct ScriptSummary final {
     std::uint8_t play_bank{};    // opcode 1 byte 4
     std::uint8_t play_index{};   // opcode 1 byte 5
+    std::uint16_t play_start{0x7FFFU};  // opcode 1 bytes 6-7: the motion frame it starts at; 0x7FFF the motion's own
     std::uint16_t instructions{};
     std::uint16_t waits{};       // opcode 0 blocks
     std::uint16_t last_frame{};  // highest wait frame below 0x7FFF

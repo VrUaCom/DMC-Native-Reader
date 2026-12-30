@@ -562,7 +562,27 @@ int main() {
         const float oy = 10.0F * offset.values[1] + offset.values[13];
         assert(near(weapon_root[12], ox * joint3[0] + oy * joint3[4] + joint3[12]));
         assert(near(weapon_root[13], ox * joint3[1] + oy * joint3[5] + joint3[13]));
-        assert(!motion::weapon_record_for_archive("plwp_gun.pac").has_value());
+        // Two pistols, each a model with a holster and a hand of its own.
+        assert(motion::weapon_record_for_archive("plwp_gun.pac")->class_name == "CPlWpGun");
+        const auto* holster = motion::weapon_state_record("CPlWpGun", 0U);
+        const auto* drawn = motion::weapon_state_record("CPlWpGun", 40U);
+        assert(holster && holster->joint == 12U && holster->second_joint == 7U);
+        assert(drawn && drawn->joint == 9U && drawn->second_joint == 13U);
+        // The shotgun is drawn only in the hand; the rods move by files of their own.
+        assert(motion::weapon_state_record("CPlWpShotGun", 0U) == nullptr);
+        assert(motion::weapon_state_record("CPlWpShotGun", 40U)->joint == 9U);
+        assert(motion::weapon_state_record("CPlWpNunchaku", 25U)->branch == 25U);
+        assert(motion::weapon_motion_rule("CPlWpNunchaku")->pack_slot == 4U);
+        assert(!motion::weapon_motion_rule("CPlWpGun").has_value());
+        assert(motion::weapon_class_of_bank(8) == "CPlWpGun" && motion::weapon_class_of_bank(18) == "CPlWpGun");
+        assert(motion::weapon_class_of_bank(0).empty());
+        for (const auto& row : motion::weapon_state_rows()) {
+            assert(row.state < 64U && row.record.branch < 64U && motion::weapon_state_record(row.class_name, row.state) == &row.record);
+        }
+        // Without its motion file a weapon stays where it was.
+        auto held = armed->weapon_bindings.at(0);
+        assert(held.rest == 0U && !motion::set_weapon_state(armed.get(), held, 4U) && held.state == 0U);
+        assert(motion::set_weapon_state(armed.get(), held, 0U));
     }
 
     // Agni & Rudra: one 3-node MOD, node 2 follows part 0 and node 1 follows
@@ -980,7 +1000,7 @@ int main() {
         assert(hand != nullptr && hand->joint == 9U && near(hand->translation[0], -7.6F));
         assert(motion::weapon_state_record("CPlWpSword", 3U)->joint == 13U);
         assert(motion::weapon_state_record("CPlWpSword", 7U) == nullptr);   // empty
-        assert(motion::weapon_state_record("CPlWpGuitar", 5U) == nullptr);  // play pose
+        assert(motion::weapon_state_record("CPlWpGuitar", 5U)->branch == 5U);  // play pose: its own motion
     }
 
     // A lone MOT is drawn as its channel curves (no mesh or hierarchy in it).

@@ -274,13 +274,17 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
         // children, so the nested V/P/E/G records must not be mistaken for a
         // new top-level resource slot. The slot number is provenance only;
         // resource resolution still uses the canonical kind/u16-id pair.
-        for (const auto& child : pac.children) {
-            const auto slot = slot_of(child);
+        // An added archive (a weapon) brings its bank along under a number of its
+        // own: the player's class takes its effects from the weapon in hand.
+        for (std::size_t a = 0U; a < archives.size(); ++a)
+        for (const auto& child : archives[a]->children) {
+            auto slot = slot_of(child);
             if (!slot.has_value() || child.source_bytes.empty()) continue;
             const auto kind = archive::classify_payload(
                 child.source_bytes.data(), child.source_bytes.size());
             if (kind.format != Format::EffectBank) continue;
-            if (std::find(effect_bank_slots.begin(), effect_bank_slots.end(), *slot) ==
+            if (a != 0U) *slot += static_cast<std::uint32_t>(a) * 0x100U;
+            if (a == 0U && std::find(effect_bank_slots.begin(), effect_bank_slots.end(), *slot) ==
                 effect_bank_slots.end()) {
                 effect_bank_slots.push_back(*slot);
             }
@@ -290,6 +294,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
             if (!loaded.has_value()) continue;
             const auto parsed = std::optional<effect_bank::Bank>{loaded->bank};
             Session::EffectBank retained = std::move(*loaded);
+            if (a != 0U) retained.archive = std::string{archive_names[a]};
             effect_banks.push_back(std::move(retained));
             for (const auto& record : parsed->records) {
                 const motion::EffectResourceRef resource{
@@ -908,8 +913,39 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                 if (!record) continue;
                 const auto offset = motion::weapon_offset_matrix(*record);
                 const auto second = motion::weapon_second_part(record->class_name);
+                if (const auto rule = motion::weapon_motion_rule(record->class_name)) {
+                    for (const auto& e : entries) {
+                        if (e.archive != a || e.kind.format != Format::Mot || e.depth != 1U || !e.slot ||
+                            motion::slot_in_name(e.container) != rule->pack_slot) {
+                            continue;
+                        }
+                        assembled->weapon_motions.push_back({record->class_name, static_cast<int>(*e.slot), *e.bytes});
+                    }
+                }
+                // Where it rests: on the back, or - guns the game draws only in the
+                // hand - in the hand.
+                const auto bind_weapon = [&](std::size_t part) {
+                    motion::WeaponBinding binding{part, record->class_name, 0U};
+                    binding.rest = motion::weapon_state_record(record->class_name, 0U) != nullptr ? 0U : 40U;
+                    binding.second = record->class_name == "CPlWpGun" && entries[model_entry[part]].slot == 1U;
+                    if (record->class_name == "CPlWpLadyGun" && entries[model_entry[part]].slot == 4U) binding.after = 1U;
+                    binding.rest = static_cast<std::uint8_t>(binding.rest + binding.after);
+                    (void)motion::set_weapon_state(assembled.get(), binding, binding.rest);
+                    assembled->weapon_bindings.push_back(binding);
+                };
                 for (std::size_t part = 0U; part < model_entry.size(); ++part) {
                     if (entries[model_entry[part]].archive != a) continue;
+                    if (record->class_name == "CPlWpNunchaku" && entries[model_entry[part]].slot == 2U) {
+                        // The chain between the rods hangs by the game's physics,
+                        // which is not known: beside him it would only be wrong.
+                        std::vector<std::uint32_t> objects;
+                        for (const auto& mesh : assembled->composite_parts[part].scene.meshes) {
+                            objects.push_back(static_cast<std::uint32_t>(mesh.object_index));
+                        }
+                        (void)hide_part_objects(assembled.get(), part, objects);
+                        report.detail_attachments += " chain slot2 not shown on the body (open the weapon by itself to see it)";
+                        continue;
+                    }
                     if (second) {
                         // One MOD, two blades on their own nodes (0x140227CF0).
                         const std::array<CompositeNodeConstraint, 2> nodes{{
@@ -920,7 +956,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                         }};
                         if (motion::attach_part_nodes(assembled.get(), *body, part, nodes)) {
                             ++report.attached_parts;
-                            assembled->weapon_bindings.push_back({part, record->class_name, 0U});
+                            bind_weapon(part);
                             report.detail_attachments += " " + std::string{record->class_name} +
                                 "->bodyJoint" + std::to_string(record->joint) + "(node" +
                                 std::to_string(second->first_node) + "+node" +
@@ -931,7 +967,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                     if (motion::attach_part_skeleton(assembled.get(), *body, part,
                                                      record->joint, false, offset)) {
                         ++report.attached_parts;
-                        assembled->weapon_bindings.push_back({part, record->class_name, 0U});
+                        bind_weapon(part);
                         report.detail_attachments += " " + std::string{record->class_name} +
                             "->bodyJoint" + std::to_string(record->joint);
                     }
@@ -1339,7 +1375,7 @@ std::unique_ptr<Session> assemble_archives(std::span<const Session* const> archi
                 role = Session::MotionScriptRole::LadyComponent0;
             }
 
-            assembled->motion_scripts.push_back({*e.slot, role, shared});
+            assembled->motion_scripts.push_back({*e.slot, role, shared, static_cast<std::uint32_t>(e.archive)});
 
             // Motion-card action labels belong to the body/primary script.
             // Component0 has its own script button and must not overwrite the

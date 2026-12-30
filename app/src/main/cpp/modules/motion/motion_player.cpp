@@ -1,4 +1,5 @@
 #include "dmcresource/motion/motion_player.h"
+#include "dmcresource/motion/action_effects.h"
 
 #include <algorithm>
 #include <array>
@@ -110,7 +111,19 @@ struct OwnPartMotion final {
     std::vector<Matrix4f> locals;
 };
 
+// A weapon that moves by a file of its own (the rods of Cerberus, Nevan):
+// started where the script calls its state.
+struct WeaponClip final {
+    std::size_t part{};
+    int state{-1};
+    std::optional<MotionClip> clip;
+    std::vector<Matrix4f> locals;
+};
+
 struct MotionState final {
+    std::vector<WeaponClip> weapon_clips;
+    int weapon_bank{-1};  // the motion bank whose weapon is in hand
+    float action_start{};  // the motion frame the action begins at
     struct ActiveScriptTrack final {
         ScriptControllerId controller{};
         std::size_t bank{};
@@ -2080,9 +2093,8 @@ MotionLoadReport load_motion_impl(Session* session, std::string_view name, const
         state->script_signals = primary_binding.script->signals(
             primary.bank, primary.action);
         if (primary_payload.bank >= 0 && primary_payload.index >= 0) {
-            state->weapon_keys = primary_binding.script->weapon_states_for_motion(
-                static_cast<std::size_t>(primary_payload.bank),
-                static_cast<std::size_t>(primary_payload.index));
+            state->weapon_keys = primary_binding.script->weapon_states(primary.bank, primary.action);
+            state->weapon_bank = primary_payload.bank;
         }
 
         for (std::size_t index = 0U; index < tracks.size(); ++index) {
@@ -2339,9 +2351,36 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
         // Weapon in hand / on the back as the motion script says; before the
         // first key the default state 0 (idle record) holds.
         if (!session->weapon_bindings.empty()) {
-            const auto wanted = weapon_state_at(state.weapon_keys, frame);
+            float since = state.action_start;
+            for (const auto& key : state.weapon_keys) {
+                if (frame > key.after_frame) since = std::max(key.after_frame, state.action_start);
+            }
+            const auto called = weapon_state_at(state.weapon_keys, frame);
+            const auto in_hand = weapon_class_of_bank(state.weapon_bank);
             for (auto& binding : session->weapon_bindings) {
+                // The state speaks to the weapon in hand; the others rest.
+                auto wanted = in_hand.empty() || in_hand == binding.class_name
+                    ? static_cast<std::uint8_t>(called + binding.after) : binding.rest;
+                if (weapon_state_record(binding.class_name, wanted) == nullptr) wanted = binding.rest;
                 if (wanted != binding.state) (void)set_weapon_state(session, binding, wanted);
+                if (session->weapon_motions.empty()) continue;
+                auto held = std::find_if(state.weapon_clips.begin(), state.weapon_clips.end(),
+                                         [&binding](const auto& c) { return c.part == binding.part; });
+                if (held == state.weapon_clips.end()) {
+                    state.weapon_clips.emplace_back().part = binding.part;
+                    held = std::prev(state.weapon_clips.end());
+                }
+                if (held->state != static_cast<int>(binding.state)) {
+                    held->state = static_cast<int>(binding.state);
+                    held->clip = weapon_motion_clip(*session, binding);
+                    if (held->clip) held->locals.resize(session->composite_parts[binding.part].scene.rig->node_count());
+                }
+                if (!held->clip) continue;
+                const float end = held->clip->end_frame();
+                if (!held->clip->evaluate_locals(std::clamp(frame - since, 0.0F, std::max(end, 0.0F)), held->locals)) continue;
+                auto& locals = session->composite_parts[binding.part].placement.own_locals;
+                locals.resize(held->locals.size());
+                for (std::size_t node = 0U; node < locals.size(); ++node) locals[node].values = held->locals[node].values;
             }
         }
         // The player's hands as the script's opcode-3 b3 says (object_visibility.h);
@@ -2434,7 +2473,9 @@ void clear_motion(Session* session) noexcept {
     // Back to the idle attach record.
     bool moved = false;
     for (auto& binding : session->weapon_bindings) {
-        if (binding.state != 0U) moved = set_weapon_state(session, binding, 0U) || moved;
+        if (binding.state != binding.rest || !session->weapon_motions.empty()) {
+            moved = set_weapon_state(session, binding, binding.rest) || moved;
+        }
     }
     if (moved) (void)apply_part_attachments(session);
     if (!session->lady_component_bindings.empty()) {
@@ -2733,9 +2774,20 @@ MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, 
         if (payload.bank >= 0 && payload.index >= 0) {
             // The action controller, not the raw MOT loader, owns this
             // script-side equipment timeline.
-            state.weapon_keys = binding.script->weapon_states_for_motion(
-                static_cast<std::size_t>(payload.bank),
-                static_cast<std::size_t>(payload.index));
+            state.weapon_keys = binding.script->weapon_states(selection->bank, selection->action);
+            state.weapon_bank = payload.bank;
+        }
+        {
+            // The script's own start frame, else the one its class gives.
+            const auto summary = binding.script->summarize(selection->bank, selection->action);
+            const std::uint16_t start = summary && summary->play_start != 0x7FFFU ? summary->play_start
+                : binding.archive == 0U ? action_start_frame(session->archive_name, binding.archive_slot,
+                                                             selection->bank, selection->action) : std::uint16_t{0U};
+            if (start != 0U && static_cast<float>(start) < state.end_frame) {
+                state.action_start = static_cast<float>(start);
+                if (state.loop_start_frame < state.action_start) state.loop_start_frame = state.action_start;
+                report.detail += "\nIn the game this action begins at frame " + std::to_string(start);
+            }
         }
 
         if (binding.role == Session::MotionScriptRole::LadyBody) {
@@ -2987,8 +3039,9 @@ std::optional<CurrentScriptAction> current_script_action(
         return std::nullopt;
     }
     const auto& state = *session->motion;
-    return CurrentScriptAction{state.script_slot, state.script_bank,
-                               state.script_action};
+    const bool known = state.script_controller < session->motion_scripts.size();
+    return CurrentScriptAction{state.script_slot, state.script_bank, state.script_action,
+                               known ? session->motion_scripts[state.script_controller].archive : 0U};
 }
 
 std::span<const RuntimeEffectInstance> active_effect_instances(

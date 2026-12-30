@@ -221,6 +221,7 @@ struct Session {
         std::uint32_t archive_slot{};
         MotionScriptRole role{MotionScriptRole::Primary};
         std::shared_ptr<const motion::MotionScriptFile> script;
+        std::uint32_t archive{};  // 0 the archive itself, 1.. one added to it (a weapon)
     };
 
     // Backward-compatible primary script used by player weapon-state playback.
@@ -228,6 +229,13 @@ struct Session {
     std::shared_ptr<const motion::MotionScriptFile> motion_script;
     std::vector<MotionScriptBinding> motion_scripts;
     std::vector<motion::WeaponBinding> weapon_bindings;
+    // The motion files of the added weapons, by class and place in their pack.
+    struct WeaponMotion final {
+        std::string_view class_name;
+        int file{};
+        std::vector<std::uint8_t> bytes;
+    };
+    std::vector<WeaponMotion> weapon_motions;
     // Which body objects the player class draws now (hands, Beowulf parts):
     // motion/object_visibility.h. Null for any other model.
     std::shared_ptr<motion::ObjectVisibility> object_visibility;
@@ -314,6 +322,7 @@ struct Session {
         effect_bank::Bank bank;
         std::vector<EffectTexture> textures;
         std::vector<EffectModel> models;
+        std::string archive;  // the added archive it came with (a weapon); empty: the session's own
     };
     std::vector<EffectBank> effect_banks;
 

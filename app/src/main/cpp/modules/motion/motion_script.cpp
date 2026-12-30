@@ -160,9 +160,10 @@ std::optional<ScriptSummary> MotionScriptFile::summarize(std::size_t bank,
                 break;
             }
             started = true;
-            if (p + 6U <= s.size()) {
+            if (p + 8U <= s.size()) {
                 out.play_bank = s[p + 4U];
                 out.play_index = s[p + 5U];
+                out.play_start = static_cast<std::uint16_t>(u16(p + 6U));
             }
         }
         if (op == 2U) {
