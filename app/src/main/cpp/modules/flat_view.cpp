@@ -93,8 +93,8 @@ ImagePreview floors(const Mesh& mesh, std::string_view title, const Area* around
         const float ax = px(f.a.x), ay = py(f.a.z), bx = px(f.b.x), by = py(f.b.z), qx = px(f.c.x), qy = py(f.c.z);
         const float area = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax);
         if (std::fabs(area) < 1.0e-6F) continue;
-        const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, qx})))), x1 = std::min(kSide - 1, static_cast<int>(std::ceil(std::max({ax, bx, qx}))));
-        const int y0 = std::max(top, static_cast<int>(std::floor(std::min({ay, by, qy})))), y1 = std::min(kSide - 1, static_cast<int>(std::ceil(std::max({ay, by, qy}))));
+        const int x0 = std::max(0, raster::whole(std::floor(std::min({ax, bx, qx})))), x1 = std::min(kSide - 1, raster::whole(std::ceil(std::max({ax, bx, qx}))));
+        const int y0 = std::max(top, raster::whole(std::floor(std::min({ay, by, qy})))), y1 = std::min(kSide - 1, raster::whole(std::ceil(std::max({ay, by, qy}))));
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) {
                 const float X = static_cast<float>(x) + 0.5F, Y = static_cast<float>(y) + 0.5F;
@@ -113,14 +113,14 @@ ImagePreview floors(const Mesh& mesh, std::string_view title, const Area* around
     for (int i = 0; span / step > 12.0F && i < 30; ++i) step *= i % 2 == 0 ? 5.0F : 2.0F;
     char text[64];
     for (const float x : grid_lines(cx - span / 2.0F, cx + span / 2.0F, step)) {
-        canvas.line(static_cast<int>(px(x)), top, static_cast<int>(px(x)), top + static_cast<int>(side), raster::kGrid);
+        canvas.line(raster::whole(px(x)), top, raster::whole(px(x)), top + static_cast<int>(side), raster::kGrid);
         std::snprintf(text, sizeof text, "%.0f", static_cast<double>(x));
-        canvas.text(static_cast<int>(px(x)) + 3, top + 3, text, raster::kDim, 1);
+        canvas.text(raster::whole(px(x)) + 3, top + 3, text, raster::kDim, 1);
     }
     for (const float z : grid_lines(cz - span / 2.0F, cz + span / 2.0F, step)) {
-        canvas.line(static_cast<int>(kSide / 2.0F - side / 2.0F), static_cast<int>(py(z)), static_cast<int>(kSide / 2.0F + side / 2.0F), static_cast<int>(py(z)), raster::kGrid);
+        canvas.line(raster::whole(kSide / 2.0F - side / 2.0F), raster::whole(py(z)), raster::whole(kSide / 2.0F + side / 2.0F), raster::whole(py(z)), raster::kGrid);
         std::snprintf(text, sizeof text, "%.0f", static_cast<double>(z));
-        canvas.text(4, static_cast<int>(py(z)) + 3, text, raster::kDim, 1);
+        canvas.text(4, raster::whole(py(z)) + 3, text, raster::kDim, 1);
     }
     std::snprintf(text, sizeof text, "X right, Z down. Height %.0f (dark) to %.0f (light)", static_cast<double>(low.y), static_cast<double>(high.y));
     canvas.text(16, kSide - 20, text, raster::kLabel, 2);

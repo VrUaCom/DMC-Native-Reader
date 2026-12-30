@@ -55,6 +55,7 @@ jobs:
         run: |
           cli="$(find build -name 'dmc_native_reader_cli*' -type f \( -perm -u+x -o -name '*.exe' \) | head -1)"
           run=() open=--open
+          if [ "$RUNNER_OS" = Windows ]; then "$cli" blender samples/robot.pac "with a window" 0 --open || echo "::notice::no window on this machine"; fi
           # The Windows machine has no graphics Blender could open a window with.
           [ "$RUNNER_OS" = Windows ] && open=--open-hidden
           [ "$RUNNER_OS" = Linux ] && run=(xvfb-run -a)
@@ -77,3 +78,4 @@ jobs:
           path: |
             robot-*.png
             handed over/
+            with a window/

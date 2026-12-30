@@ -43,8 +43,8 @@ void arrow(Canvas& canvas, int x0, int y0, int x1, int y1, Rgb c) {
     const float ux = dx / len, uy = dy / len;
     const float head = std::min(14.0F, len * 0.4F);
     for (const float side : {-1.0F, 1.0F}) {
-        const int hx = x1 - static_cast<int>(ux * head - side * uy * head * 0.5F);
-        const int hy = y1 - static_cast<int>(uy * head + side * ux * head * 0.5F);
+        const int hx = x1 - raster::whole(ux * head - side * uy * head * 0.5F);
+        const int hy = y1 - raster::whole(uy * head + side * ux * head * 0.5F);
         canvas.line(x1, y1, hx, hy, c);
     }
 }
@@ -122,11 +122,11 @@ ImagePreview render_tsc_view(const std::vector<motion::ScrollRecord>& records) {
         for (int axis = 0; axis < 2; ++axis) {
             const Rgb c = axis == 0 ? kU : kV;
             int px = plot_left;
-            int py = plot_bottom - static_cast<int>(offsets[0][axis] * (plot_bottom - plot_top));
+            int py = plot_bottom - raster::whole(offsets[0][axis] * (plot_bottom - plot_top));
             for (int f = 1; f <= kFrames; ++f) {
                 const int x = plot_left + (plot_right - plot_left) * f / kFrames;
                 const int y = plot_bottom -
-                              static_cast<int>(offsets[static_cast<std::size_t>(f)][axis] *
+                              raster::whole(offsets[static_cast<std::size_t>(f)][axis] *
                                                (plot_bottom - plot_top));
                 // Wrap-around jumps are drawn as breaks.
                 if (std::abs(y - py) < (plot_bottom - plot_top) / 2) canvas.line(px, py, x, y, c);
@@ -146,8 +146,8 @@ ImagePreview render_tsc_view(const std::vector<motion::ScrollRecord>& records) {
                 const int ox = sx0 + (k % 2) * (tile + 8);
                 const int oy = plot_top + (k / 2) * (tile + 8);
                 const auto& o = offsets[static_cast<std::size_t>(frames[k])];
-                const int du = static_cast<int>(o[0] * static_cast<float>(cell * 8));
-                const int dv = static_cast<int>(o[1] * static_cast<float>(cell * 8));
+                const int du = raster::whole(o[0] * static_cast<float>(cell * 8));
+                const int dv = raster::whole(o[1] * static_cast<float>(cell * 8));
                 for (int y = 0; y < tile; ++y) {
                     for (int x = 0; x < tile; ++x) {
                         const int u = (x + du) / cell, v = (y + dv) / cell;
@@ -241,8 +241,8 @@ ImagePreview render_clt_view(const std::vector<motion::ClothParams>& blocks) {
             for (std::size_t b = 0U; b < strand.size(); ++b) {
                 const auto& bone = strand[b];
                 const auto f = static_cast<float>(b + 1U);
-                const int x = cx + static_cast<int>(dx * step * f * 0.6F);
-                const int y = cy0 + static_cast<int>(dy * step * f);
+                const int x = cx + raster::whole(dx * step * f * 0.6F);
+                const int y = cy0 + raster::whole(dy * step * f);
                 canvas.line(px, py, x, y, raster::kLabel);
                 canvas.circle(x, y, 4, raster::kAccent);
                 canvas.text(x + 8, y - 3 * small,
@@ -259,7 +259,7 @@ ImagePreview render_clt_view(const std::vector<motion::ClothParams>& blocks) {
             const float l = std::sqrt(v[0] * v[0] + v[1] * v[1]);
             if (l < 1.0e-6F) return;
             const float k = 26.0F / l;
-            arrow(canvas, ax, ay, ax + static_cast<int>(v[0] * k), ay - static_cast<int>(v[1] * k), c);
+            arrow(canvas, ax, ay, ax + raster::whole(v[0] * k), ay - raster::whole(v[1] * k), c);
         };
         force(p.gravity, kGood);
         force(p.wind, kU);
@@ -313,7 +313,7 @@ ImagePreview render_action_grid(const motion::MotionScriptFile& file) {
         canvas.text(14, y + 3, "BANK " + std::to_string(bank) + "  " + std::to_string(count) + " ACTIONS", raster::kLabel, small);
         y += head + 2;
         for (std::size_t a = 0U; a < count; ++a) {
-            const int x = 10 + static_cast<int>(a % static_cast<std::size_t>(columns)) * tile_w;
+            const int x = 10 + raster::whole(a % static_cast<std::size_t>(columns)) * tile_w;
             if (a != 0U && a % static_cast<std::size_t>(columns) == 0U) y += tile_h;
             if (y + tile_h > kViewHeight) break;
             const auto played = file.resources(bank, a);
@@ -392,7 +392,7 @@ ImagePreview render_motion_script_view(const motion::MotionScriptFile& file) {
         char label[32];
         std::snprintf(label, sizeof(label), "%2zu %3zu", bank, row.scripts);
         canvas.text(14, y + 1, label, raster::kLabel, text_scale);
-        const int w = static_cast<int>(bar_w * row.scripts / max_scripts);
+        const int w = raster::whole(bar_w * row.scripts / max_scripts);
         canvas.fill(bar_x, y + 3, bar_x + w, y + row_h - 3, Rgb{90, 120, 190});
         std::string states;
         for (const int s : row.states) {
@@ -448,8 +448,8 @@ void ring(Canvas& canvas, int cx, int cy, int r, Rgb c) {
     int px = cx + r, py = cy;
     for (int i = 1; i <= steps; ++i) {
         const float t = 6.2831853F * static_cast<float>(i) / static_cast<float>(steps);
-        const int x = cx + static_cast<int>(std::cos(t) * static_cast<float>(r));
-        const int y = cy + static_cast<int>(std::sin(t) * static_cast<float>(r));
+        const int x = cx + raster::whole(std::cos(t) * static_cast<float>(r));
+        const int y = cy + raster::whole(std::sin(t) * static_cast<float>(r));
         canvas.line(px, py, x, y, c);
         px = x;
         py = y;
@@ -510,8 +510,8 @@ ImagePreview render_collision_view(const std::vector<collision::Shape>& shapes) 
         const float fit = std::min((kViewWidth - 60) / std::max(span_u, 1.0F),
                                    (panel_h - 40) / std::max(span_v, 1.0F));
         const float cu = 0.5F * (lo[u] + hi[u]), cv = 0.5F * (lo[1] + hi[1]);
-        const auto to_x = [&](float x) { return kViewWidth / 2 + static_cast<int>((x - cu) * fit); };
-        const auto to_y = [&](float y) { return (y0 + y1) / 2 + 10 - static_cast<int>((y - cv) * fit); };
+        const auto to_x = [&](float x) { return kViewWidth / 2 + raster::whole((x - cu) * fit); };
+        const auto to_y = [&](float y) { return (y0 + y1) / 2 + 10 - raster::whole((y - cv) * fit); };
         // Bone origin.
         canvas.line(to_x(0.0F) - 8, to_y(0.0F), to_x(0.0F) + 8, to_y(0.0F), raster::kGrid);
         canvas.line(to_x(0.0F), to_y(0.0F) - 8, to_x(0.0F), to_y(0.0F) + 8, raster::kGrid);
@@ -523,10 +523,10 @@ ImagePreview render_collision_view(const std::vector<collision::Shape>& shapes) 
             };
             if (s.type == 2U) {
                 const auto p = P(s.a);
-                ring(canvas, p[0], p[1], static_cast<int>(s.radius * fit), c);
+                ring(canvas, p[0], p[1], raster::whole(s.radius * fit), c);
             } else if (s.type == 4U) {
                 const auto a = P(s.a), b = P(s.b);
-                const int r = static_cast<int>(s.radius * fit);
+                const int r = raster::whole(s.radius * fit);
                 ring(canvas, a[0], a[1], r, c);
                 ring(canvas, b[0], b[1], r, c);
                 canvas.line(a[0], a[1], b[0], b[1], c);
@@ -590,14 +590,14 @@ ImagePreview render_attack_index_view(const std::vector<collision::AttackEntry>&
     const int tile_w = (kViewWidth - 20) / columns, text = columns <= 7 ? small : 1;
     for (std::size_t i = 0U; i < entries.size(); ++i) {
         const auto& e = entries[i];
-        const int x = 10 + static_cast<int>(i % static_cast<std::size_t>(columns)) * tile_w;
-        const int y = top + static_cast<int>(i / static_cast<std::size_t>(columns)) * tile_h;
+        const int x = 10 + raster::whole(i % static_cast<std::size_t>(columns)) * tile_w;
+        const int y = top + raster::whole(i / static_cast<std::size_t>(columns)) * tile_h;
         if (y + tile_h > kViewHeight) break;
         canvas.fill(x + 1, y + 1, x + tile_w - 2, y + tile_h - 2, raster::kPanel);
         canvas.text(x + 8, y + 6, std::to_string(i), e.mask == 0U ? raster::kGrid : raster::kAccent, text);
         if (e.mask == 0U) continue;
         for (std::size_t bit = 0U; bit < kLayer.size(); ++bit) {
-            const int left = x + tile_w - 10 - 16 * static_cast<int>(kLayer.size() - bit);
+            const int left = x + tile_w - 10 - 16 * raster::whole(kLayer.size() - bit);
             canvas.fill(left, y + 6, left + 12, y + 18, (e.mask >> bit & 1U) != 0U ? kLayer[bit] : raster::kGrid);
         }
         canvas.text(x + 8, y + 10 + 9 * text, "BONE " + std::to_string(e.bone), raster::kLabel, text);
@@ -633,16 +633,16 @@ ImagePreview render_sprite_view(const effect_bank::SpriteAnimation& a, std::uint
         };
         return {mix(texture->rgba8[o], 28), mix(texture->rgba8[o + 1U], 29), mix(texture->rgba8[o + 2U], 36)};
     };
-    const int dw = static_cast<int>(tw * fit), dh = static_cast<int>(th * fit);
+    const int dw = raster::whole(tw * fit), dh = raster::whole(th * fit);
     for (int y = 0; y < dh; ++y) {
         for (int x = 0; x < dw; ++x) {
-            canvas.put(x0 + x, y0 + y, sample(static_cast<int>(x / fit), static_cast<int>(y / fit)));
+            canvas.put(x0 + x, y0 + y, sample(raster::whole(x / fit), raster::whole(y / fit)));
         }
     }
     for (std::size_t i = 0U; i < a.frames.size(); ++i) {
         const auto& f = a.frames[i];
-        const int fx0 = x0 + static_cast<int>(f.x * fit), fy0 = y0 + static_cast<int>(f.y * fit);
-        const int fx1 = x0 + static_cast<int>((f.x + f.w) * fit) - 1, fy1 = y0 + static_cast<int>((f.y + f.h) * fit) - 1;
+        const int fx0 = x0 + raster::whole(f.x * fit), fy0 = y0 + raster::whole(f.y * fit);
+        const int fx1 = x0 + raster::whole((f.x + f.w) * fit) - 1, fy1 = y0 + raster::whole((f.y + f.h) * fit) - 1;
         canvas.line(fx0, fy0, fx1, fy0, raster::kAccent);
         canvas.line(fx1, fy0, fx1, fy1, raster::kAccent);
         canvas.line(fx1, fy1, fx0, fy1, raster::kAccent);
@@ -658,9 +658,9 @@ ImagePreview render_sprite_view(const effect_bank::SpriteAnimation& a, std::uint
         if (f.w == 0U || f.h == 0U) continue;
         if (sx + cell > kViewWidth - 10) break;
         const float k = std::min(static_cast<float>(cell) / f.w, static_cast<float>(cell) / f.h);
-        for (int y = 0; y < static_cast<int>(f.h * k); ++y) {
-            for (int x = 0; x < static_cast<int>(f.w * k); ++x) {
-                canvas.put(sx + x, sy + y, sample(f.x + static_cast<int>(x / k), f.y + static_cast<int>(y / k)));
+        for (int y = 0; y < raster::whole(f.h * k); ++y) {
+            for (int x = 0; x < raster::whole(f.w * k); ++x) {
+                canvas.put(sx + x, sy + y, sample(f.x + raster::whole(x / k), f.y + raster::whole(y / k)));
             }
         }
         canvas.text(sx, sy + cell + 4, std::to_string(i), raster::kLabel, small);
@@ -688,8 +688,8 @@ struct TextureFit final {
     const float scale = std::min(
         static_cast<float>(box_w) / static_cast<float>(texture.width),
         static_cast<float>(box_h) / static_cast<float>(texture.height));
-    const int width = std::max(1, static_cast<int>(texture.width * scale));
-    const int height = std::max(1, static_cast<int>(texture.height * scale));
+    const int width = std::max(1, raster::whole(texture.width * scale));
+    const int height = std::max(1, raster::whole(texture.height * scale));
     const int x0 = left + (box_w - width) / 2;
     const int y0 = top + (box_h - height) / 2;
     canvas.fill(left, top, right, bottom, raster::kPanel);
@@ -734,10 +734,10 @@ void outline(Canvas& canvas, int x0, int y0, int x1, int y1, Rgb color) {
 void draw_texture_rect(Canvas& canvas, const TextureFit& fit,
                        const effect_bank::SpriteFrame& frame, Rgb color) {
     if (fit.width <= 0 || fit.height <= 0 || fit.scale <= 0.0F) return;
-    const int x0 = fit.x + static_cast<int>(frame.x * fit.scale);
-    const int y0 = fit.y + static_cast<int>(frame.y * fit.scale);
-    const int x1 = fit.x + static_cast<int>((frame.x + frame.w) * fit.scale) - 1;
-    const int y1 = fit.y + static_cast<int>((frame.y + frame.h) * fit.scale) - 1;
+    const int x0 = fit.x + raster::whole(frame.x * fit.scale);
+    const int y0 = fit.y + raster::whole(frame.y * fit.scale);
+    const int x1 = fit.x + raster::whole((frame.x + frame.w) * fit.scale) - 1;
+    const int y1 = fit.y + raster::whole((frame.y + frame.h) * fit.scale) - 1;
     outline(canvas, x0, y0, x1, y1, color);
 }
 
@@ -749,8 +749,8 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
     const float scale = std::min(
         static_cast<float>(size) / static_cast<float>(frame.w),
         static_cast<float>(size) / static_cast<float>(frame.h));
-    const int width = std::max(1, static_cast<int>(frame.w * scale));
-    const int height = std::max(1, static_cast<int>(frame.h * scale));
+    const int width = std::max(1, raster::whole(frame.w * scale));
+    const int height = std::max(1, raster::whole(frame.h * scale));
     const int x0 = left + (size - width) / 2;
     const int y0 = top + (size - height) / 2;
     for (int y = 0; y < height; ++y) {
@@ -902,9 +902,9 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
         const int radius = std::max(25, (bottom - top) / 2 - 24);
         canvas.line(cx - radius, cy, cx + radius, cy, raster::kGrid);
         canvas.line(cx, cy - radius, cx, cy + radius, raster::kGrid);
-        const int tx = cx + static_cast<int>(
+        const int tx = cx + raster::whole(
             entry.translation[0] / max_xy * static_cast<float>(radius));
-        const int ty = cy - static_cast<int>(
+        const int ty = cy - raster::whole(
             entry.translation[1] / max_xy * static_cast<float>(radius));
         arrow(canvas, cx, cy, tx, ty, kGood);
 
@@ -956,7 +956,7 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
         const float span = std::max(1.0e-6F, hi - lo);
         const auto to_y = [&](float value) {
             return top + height - 24 -
-                   static_cast<int>((value - lo) / span * (height - 54));
+                   raster::whole((value - lo) / span * (height - 54));
         };
         canvas.line(left, top + height - 24, right, top + height - 24, raster::kGrid);
         canvas.line(left, to_y(a), right, to_y(b), color);
@@ -1009,7 +1009,7 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
     canvas.line(left, axis_y, right, axis_y, raster::kGrid);
     const auto to_x = [&](std::uint32_t offset) {
         if (record.bytes.size() <= 1U) return left;
-        return left + static_cast<int>(
+        return left + raster::whole(
             static_cast<std::uint64_t>(offset) * (right - left) /
             static_cast<std::uint64_t>(record.bytes.size() - 1U));
     };
@@ -1086,8 +1086,8 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
         static_cast<std::size_t>((kViewHeight - top - 20) / cell) * cols;
     const auto count = std::min(max_cells, record.bytes.size());
     for (std::size_t i = 0U; i < count; ++i) {
-        const int x = 20 + static_cast<int>(i % cols) * cell;
-        const int y = top + static_cast<int>(i / cols) * cell;
+        const int x = 20 + raster::whole(i % cols) * cell;
+        const int y = top + raster::whole(i / cols) * cell;
         const auto value = record.bytes[i];
         const Rgb color{
             static_cast<std::uint8_t>(40U + value * 3U / 4U),
@@ -1180,13 +1180,13 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
     for (std::size_t i = 0U; i < view.entries.size(); ++i) {
         const auto& entry = view.entries[i];
         const char kind = v_dispatch_name(entry.dispatch)[0];
-        const int x = cx + static_cast<int>(
+        const int x = cx + raster::whole(
             entry.translation[0] / max_xy * static_cast<float>((right - left) / 2 - 100));
-        const int y = cy - static_cast<int>(
+        const int y = cy - raster::whole(
             entry.translation[1] / max_xy * static_cast<float>((bottom - top) / 2 - 100));
         const float raw_scale = (std::fabs(entry.scale[0]) + std::fabs(entry.scale[1])) * 0.5F;
         const float bounded_scale = std::clamp(raw_scale, 0.5F, 2.0F);
-        const int half = static_cast<int>(70.0F * bounded_scale);
+        const int half = raster::whole(70.0F * bounded_scale);
 
         const auto* linked_item = find_link(kind, entry.id);
         if (linked_item != nullptr && linked_item->preview != nullptr &&
@@ -1237,18 +1237,18 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
             static_cast<float>(i) / static_cast<float>(steps - 1U);
         const float value = view.value_38 + (view.value_3c - view.value_38) * t;
         const float radius_value = view.value_50 + (view.value_54 - view.value_50) * t;
-        const int x = left + static_cast<int>(t * static_cast<float>(right - left));
-        const int y = bottom - static_cast<int>((value - lo) / span *
+        const int x = left + raster::whole(t * static_cast<float>(right - left));
+        const int y = bottom - raster::whole((value - lo) / span *
                                                 static_cast<float>(bottom - top));
         const int radius = std::clamp(
-            static_cast<int>(std::fabs(radius_value) * 7.0F), 4, 22);
+            raster::whole(std::fabs(radius_value) * 7.0F), 4, 22);
         canvas.circle(x, y, radius, i + 1U == steps ? raster::kAccent : kGood);
         if (i > 0U) {
             const float tp = static_cast<float>(i - 1U) /
                              static_cast<float>(steps - 1U);
             const float vp = view.value_38 + (view.value_3c - view.value_38) * tp;
-            const int px = left + static_cast<int>(tp * static_cast<float>(right - left));
-            const int py = bottom - static_cast<int>((vp - lo) / span *
+            const int px = left + raster::whole(tp * static_cast<float>(right - left));
+            const int py = bottom - raster::whole((vp - lo) / span *
                                                      static_cast<float>(bottom - top));
             canvas.line(px, py, x, y, kGood);
         }
@@ -1281,8 +1281,8 @@ void draw_texture_crop(Canvas& canvas, const ImagePreview& texture,
         const double angle = count == 0U ? 0.0 :
             (static_cast<double>(i) / static_cast<double>(count)) *
             6.283185307179586;
-        const int x = cx + static_cast<int>(std::cos(angle) * radius);
-        const int y = cy + static_cast<int>(std::sin(angle) * radius);
+        const int x = cx + raster::whole(std::cos(angle) * radius);
+        const int y = cy + raster::whole(std::sin(angle) * radius);
         canvas.line(cx, cy, x, y, kGood);
         canvas.circle(x, y, 28, kGood);
         canvas.text(x - 8, y - 5, std::to_string(i), raster::kLabel, 1);
@@ -1527,7 +1527,7 @@ ImagePreview render_binary_view(const InspectionDocument& inspection, std::strin
         const int x1 = std::max(x0 + 1, 10 + (kViewWidth - 20) * (i + 1) / std::max(1, n));
         const Rgb c{static_cast<std::uint8_t>(60 + 190 * e), static_cast<std::uint8_t>(200 - 120 * e),
                     static_cast<std::uint8_t>(120 + 60 * (1.0F - e))};
-        canvas.fill(x0, y + strip_h - static_cast<int>(e * (strip_h - 4)), x1, y + strip_h, c);
+        canvas.fill(x0, y + strip_h - raster::whole(e * (strip_h - 4)), x1, y + strip_h, c);
     }
     y += strip_h + 8;
     // Byte histogram (log scale).
@@ -1543,7 +1543,7 @@ ImagePreview render_binary_view(const InspectionDocument& inspection, std::strin
         const int x0 = 10 + (kViewWidth - 20) * b / 256;
         const int x1 = 10 + (kViewWidth - 20) * (b + 1) / 256;
         const Rgb c = (b >= 0x20 && b < 0x7F) ? kGood : raster::kDim;
-        canvas.fill(x0, y + hist_h - static_cast<int>(v * (hist_h - 4)), x1, y + hist_h, c);
+        canvas.fill(x0, y + hist_h - raster::whole(v * (hist_h - 4)), x1, y + hist_h, c);
     }
     y += hist_h + 10;
     // Parameter blocks (nearly all words are floats): a value grid instead of

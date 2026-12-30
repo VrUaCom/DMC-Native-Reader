@@ -151,8 +151,9 @@ void Canvas::line(int x0, int y0, int x1, int y1, Rgb c) {
 }
 
 void Canvas::circle(int cx, int cy, int radius, Rgb c) {
-    for (int y = -radius; y <= radius; ++y) {
-        for (int x = -radius; x <= radius; ++x) {
+    radius = std::min(radius, 20000);  // its square has to fit
+    for (int y = std::max(-radius, -cy); y <= std::min(radius, h_ - 1 - cy); ++y) {
+        for (int x = std::max(-radius, -cx); x <= std::min(radius, w_ - 1 - cx); ++x) {
             if (x * x + y * y <= radius * radius) put(cx + x, cy + y, c);
         }
     }

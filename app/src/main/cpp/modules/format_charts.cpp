@@ -66,8 +66,8 @@ ImagePreview render_number_table(const NumberTable& table) {
                 continue;
             }
             canvas.text(x, line, number(static_cast<double>(row[c])), row[c] == 0.0F ? raster::kDim : raster::kLabel, text);
-            const int room = first + static_cast<int>(c + 1U) * width - 12 - bar_x;
-            const int bar = largest[c] > 0.0F ? static_cast<int>(static_cast<float>(room) * std::sqrt(std::abs(row[c]) / largest[c])) : 0;
+            const int room = first + raster::whole(c + 1U) * width - 12 - bar_x;
+            const int bar = largest[c] > 0.0F ? raster::whole(static_cast<float>(room) * std::sqrt(std::abs(row[c]) / largest[c])) : 0;
             if (bar > 0) canvas.fill(bar_x, y + 2, bar_x + bar, y + height - 2, row[c] < 0.0F ? Rgb{200, 90, 90} : Rgb{90, 170, 110});
         }
     }
@@ -97,8 +97,8 @@ ImagePreview render_record_profile(std::string_view title, const std::vector<std
         const double step = (kRight - kLeft - 60.0) / static_cast<double>(words);
         for (std::size_t w = 0; w < record.size(); ++w) {
             if (!std::isfinite(record[w]) || record[w] == 0.0F || largest == 0.0F) continue;
-            const int x = kLeft + 56 + static_cast<int>(static_cast<double>(w) * step);
-            const int bar = std::max(2, static_cast<int>(static_cast<float>(height - 12) * std::abs(record[w]) / largest));
+            const int x = kLeft + 56 + raster::whole(static_cast<double>(w) * step);
+            const int bar = std::max(2, raster::whole(static_cast<float>(height - 12) * std::abs(record[w]) / largest));
             canvas.fill(x, base - bar, x + std::max(2, static_cast<int>(step) - 1), base, record[w] < 0.0F ? Rgb{200, 90, 90} : Rgb{120, 170, 230});
         }
     }
@@ -124,7 +124,7 @@ ImagePreview render_sound_bank_view(const std::vector<SoundSpan>& sounds) {
         char label[64];
         std::snprintf(label, sizeof label, "%3zu  %6.2f S  %5u HZ", i, sounds[i].seconds(), sounds[i].rate);
         canvas.text(kLeft + 4, y + (height - 7 * text) / 2, label, raster::kLabel, text);
-        const int bar = longest > 0.0 ? static_cast<int>((kRight - 8 - bar_x) * sounds[i].seconds() / longest) : 0;
+        const int bar = longest > 0.0 ? raster::whole((kRight - 8 - bar_x) * sounds[i].seconds() / longest) : 0;
         canvas.fill(bar_x, y + 3, bar_x + std::max(1, bar), y + height - 3, Rgb{120, 170, 230});
     }
     return canvas.take();
@@ -146,13 +146,13 @@ ImagePreview render_clips_view(const std::vector<ClipSpan>& clips) {
     int top = heading(canvas, "CUTSCENE CLIPS  " + std::to_string(clips.size()),
                       "FRAMES " + number(static_cast<double>(from)) + " TO " + number(static_cast<double>(to)) + ", 60 A SECOND",
                       motors ? "CONTROLLER RUMBLE: LARGE MOTOR ORANGE, SMALL MOTOR BLUE" : "");
-    const auto x_of = [&](float frame) { return kLeft + 8 + static_cast<int>(static_cast<float>(kRight - kLeft - 16) * std::clamp((frame - from) / span, 0.0F, 1.0F)); };
+    const auto x_of = [&](float frame) { return kLeft + 8 + raster::whole(static_cast<float>(kRight - kLeft - 16) * std::clamp((frame - from) / span, 0.0F, 1.0F)); };
     if (motors) {
         const int bottom = top + 300;
         canvas.fill(kLeft, top, kRight, bottom, raster::kPanel);
         float largest = 1.0F;
         for (const auto& clip : clips) for (const float v : clip.motor) largest = std::max(largest, v);
-        const auto y_of = [&](float v) { return bottom - 6 - static_cast<int>(280.0F * std::clamp(v / largest, 0.0F, 1.0F)); };
+        const auto y_of = [&](float v) { return bottom - 6 - raster::whole(280.0F * std::clamp(v / largest, 0.0F, 1.0F)); };
         for (const auto& clip : clips) {
             if (!clip.motors) continue;
             const int x0 = x_of(clip.from), x1 = std::max(x0 + 2, x_of(clip.to));

@@ -109,7 +109,7 @@ has "Phone as camera"; tap "Phone as camera"; look phone; has "Show a code"
 tap "Show a code"; look phone-code; has "The code to scan with the other phone"; has "The code works once"
 tap "Cancel"; look phone-end; has "Show a code"
 $ADB shell input keyevent BACK; sleep 2; look after-phone
-tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender; has "triangles"; has "Save .glb"
+tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender; has "1 object, 1 triangle"; has "SAVE .GLB"
 $ADB shell input keyevent BACK
 
 sleep 2; look before-camera

@@ -159,10 +159,13 @@ fs::path find(const fs::path& chosen) {
     return {};
 }
 
-bool open(const fs::path& program, const fs::path& folder, std::string* error, bool window) {
+bool open(const fs::path& program, const fs::path& given, std::string* error, bool window) {
     const auto fail = [error](std::string why) { if (error != nullptr) *error = std::move(why); return false; };
-    const fs::path script = folder / kScriptFile;
     std::error_code problem;
+    // Whole paths: Blender is started in that folder, where a short one leads elsewhere.
+    const fs::path folder = fs::absolute(given, problem);
+    if (problem) return fail("The folder for Blender is not there: " + problem.message());
+    const fs::path script = folder / kScriptFile;
     if (!is_program(program)) return fail("Blender was not found.");
     if (!fs::is_regular_file(script, problem)) return fail("The files for Blender are missing.");
 #if defined(_WIN32)

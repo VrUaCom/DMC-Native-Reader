@@ -141,8 +141,8 @@ ImagePreview render_camera(const demo::CameraAnim& anim, std::string_view name) 
     const float extent = std::max({max_x - min_x, max_z - min_z, 1.0F});
     const float scale = 900.0F / extent;
     const auto px = [&](const Vec3& p) {
-        return std::pair<int, int>{90 + static_cast<int>((p.x - min_x) * scale),
-                                   990 - static_cast<int>((p.z - min_z) * scale)};
+        return std::pair<int, int>{90 + raster::whole((p.x - min_x) * scale),
+                                   990 - raster::whole((p.z - min_z) * scale)};
     };
     for (std::size_t i = 0; i < poses.size(); i += std::max<std::size_t>(1U, poses.size() / 24U)) {
         const auto [ex, ey] = px(poses[i].eye);

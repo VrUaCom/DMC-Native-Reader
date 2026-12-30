@@ -263,8 +263,8 @@ ImagePreview render_plan(std::span<const Marker> markers, std::string_view title
     const float ox = static_cast<float>(left) + static_cast<float>(width - 32) * 0.5F;
     const float oy = static_cast<float>(top) + static_cast<float>(side) * 0.5F;
     const auto to_px = [&](const Vec3& p) {
-        return std::pair<int, int>{static_cast<int>(std::lround(ox + (p.x - cx) * world_to_px)),
-                                   static_cast<int>(std::lround(oy + (p.z - cz) * world_to_px))};
+        return std::pair<int, int>{raster::whole(std::round(ox + (p.x - cx) * world_to_px)),
+                                   raster::whole(std::round(oy + (p.z - cz) * world_to_px))};
     };
 
     // Grid: a 1-2-5 step giving about eight lines across.
@@ -324,8 +324,8 @@ ImagePreview render_plan(std::span<const Marker> markers, std::string_view title
                 // Heading about Y: 0 looks down +Z.
                 const float radians = m.heading_degrees * 3.14159265F / 180.0F;
                 const int length = 12 * label_scale;
-                canvas.line(px, py, px + static_cast<int>(std::lround(std::sin(radians) * length)),
-                            py + static_cast<int>(std::lround(std::cos(radians) * length)), color);
+                canvas.line(px, py, px + raster::whole(std::round(std::sin(radians) * length)),
+                            py + raster::whole(std::round(std::cos(radians) * length)), color);
             }
             canvas.text(px + 6 * label_scale, py - 3 * label_scale, std::to_string(m.record), color, label_scale);
             break;

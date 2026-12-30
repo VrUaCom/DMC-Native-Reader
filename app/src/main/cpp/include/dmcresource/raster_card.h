@@ -16,6 +16,12 @@
 // the format views (MOT curves, TSC scrolls, CLT chains, motion scripts) share.
 namespace dmcresource::raster {
 
+// A place in a picture as whole pixels, whatever the number: a damaged file
+// gives endless ones, and what follows adds to them.
+[[nodiscard]] constexpr int whole(double value) noexcept {
+    return value != value ? 0 : static_cast<int>(value < -100000.0 ? -100000.0 : value > 100000.0 ? 100000.0 : value);
+}
+
 struct Rgb final {
     std::uint8_t r{}, g{}, b{};
 };
