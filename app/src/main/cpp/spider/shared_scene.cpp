@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 
 namespace dmcresource::spider::shared_scene {
 namespace {
@@ -23,10 +24,11 @@ bool same(const Shown& a, const Shown& b) noexcept {
 
 void put(std::string* out, std::int64_t v) { *out += ' '; *out += std::to_string(v); }
 void put(std::string* out, float v) {
+    // to_chars for a real number needs a newer system than the Reader does.
     char text[48];
-    const auto r = std::to_chars(text, text + sizeof text, std::isfinite(v) ? static_cast<double>(v) : 0.0, std::chars_format::general, 7);
+    (void)std::snprintf(text, sizeof text, "%.7g", std::isfinite(v) ? static_cast<double>(v) : 0.0);
     *out += ' ';
-    out->append(text, r.ptr);
+    for (const char* c = text; *c != '\0'; ++c) *out += *c == ',' ? '.' : *c;  // some locales' point
 }
 
 bool whole(std::string_view* text, std::int64_t most, std::int64_t* out) noexcept {
