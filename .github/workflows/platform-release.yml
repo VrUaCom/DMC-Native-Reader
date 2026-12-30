@@ -267,7 +267,9 @@ jobs:
             local dir; dir="$(mktemp -d)"
             cp "$@" "$dir/"
             (cd "$dir" && sha256sum * | tee SHA256SUMS.txt)
-            gh release create "$tag" "$dir"/* --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
+            # Notes that say so make a release for testing: "Latest" stays where it is.
+            local kind=(); if grep -q "<!-- prerelease -->" "$notes"; then kind=(--prerelease); fi
+            gh release create "$tag" "$dir"/* ${kind[@]+"${kind[@]}"} --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
           }
           ls -R packages
           release "windows-v$version" "DMC Native Reader for Windows — v$version" packages/windows/*

@@ -1,15 +1,20 @@
-# DMC Native Reader for Android — v153 (2.0.0)
+# DMC Native Reader for iOS and iPadOS — v2.0.0 (unsigned)
 
-- **Package:** `com.dmcrengine.nativereader`, **ABI:** `arm64-v8a`, Android 8 or newer
-- **versionCode:** `153`, **versionName:** `2.0.0`
-- **Signing:** the repository's stable test signature, so it installs over earlier builds from this page. This is not a
-  Google Play release; Android asks to allow installs from the app you downloaded it with.
+<!-- prerelease -->
+**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
+
+iOS 16 or newer. **The `.ipa` carries no signature and does not install by itself**: sign it with your own Apple ID, for
+example with AltStore, SideStore or Sideloadly. With a free Apple ID it has to be signed again every 7 days.
+
+It is the Mac app's code with touch gestures.
 
 ## New in 2.0.0
 
 - **Every file says what it is**, in plain words, and Info explains what was read line by line.
 - **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
 - **Actions**: pick any action of a character; it plays with the effects the game starts in it. Dante and Vergil hold their weapons.
+- **The right motion for each action**: many actions showed another motion before, or none; Arachne's halves, Vergil's second
+  blade and Dante's legs while aiming move by their own.
 - **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
 - **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
   and no file or picture is sent to it.
@@ -24,7 +29,6 @@ no game files and does not change the ones you open. Not affiliated with Capcom.
 
 ## Checked
 
-Tests, the package check, and an Android 14 emulator with made files: opening, buttons, panels, camera, video, light scenes,
-turning a model with a finger. Gestures of several fingers are checked by a core test only, not yet on a phone.
+Run on iPhone and iPad simulators with made files. Not yet run on a real iPhone or iPad.
 
-The APK and its SHA-256 are produced by the repository's Android release workflow.
+`SHA256SUMS.txt` has the checksums. Built, installed and started by `.github/workflows/platform-release.yml`.

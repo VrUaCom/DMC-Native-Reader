@@ -99,7 +99,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG: already published, left as it is"
           else
-            gh release create "$TAG" "$APK" "$APK.sha256" \
+            KIND=(); if grep -q "<!-- prerelease -->" "$NOTES"; then KIND=(--prerelease); fi
+            gh release create "$TAG" "$APK" "$APK.sha256" ${KIND[@]+"${KIND[@]}"} \
               --title "DMC Native Reader for Android — ${NAME}" \
               --notes-file "$NOTES" \
               --target "$GITHUB_SHA"

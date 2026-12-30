@@ -1,19 +1,20 @@
-# DMC Native Reader for Windows — v2.0.0
+# DMC Native Reader for Android — v153 (2.0.0)
 
-Windows 10 (1809) or newer, x64.
+<!-- prerelease -->
+**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
 
-- **`…-setup.exe`**: installs for your account, no administrator needed; adds itself to "Open with" for `.pac`, `.mod`, `.scm`,
-  `.ptx`, `.dds`, `.mot`, `.lig` without taking them from another program. Removed in Windows' Settings → Apps.
-- **`…-portable.zip`**: unpack and run `DMC-Native-Reader.exe`.
-
-**The first start:** the installer has no paid certificate, so Windows SmartScreen warns about an unknown publisher.
-"More info" → "Run anyway" if you trust this page and the checksum matches.
+- **Package:** `com.dmcrengine.nativereader`, **ABI:** `arm64-v8a`, Android 8 or newer
+- **versionCode:** `153`, **versionName:** `2.0.0`
+- **Signing:** the repository's stable test signature, so it installs over earlier builds from this page. This is not a
+  Google Play release; Android asks to allow installs from the app you downloaded it with.
 
 ## New in 2.0.0
 
 - **Every file says what it is**, in plain words, and Info explains what was read line by line.
 - **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
 - **Actions**: pick any action of a character; it plays with the effects the game starts in it. Dante and Vergil hold their weapons.
+- **The right motion for each action**: many actions showed another motion before, or none; Arachne's halves, Vergil's second
+  blade and Dante's legs while aiming move by their own.
 - **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
 - **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
   and no file or picture is sent to it.
@@ -28,7 +29,7 @@ no game files and does not change the ones you open. Not affiliated with Capcom.
 
 ## Checked
 
-Tests on Windows, then a silent install, a start with a made model, and removal on GitHub's Windows machine. Not yet
-checked by hand on a PC with its own graphics card.
+Tests, the package check, and an Android 14 emulator with made files: opening, buttons, panels, camera, video, light scenes,
+turning a model with a finger. Gestures of several fingers are checked by a core test only, not yet on a phone.
 
-`SHA256SUMS.txt` has the checksums. Built, installed and started by `.github/workflows/platform-release.yml`.
+The APK and its SHA-256 are produced by the repository's Android release workflow.

@@ -1,15 +1,24 @@
-# DMC Native Reader for iOS and iPadOS — v2.0.0 (unsigned)
+# DMC Native Reader for Linux — v2.0.0
 
-iOS 16 or newer. **The `.ipa` carries no signature and does not install by itself**: sign it with your own Apple ID, for
-example with AltStore, SideStore or Sideloadly. With a free Apple ID it has to be signed again every 7 days.
+<!-- prerelease -->
+**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
 
-It is the Mac app's code with touch gestures.
+x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
+
+- **`.AppImage`**: make it executable and run it.
+- **`.deb`**: `sudo apt install ./DMC-Native-Reader-Linux-v2.0.0-x86_64.deb`; menu entry and file types included.
+- **`.tar.gz`**: unpack anywhere, `bin/dmc_native_reader_linux`.
+
+Opening files from the window uses `zenity` or `kdialog`; sound uses PipeWire, PulseAudio or ALSA tools.
+The command line tool is `dmc_native_reader_cli` (in the AppImage: `--cli`).
 
 ## New in 2.0.0
 
 - **Every file says what it is**, in plain words, and Info explains what was read line by line.
 - **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
 - **Actions**: pick any action of a character; it plays with the effects the game starts in it. Dante and Vergil hold their weapons.
+- **The right motion for each action**: many actions showed another motion before, or none; Arachne's halves, Vergil's second
+  blade and Dante's legs while aiming move by their own.
 - **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
 - **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
   and no file or picture is sent to it.
@@ -24,6 +33,7 @@ no game files and does not change the ones you open. Not affiliated with Capcom.
 
 ## Checked
 
-Run on iPhone and iPad simulators with made files. Not yet run on a real iPhone or iPad.
+Tests, then each package installed and started with a made model in clean Ubuntu 22.04, Debian 12 and Ubuntu 24.04. Not yet
+checked by hand on a PC with its own graphics card.
 
 `SHA256SUMS.txt` has the checksums. Built, installed and started by `.github/workflows/platform-release.yml`.
