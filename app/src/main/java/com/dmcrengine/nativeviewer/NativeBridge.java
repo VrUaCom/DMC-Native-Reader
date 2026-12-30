@@ -149,6 +149,10 @@ public final class NativeBridge {
     public static native NativeMenu soundMenu(long handle);
     /** Every effect of the loaded banks to play on the view (ids: rows; -1 stops). */
     public static native NativeMenu effectMenu(long handle);
+    /** Every action of the archive's scripts: number, length, motion, the effects it starts. */
+    public static native NativeMenu actionMenu(long handle);
+    /** Loads action row {@code id} of {@link #actionMenu}; the core's report. */
+    public static native String loadAction(long handle, int id);
     /** Plays effect row {@code id} of {@link #effectMenu} at the model's feet, looping; -1 stops. */
     public static native ActionOutcome playEffect(long handle, int id);
     public static native SoundPcm soundPcm(long handle, int index);

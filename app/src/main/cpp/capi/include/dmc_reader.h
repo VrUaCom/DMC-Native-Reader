@@ -768,6 +768,11 @@ void dmc_companion_free(dmc_companion* menu);
 /* An item chosen; a file it opens comes back in *opened (the caller's). */
 dmc_outcome dmc_run_companion_action(dmc_session* session, int id, dmc_session** opened);
 
+/* Every action of the archive's scripts (stage_actions action_menu): its
+ * number, length, motion and the effects it starts; dmc_load_action plays row
+ * `id` of it. */
+dmc_menu* dmc_action_menu(const dmc_session* session);
+char* dmc_load_action(dmc_session* session, int id);
 /* Every effect the view can play, and playing one (or stopping, id -1). */
 dmc_menu* dmc_effect_menu(const dmc_session* session);
 dmc_outcome dmc_play_effect(dmc_session* session, int id);

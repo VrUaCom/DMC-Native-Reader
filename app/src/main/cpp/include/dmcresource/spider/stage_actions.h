@@ -146,6 +146,12 @@ struct MarkerCard final {
 // the game's code that starts it is (effect_spawn_sites.h); "Stop" first while
 // one plays. Ids: the choice's index; -1 stops.
 [[nodiscard]] Menu effect_menu(const Session* session);
+// Every action of the archive's scripts: its number, length, the motion it
+// plays and the effects it starts; one whose motion is in a file that is not
+// loaded says which. play_action starts the row and answers like
+// load_scripted_motion.
+[[nodiscard]] Menu action_menu(const Session* session);
+[[nodiscard]] std::string play_action(Session* session, int id) noexcept;
 // Plays the picked one at the model's feet, again and again (or stops).
 [[nodiscard]] ActionOutcome play_effect(Session* session, int id) noexcept;
 

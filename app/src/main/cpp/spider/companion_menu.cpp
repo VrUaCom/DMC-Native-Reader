@@ -1,3 +1,4 @@
+#include "dmcresource/motion/motion_player.h"
 #include "dmcresource/spider/companion_menu.h"
 
 #include <cstdio>
@@ -182,6 +183,11 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     } else if (root && demo::is_demo(session) && session != nullptr && !session->children.empty()) {
         // A cutscene plays as its scene; its archive's files are one step away.
         add(menu.rows, Companion::BrowseCutscenePac, "Browse .PAC files\xE2\x80\xA6");
+    }
+    // Every action of its scripts, with the effects the action starts.
+    if (open) {
+        const auto count = motion::script_action_list(session).size();
+        if (count > 0U) add(menu.rows, Companion::Actions, "Actions (" + std::to_string(count) + ")\xE2\x80\xA6");
     }
     // Any effect of the banks loaded with the scene, played on its own.
     if (open && !effect_choices(session).empty()) {

@@ -1,3 +1,5 @@
+#include "dmcresource/motion/enemy_effects.h"
+#include "dmcresource/motion/action_effects.h"
 #include "dmcresource/spider/stage_actions.h"
 
 #include <algorithm>
@@ -371,6 +373,75 @@ Menu effect_menu(const Session* session) {
         menu.items.push_back({static_cast<int>(i), effect_title(choices[i])});
     }
     return menu;
+}
+
+namespace {
+
+// "V 764 / V 765, E 621": what an action starts, those the game picks from
+// joined with a stroke.
+std::string started_effects(const Session& session, const motion::ScriptActionEntry& entry) {
+    std::vector<std::string> names;
+    const auto add = [&names](char kind, std::uint16_t id, bool another) {
+        const std::string name = std::string(1, kind) + " " + std::to_string(id);
+        for (const auto& known : names) if (known.find(name) != std::string::npos) return;
+        if (another && !names.empty()) names.back() += " / " + name;
+        else names.push_back(name);
+    };
+    for (const auto& row : motion::action_effects_of(session.archive_name)) {
+        if (row.script_slot != entry.script_slot || row.bank != entry.bank || row.action != entry.action) continue;
+        if (!session.enemy_class.empty() && session.enemy_class != row.owner) continue;
+        add(row.kind, row.id, row.choices > 1U && row.choice > 0U);
+    }
+    for (const auto& event : motion::em000_command_events(session.enemy_class)) {
+        if (event.bank != entry.bank || event.action != entry.action) continue;
+        for (const auto& spawn : motion::em000_event_spawns())
+            if (spawn.code == event.code) add(spawn.kind, spawn.id, false);
+    }
+    std::string out;
+    for (std::size_t i = 0U; i < names.size() && i < 6U; ++i) out += (i == 0U ? "" : ", ") + names[i];
+    if (names.size() > 6U) out += " +" + std::to_string(names.size() - 6U);
+    return out;
+}
+
+}  // namespace
+
+Menu action_menu(const Session* session) {
+    Menu menu;
+    const auto list = motion::script_action_list(session);
+    menu.title = "Actions (" + std::to_string(list.size()) + "): what the scripts can play";
+    bool several = false;
+    for (const auto& entry : list) several = several || entry.script_index != list.front().script_index;
+    for (std::size_t i = 0U; i < list.size(); ++i) {
+        const auto& entry = list[i];
+        std::string label = several ? "S" + std::to_string(entry.script_slot) + " \xC2\xB7 " : std::string{};
+        label += std::to_string(entry.bank) + "/" + std::to_string(entry.action);
+        if (!entry.motion_index) {
+            label += " \xC2\xB7 motion " + std::to_string(entry.motion_id) + " is not loaded";
+            menu.items.push_back({static_cast<int>(i), std::move(label)});
+            continue;
+        }
+        if (const float frames = motion::motion_frames(session->motion_library[*entry.motion_index].bytes); frames > 0.0F) {
+            char seconds[32];
+            std::snprintf(seconds, sizeof(seconds), " \xC2\xB7 %.1f s", static_cast<double>(frames) / 60.0);
+            label += seconds;
+        }
+        if (entry.loops) label += " \xC2\xB7 loops";
+        label += " \xC2\xB7 motion " + std::to_string(entry.motion_id);
+        if (const auto effects = started_effects(*session, entry); !effects.empty()) label += " \xC2\xB7 \xE2\x9C\xA8 " + effects;
+        menu.items.push_back({static_cast<int>(i), std::move(label)});
+    }
+    return menu;
+}
+
+std::string play_action(Session* session, int id) noexcept {
+    try {
+        const auto list = motion::script_action_list(session);
+        if (id < 0 || static_cast<std::size_t>(id) >= list.size()) return "That action is not loaded any more";
+        const auto& entry = list[static_cast<std::size_t>(id)];
+        return motion::load_script_action(session, entry.script_index, entry.bank, entry.action).detail;
+    } catch (...) {
+        return {};
+    }
 }
 
 ActionOutcome play_effect(Session* session, int id) noexcept {

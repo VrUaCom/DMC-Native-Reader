@@ -234,6 +234,7 @@ final class ViewerModel: ObservableObject {
         actions = menu.rows
         moreActions = menu.more
         effects = isPicture ? [] : next.effectRows()
+        scriptActions = isPicture ? [] : next.actionRows()
         stopSound()
         shadowsHere = nil
         sounds = next.soundRows().rows
@@ -357,6 +358,16 @@ final class ViewerModel: ObservableObject {
         if !startMotion() { requestFrame() }
     }
 
+    /// Plays one action of the archive's scripts.
+    func playAction(_ row: MenuRow) {
+        guard let session else { return }
+        let report = session.loadAction(row.id)
+        if !report.isEmpty { message = report }
+        clock = dmc_playback_bind(session.handle)
+        activeCard = nil
+        if !startMotion() { requestFrame() }
+    }
+
     /// A motion file the user picked onto the model.
     func loadMotion(url: URL) {
         guard let session else { return }
@@ -446,6 +457,8 @@ final class ViewerModel: ObservableObject {
     @Published var commonEffectsName: String?
     var commonEffectsFolder: URL?
     @Published private(set) var effects: [MenuRow] = []
+    /// Every action of the archive's scripts.
+    @Published private(set) var scriptActions: [MenuRow] = []
 
     /// The five base rooms and what each keeps (RoomPresets.swift).
     let baseRooms = BaseRooms()
@@ -1018,6 +1031,7 @@ final class ViewerModel: ObservableObject {
         actions = menu.rows
         moreActions = menu.more
         effects = session.effectRows()
+        scriptActions = session.actionRows()
         requestFrame()
     }
 

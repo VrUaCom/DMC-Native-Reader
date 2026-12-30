@@ -1614,6 +1614,22 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_effectMenu(JNIEnv* env, jclass, jl
     } catch (...) { return nullptr; }
 }
 
+// Every action of the archive's scripts, and playing one: the report, as
+// loadLibraryMotionScript gives it.
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_actionMenu(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        return menu_object(env, stage_actions::action_menu(from_handle(handle)));
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_loadAction(JNIEnv* env, jclass, jlong handle, jint id) {
+    const SessionLock jni_lock{session_mutex()};
+    return new_utf(env, stage_actions::play_action(from_handle(handle), id).c_str());
+}
+
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_playEffect(JNIEnv* env, jclass, jlong handle, jint id) {
     const SessionLock jni_lock{session_mutex()};

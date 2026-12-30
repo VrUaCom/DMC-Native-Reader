@@ -2038,6 +2038,22 @@ dmc_menu* dmc_effect_menu(const dmc_session* session) {
     } catch (...) { return nullptr; }
 }
 
+dmc_menu* dmc_action_menu(const dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, actions::action_menu(core(session)));
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_load_action(dmc_session* session, int id) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(actions::play_action(core(session), id));
+    } catch (...) { return nullptr; }
+}
+
 dmc_outcome dmc_play_effect(dmc_session* session, int id) {
     try {
         const std::lock_guard lock{api_mutex()};

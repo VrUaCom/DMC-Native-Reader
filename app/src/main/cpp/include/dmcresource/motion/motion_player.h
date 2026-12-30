@@ -116,6 +116,8 @@ struct ScriptActionEntry final {
     bool loops{};
     std::optional<std::size_t> motion_index;
 };
+// Last frame of a motion file, 0 when it cannot be read.
+[[nodiscard]] float motion_frames(std::span<const std::uint8_t> mot) noexcept;
 [[nodiscard]] std::vector<ScriptActionEntry> script_action_list(const Session* session);
 [[nodiscard]] MotionLoadReport load_script_action(Session* session, std::size_t script_index, std::size_t bank,
                                                   std::size_t action) noexcept;

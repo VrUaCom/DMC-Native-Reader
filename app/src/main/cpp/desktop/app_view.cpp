@@ -792,13 +792,27 @@ std::vector<Row> App::model_rows() {
             const auto items = menu_rows(dmc_companion_get(menu, part));
             if (!items.empty()) rows.push_back(heading(title));
             for (const MenuRow& item : items) {
-                if (item.id == kEffects) continue;  // listed below
+                if (item.id == kEffects || item.id == kActions) continue;  // listed below
                 const auto [label, detail] = split_line(item.label);
                 rows.push_back(action(label, [this, id = item.id] { run_companion(id); }, detail));
             }
         }
         dmc_companion_free(menu);
     }
+    if (!picture_)
+        if (const auto actions = take_menu(dmc_action_menu(session_.get())); !actions.empty())
+            rows.push_back(action("Actions", [this] {
+                show_panel("Actions", [this] {
+                    std::vector<Row> out;
+                    if (!session_) return out;
+                    for (const MenuRow& item : take_menu(dmc_action_menu(session_.get())))
+                        out.push_back(action(split_line(item.label).first, [this, id = item.id] {
+                            active_card_ = -1;
+                            motion_loaded(take(dmc_load_action(session_.get(), id)));
+                        }, split_line(item.label).second));
+                    return out;
+                });
+            }, std::to_string(actions.size())));
     if (!picture_)
         if (const auto effects = take_menu(dmc_effect_menu(session_.get())); !effects.empty())
             rows.push_back(action("Effects", [this] {

@@ -62,6 +62,11 @@ struct ModelMenuItems: View {
         if !model.moreActions.isEmpty {
             Menu("Other actions") { ForEach(model.moreActions) { row in action(row) } }
         }
+        if !model.scriptActions.isEmpty {
+            Menu("Actions (\(model.scriptActions.count))") {
+                ForEach(model.scriptActions) { row in Button(row.label) { model.playAction(row) } }
+            }
+        }
         if !model.effects.isEmpty {
             Menu("Effects") {
                 ForEach(model.effects) { row in

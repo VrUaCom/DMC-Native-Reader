@@ -390,6 +390,17 @@ extension ReaderSession {
         takeString(dmc_load_scripted_motion(handle, script, motion)) ?? ""
     }
 
+    /// Every action of the archive's scripts, and playing one.
+    func actionRows() -> [MenuRow] {
+        guard let menu = dmc_action_menu(handle) else { return [] }
+        defer { dmc_menu_free(menu) }
+        return rows(of: menu)
+    }
+
+    func loadAction(_ id: Int) -> String {
+        takeString(dmc_load_action(handle, Int32(id))) ?? ""
+    }
+
     func loadMotion(name: String, bytes: Data) -> String {
         bytes.withUnsafeBytes { raw in
             takeString(dmc_load_motion(handle, name, raw.bindMemory(to: UInt8.self).baseAddress, raw.count)) ?? ""

@@ -1486,6 +1486,26 @@ public final class MainActivity extends Activity {
         });
     }
 
+    /** The core's list of every action of the archive's scripts; the picked one plays. */
+    private void chooseAction() {
+        if (session == 0) return;
+        showNativeMenu(NativeBridge.actionMenu(session), id -> {
+            renderView.pauseMotion();
+            final String report = NativeBridge.loadAction(session, id);
+            final boolean bound = NativeBridge.hasMotion(session);
+            selectedMotionIndex = -1;
+            selectedScriptIndex = -1;
+            refreshMotionStrip();
+            if (bound) renderView.startMotion();
+            else renderView.renderNow();
+            rebuildInfo(titleView.getText().toString());
+            if (report != null && !report.isEmpty()) {
+                if (!bound) notice(report, Toast.LENGTH_LONG);
+                setInfo(infoText + "\nACTION\n" + report + "\n");
+            }
+        });
+    }
+
     private void roomEffectsChoose() {
         roomEffectsChoose(0);
     }
@@ -4265,6 +4285,7 @@ public final class MainActivity extends Activity {
                 forgetStageConfig(openedStageSlot());
                 break;
             case CompanionMenu.EFFECTS: chooseEffect(); break;
+            case CompanionMenu.ACTIONS: chooseAction(); break;
             case CompanionMenu.ADD_MOD_PARTS: chooseAdditionalMods(); break;
             case CompanionMenu.COMPOSITE_PARTS: showCompositePartsDialog(); break;
             case CompanionMenu.PLACE_MOD_PART: showPlaceModPartDialog(); break;

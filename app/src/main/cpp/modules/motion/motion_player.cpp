@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <optional>
@@ -2523,6 +2524,14 @@ MotionLoadReport load_scripted_motion(Session* session,
                                       std::size_t script_index,
                                       std::size_t motion_index) noexcept {
     return load_scripted_impl(session, script_index, motion_index, std::nullopt);
+}
+
+float motion_frames(std::span<const std::uint8_t> mot) noexcept {
+    // Header +0x0C, the end frame every clip uses.
+    if (mot.size() < 0x1EU || mot[4] != 'M' || mot[5] != 'O' || mot[6] != 'T') return 0.0F;
+    float end = 0.0F;
+    std::memcpy(&end, mot.data() + 0x0CU, sizeof end);
+    return std::isfinite(end) && end > 0.0F && end < 100000.0F ? end : 0.0F;
 }
 
 std::vector<ScriptActionEntry> script_action_list(const Session* session) {

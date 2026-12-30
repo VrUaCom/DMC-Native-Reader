@@ -34,7 +34,7 @@ enum Companion : int {
     kStageEffects = 7, kAddModParts = 8, kCompositeParts = 9, kPlaceModPart = 10, kResetModPlacement = 11,
     kAttachPtx = 12, kStageMotion = 13, kStageTexture = 14, kStagePhysics = 15, kStageCloth = 16, kStageOther = 17,
     kStageConfig = 18, kStageConfigRemove = 20, kDiagnostics = 21, kPreflight = 34, kPhoneCamera = 36, kBlender = 37, kGameCamera = 33, kPhoto = 26, kVideo = 27, kCameraSettings = 28,
-    kEffects = 30, kRoom = 31, kSounds = 32, kSettings = 100, kGestures = 101, kRoomToggle = 102, kNextSpot = 103,
+    kEffects = 30, kActions = 38, kRoom = 31, kSounds = 32, kSettings = 100, kGestures = 101, kRoomToggle = 102, kNextSpot = 103,
 };
 
 constexpr int kPresets = DMC_BASE_ROOMS;

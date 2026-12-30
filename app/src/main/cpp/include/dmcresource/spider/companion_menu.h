@@ -67,6 +67,8 @@ enum class Companion : int {
     PhoneCamera = 36,
     // rows: what is open, in Blender (blender.h)
     Blender = 37,
+    // rows: every action of the archive's scripts (stage_actions.h action_menu)
+    Actions = 38,
 };
 
 // What only the shell knows.
