@@ -28,10 +28,18 @@ check("opened", said.startswith("ok: "))
 check(f"{len(meshes)} objects of {notes['objects']}", len(meshes) == notes["objects"])
 check(f"{sum(len(o.data.polygons) for o in meshes)} triangles of {notes['triangles']}", sum(len(o.data.polygons) for o in meshes) == notes["triangles"])
 check(f"{bones} bones of {notes['joints']}", bones == notes["joints"])
-images = [i for i in bpy.data.images if i.size[0] > 0]
+images = [i for i in bpy.data.images if i.size[0] > 0 and i.type == "IMAGE"]
 check(f"{len(images)} textures of {notes['textures']}", len(images) >= notes["textures"])
 scene = bpy.context.scene
 check(f"frames {scene.frame_start}..{scene.frame_end} at {scene.render.fps}", scene.frame_end == notes["frames"] - 1 and scene.render.fps == 60)
+
+
+for o in bpy.data.objects:
+    data = o.animation_data
+    if data is not None:
+        print("  ", o.type, o.name, "action:", data.action and data.action.name, "slot:", getattr(data, "action_slot", None),
+              "tracks:", [(t.name, t.mute, len(t.strips)) for t in data.nla_tracks])
+print("  actions:", [(a.name, tuple(a.frame_range)) for a in bpy.data.actions])
 
 
 def places(frame):
@@ -46,13 +54,18 @@ def places(frame):
     return out
 
 
-first, later = places(0), places(scene.frame_end // 2)
+for o in bpy.data.objects:
+    if o.type == "ARMATURE":
+        for frame in (0, scene.frame_end // 4):
+            scene.frame_set(frame)
+            print("  ", frame, [tuple(round(x, 3) for x in b.matrix.to_quaternion()) for b in list(o.pose.bones)[:5]])
+first, later = places(0), places(scene.frame_end // 4)
 height = max(p.z for p in first) - min(p.z for p in first)
 check(f"{height:.2f} m high, standing up", 0.5 < height < 4.0 and height > max(p.y for p in first) - min(p.y for p in first))
 moved = max((a - b).length for a, b in zip(first, later))
 check(f"the motion moves it by {moved:.3f} m", 0.01 < moved < 3.0)
 
-scene.frame_set(scene.frame_end // 2)
+scene.frame_set(scene.frame_end // 4)
 centre = sum(p.x for p in later) / len(later), sum(p.y for p in later) / len(later), sum(p.z for p in later) / len(later)
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
 scene.collection.objects.link(camera)

@@ -1,0 +1,32 @@
+# DMC Native Reader for macOS — v2.0.0
+
+macOS 13 or newer.
+
+- **`…-Apple-silicon.dmg`** for M1 and later, **`…-Intel.dmg`** for Intel Macs.
+- Open the image and drag the app to Applications.
+
+**The first start:** the app is not notarized by Apple (that needs a paid developer account), so macOS refuses it once.
+Open System Settings → Privacy & Security and press "Open Anyway", if you trust this page and the checksum matches.
+
+## New in 2.0.0
+
+- **Every file says what it is**, in plain words, and Info explains what was read line by line.
+- **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
+- **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
+- **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
+  and no file or picture is sent to it.
+- **Open in Blender**: a copy of the model with textures, skeleton and the motion that is on. On phones it is saved as `.glb`.
+- A [guide](https://github.com/VrUaCom/DMC-Native-Reader/blob/main/docs/guide/README.md) with pictures, in English and Ukrainian.
+- Damaged files: one that made earlier builds use up all memory now opens or is refused.
+
+## Your files
+
+The program reads files of your own copy of **Devil May Cry 3: Special Edition** (Devil May Cry HD Collection). It holds
+no game files and does not change the ones you open. Not affiliated with Capcom.
+
+## Checked
+
+Tests on both kinds of Mac, then copied from the disk image to Applications and started there with a file. Not yet checked by
+hand on a Mac.
+
+`SHA256SUMS.txt` has the checksums. Built, installed and started by `.github/workflows/platform-release.yml`.

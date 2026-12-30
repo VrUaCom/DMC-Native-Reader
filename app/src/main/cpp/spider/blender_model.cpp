@@ -430,6 +430,24 @@ try:
     scene.render.fps = 60
     scene.render.fps_base = 1.0
     bpy.ops.import_scene.gltf(filepath=os.path.join(here, handoff["model"]))
+    # The motion is what plays, whatever this version of Blender does with an
+    # imported one (some only put it aside as an NLA track).
+    for thing in bpy.data.objects:
+        data = thing.animation_data
+        if data is None:
+            continue
+        strips = [strip for track in data.nla_tracks for strip in track.strips if strip.action]
+        slot = None
+        if data.action is None and strips:
+            slot = getattr(strips[0], "action_slot", None)
+            data.action = strips[0].action
+        if data.action is not None and hasattr(data, "action_slot") and data.action_slot is None:
+            suitable = list(data.action_suitable_slots)
+            data.action_slot = slot if slot in suitable else suitable[0] if suitable else None
+        for track in data.nla_tracks:
+            track.mute = True
+            track.is_solo = False
+        data.use_nla = False
     if handoff["frames"] > 1:
         scene.frame_start = 0
         scene.frame_end = handoff["frames"] - 1

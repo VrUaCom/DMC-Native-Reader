@@ -48,3 +48,5 @@ On each device: install the package, then
 5. close and open the program again.
 
 Write down the system, the device, the package's SHA-256 and what did not work.
+
+The release notes wait in [release-notes](release-notes/README.md).
