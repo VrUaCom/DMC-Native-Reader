@@ -10,11 +10,14 @@ overflow of a signed number or similar.
 
 | Date | Samples | Damaged files | Found |
 | --- | --- | --- | --- |
-| 2026-12-30 | about 160 | several thousand, in 14 runs | two faults, both mended the same day |
+| 2026-12-30 | 154 | about 17 000 | three faults, all mended the same day |
 
 1. An item table with a place 10^36 away made the grid of the plan draw without end until memory was full. The grid now ends
    whatever the numbers (`light_scene_test`).
-2. A motion with an endless value overflowed a number while its chart was drawn. Lines and charts now keep to their picture.
+2. A motion with an endless value overflowed a number while its chart was drawn.
+3. The same in the picture of an effect. All drawings now turn numbers into pixels in one place that takes any (`raster::whole`).
+
+After the last of them, seven runs with 8 243 damaged files found nothing more.
 
 It does not show that a damaged file is *described* correctly, only that it does no harm. The samples come from the owner's copy
 of the game and are not in this repository.

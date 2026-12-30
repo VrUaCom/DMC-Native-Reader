@@ -35,7 +35,7 @@ devices by a person, and none is recorded. The owner decides the release.
 - **Blender.** The glTF file was read by a separate program of ours that follows the glTF rules: sizes, joints, weights, textures.
   The program itself compares the exported skeleton with the picture on the screen at three frames of every motion and writes a
   part without bones, and says so, when they differ. Blender 5.3.1 itself opens the sample robot in `.github/workflows/blender.yml`: started by the Reader with its
-  window on Linux and macOS, without one on Windows, where that machine has no graphics; objects, triangles, bones, textures,
+  window on Linux and macOS, without one on Windows, where a window did not open on that machine without graphics; objects, triangles, bones, textures,
   height and the motion agree.
 - **Damaged files.** See [ROBUSTNESS.md](ROBUSTNESS.md).
 
