@@ -187,6 +187,39 @@ P
     settings room-second-start; has "Base room 2: st001.pac"
 fi
 
+# The link of "Phone as camera": the app asks, joins, and shares its camera. A
+# stand-in for the other device's Reader answers on this machine (10.0.2.2 there).
+KEY=0123456789abcdef0123456789abcdef
+python3 - > /tmp/joined.txt 2>&1 <<'P' &
+import http.server, time
+KEY = "0123456789abcdef0123456789abcdef"
+class Other(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    begun = None
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        if self.path == f"/k/{KEY}/join":
+            Other.begun, answer = time.time(), KEY[::-1]
+            print("join", repr(body), flush=True)
+        elif self.path == f"/s/{KEY[::-1]}" and time.time() - Other.begun < 8:
+            answer = "asking\n"
+        else:
+            answer = "on\nS 1 1 0 0 -1 -1 else.pac\nT 1 1 0 0\nC 1 1 0 10 20 -300 0.5 -0.2 1 0 0\n"
+            if body.count("\n") > 3: print("scene", repr(body), flush=True)
+        self.send_response(200); self.send_header("Content-Length", str(len(answer))); self.end_headers(); self.wfile.write(answer.encode())
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("0.0.0.0", 8765), Other).serve_forever()
+P
+OTHER=$!
+open_file "$ARCHIVE" application/vnd.dmc.pac
+$ADB shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "dmcreader://join/10.0.2.2:8765/k/$KEY" >/dev/null 2>&1; sleep 4
+look join; has "Share a scene"; has "10.0.2.2"
+tap "Join"; look joining; has "Press Allow on the other screen"
+sleep 8; look joined; has "Walking with ARCore"
+tap "Not now"; look shared; has "else.pac"; has "Fingers"
+kill "$OTHER"
+if grep -q "^join 'R1" /tmp/joined.txt && grep -q "^scene 'R1.*nC " /tmp/joined.txt; then echo "ok   the scene is shared"; else echo "FAIL: nothing shared"; head -5 /tmp/joined.txt; failures=$((failures + 1)); fi
+
 if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
 echo "== result: $failures failure(s)"
 [ "$failures" -eq 0 ]
