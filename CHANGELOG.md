@@ -4,6 +4,7 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## 2.0.2 — for testing
 
+- Android v156: the APK carries the licence texts of its third-party components (`assets/licenses`); the program is that of v155;
 - enemies and bosses: 345 of their actions show effects, 184 before; Lady's pistols flash and shoot, her launcher fires;
 - shots, rockets and cartridges fly with their effects;
 - an effect points where the game points it, and stays where it started unless it goes along;
