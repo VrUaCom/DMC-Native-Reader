@@ -367,7 +367,7 @@ std::span<const char* const> class_event_names(const Session* session) noexcept 
 
 bool trigger_class_event(Session* session, std::size_t index) noexcept {
     if (session == nullptr || index >= class_event_names(session).size()) return false;
-    if (session->script_effect_bridge.step != em000_bridge_step) return false;
+    if (!sin_family_bridge(session)) return false;
     const auto* profile = profile_of(session);
     const auto action = current_script_action(session);
     if (profile == nullptr || !action.has_value() || action->script_slot != profile->script_slot) return false;

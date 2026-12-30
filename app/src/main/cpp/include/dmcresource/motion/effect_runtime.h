@@ -384,6 +384,8 @@ private:
 
 // Select the first matching generic profile provider. Unknown profiles remain
 // effect-free; no archive-name/MOT/effect-name guess is allowed.
+// The sin family's own event bridge runs (alone or beside action_effects).
+[[nodiscard]] bool sin_family_bridge(const dmcresource::Session* session) noexcept;
 [[nodiscard]] bool install_effect_bindings(
     dmcresource::Session* session) noexcept;
 

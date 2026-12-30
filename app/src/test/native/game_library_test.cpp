@@ -65,6 +65,10 @@ int main() {
     // A companion of its own stage asks for nothing but the common effects.
     assert(library.companions("st001_effect.pac").size() == 1U);
     assert(library.companions("static_effect.pac").empty());
+    // An enemy that takes effects from another one's archive.
+    const auto abyss = library.companions("EM006.pac");
+    assert(!abyss.empty() && abyss.front().role == "lender" && abyss.front().file == "em000.pac");
+    assert(library.companions("em034.pac").size() == 1U);
 
     GameLibrary full;
     for (std::size_t i = 0; i + 1U < GameLibrary::max_files; ++i) assert(full.add("f" + std::to_string(i), "", ""));

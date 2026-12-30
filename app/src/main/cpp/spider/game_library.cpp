@@ -5,6 +5,7 @@
 
 #include "dmcresource/motion/part_attachment.h"
 #include "dmcresource/stage_markers.h"
+#include "dmcresource/stage_room.h"
 
 namespace dmcresource::spider {
 namespace {
@@ -131,6 +132,7 @@ std::vector<LibraryCompanion> GameLibrary::companions(std::string_view opened, s
             want("sounds", stage->sounds, "Stage sounds", true);
         }
     }
+    if (const auto lender = stage_room::effect_lender(opened); !lender.empty()) want("lender", std::string(lender), "Effects this enemy borrows", true);
     if (lowered(opened) != kCommonEffects) want("common", std::string(kCommonEffects), "Common effects", true);
     return out;
 }

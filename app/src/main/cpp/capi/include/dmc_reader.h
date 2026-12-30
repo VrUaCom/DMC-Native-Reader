@@ -654,6 +654,10 @@ void dmc_room_effects_clear(int slot);
  * not replace it. The core's detail, NULL when refused. */
 char* dmc_common_effects_load(const char* name, const uint8_t* bytes, size_t size);
 void dmc_common_effects_clear(void);
+/* The archive of another enemy whose effects the opened one starts too (role
+ * "lender" of dmc_library_companions): kept until the next one, used only for
+ * the archives that borrow from it. The core's detail, NULL when refused. */
+char* dmc_lender_effects_load(const char* name, const uint8_t* bytes, size_t size);
 
 /* A stNNNcfg.pac (or one member) as slot `slot`'s configuration. */
 dmc_outcome dmc_stage_config_load(const char* name, const uint8_t* bytes, size_t size, int slot);
@@ -1219,7 +1223,7 @@ char* dmc_library_group_title(int group);
 dmc_strings* dmc_library_group(const dmc_library* library, int group);
 /* What comes with the archive `opened`, found or not: a
  * "role\tfile\tlabel\tstart\thandle" line each. Roles: weapon, motions, dt,
- * effects, config, sounds, common; start 1: added as the file opens; the
+ * effects, config, sounds, lender, common; start 1: added as the file opens; the
  * handle is empty when the library has no such file. */
 dmc_strings* dmc_library_companions(const dmc_library* library, const char* opened, const char* near_folder);
 /* An opened character's kit in menu order, with what is put on (`loaded`: file

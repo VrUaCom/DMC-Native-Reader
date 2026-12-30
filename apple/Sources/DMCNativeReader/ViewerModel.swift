@@ -144,6 +144,7 @@ final class ViewerModel: ObservableObject {
                 self.show(opened)
                 // An opened stage brings its own effect bank and configuration from beside it.
                 self.findCommonEffects(near: url)
+                self.findLenderEffects(name: name)
                 if opened.openedAs == .stage {
                     self.findStageArchives(near: url, stage: name, slot: 1, effects: true, config: true, sounds: true)
                     self.stageSounds = Self.soundRows(slot: 1)

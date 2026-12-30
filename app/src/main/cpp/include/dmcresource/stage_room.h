@@ -251,6 +251,17 @@ void set_sound_host(StageSlot slot, std::shared_ptr<const SoundHost> host) noexc
 void set_common_effect_host(std::shared_ptr<const Session> host) noexcept;
 [[nodiscard]] std::shared_ptr<const Session> common_effect_host() noexcept;
 
+// Some enemies start effects whose records lie in another enemy's archive
+// (the game keeps one table of all the banks loaded): that archive's file
+// name, "" for the ones that need none.
+[[nodiscard]] std::string_view effect_lender(std::string_view opened) noexcept;
+// The effect banks of a whole enemy archive, for the ones that borrow from it.
+[[nodiscard]] std::shared_ptr<Session> make_lender_host(std::string_view name, const std::uint8_t* bytes,
+                                                        std::size_t size) noexcept;
+void set_lender_host(std::shared_ptr<const Session> host) noexcept;
+// The lender loaded, when it is the one `opened` borrows from.
+[[nodiscard]] std::shared_ptr<const Session> lender_host(std::string_view opened) noexcept;
+
 // The "# GAME" sets with a model that stand in the room, intact or broken
 // (their order in the layout): DUMMY sets never; a STAY set whose "# SET"
 // comment says broken (Shift-JIS 壊れ) in the broken state only, instead of

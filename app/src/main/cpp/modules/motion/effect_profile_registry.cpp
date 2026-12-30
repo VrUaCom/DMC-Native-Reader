@@ -220,6 +220,21 @@ std::span<const EffectProfileProvider> effect_profile_providers() noexcept {
     return kProviders;
 }
 
+namespace {
+void both_step(dmcresource::Session* session, float frame) noexcept {
+    em000_bridge_step(session, frame);
+    action_effects_step(session, frame);
+}
+void both_reset(dmcresource::Session* session) noexcept {
+    em000_bridge_reset(session);
+    action_effects_reset(session);
+}
+}  // namespace
+
+bool sin_family_bridge(const dmcresource::Session* session) noexcept {
+    return session != nullptr && (session->script_effect_bridge.step == em000_bridge_step || session->script_effect_bridge.step == both_step);
+}
+
 bool install_effect_bindings(dmcresource::Session* session) noexcept {
     if (session == nullptr) return false;
 
@@ -245,6 +260,15 @@ bool install_effect_bindings(dmcresource::Session* session) noexcept {
         if (uses_event_handler_bridge(provider.profile_id)) {
             session->script_effect_bridge.step = em000_bridge_step;
             session->script_effect_bridge.reset = em000_bridge_reset;
+        }
+        // What the class was seen to start beside its profile (action_effects.h).
+        try {
+            if (action_effects_match(session) && install_action_effects(session, bindings)) {
+                session->script_effect_bridge.step = uses_event_handler_bridge(provider.profile_id) ? both_step : action_effects_step;
+                session->script_effect_bridge.reset = uses_event_handler_bridge(provider.profile_id) ? both_reset : action_effects_reset;
+                return true;
+            }
+        } catch (...) {
         }
         return set_script_effect_bindings(session, bindings);
     }

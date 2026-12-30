@@ -267,6 +267,8 @@ struct Session {
     // many times the action started over; and, when the archive showed one
     // model alone, its slot.
     float action_effect_frame{-1.0F};
+    // Where the character stood when each effect in flight was let go (action_effects.h ShotEffect).
+    std::vector<std::pair<std::uint32_t, Matrix4>> shot_places;
     std::uint32_t action_effect_round{};
     std::optional<std::uint32_t> single_model_slot;
 

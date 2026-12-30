@@ -11,20 +11,48 @@ fought by themselves or were put into their states by number; Dante was moved by
 Every start of an effect was noted: the action (script slot, bank, action), its motion frame, the effect's kind and number, and the
 matrix it was put on, which is then the matrix of a known joint or keeps still to one.
 
-A row is kept when the start was seen at least twice, at the same frame of the action (or at a steady interval), at the same place, and
-in at least 30 of 100 times the action got that far.
+A row is kept when the start was seen at least twice, at the same frame of the action (or at up to five set frames, or at a steady
+interval), at the same place, and in at least 30 of 100 times the action got that far (14 when it was seen six times or more). What the
+class starts by chance (two rows) is shown at even steps of the average length.
 
 | | Frames run | Actions seen | Rows |
 | --- | --- | --- | --- |
-| Enemies and bosses (24 archives) | 3 176 743 | 574 | 258 |
-| Dante with ten weapons | 1 564 989 | 234 | 116 |
-| Vergil with three weapons | 480 000 | 56 | 40 |
+| Enemies and bosses (24 archives) | 5 837 817 | 953 | 661 |
+| Dante with ten weapons | 1 991 223 | 234 | 125 |
+| Vergil with three weapons | 709 035 | 56 | 42 |
 
-Left out, on purpose: seen once (284), at any time of the action (149), only sometimes (142), at no fixed place (93), started by flying
-shots and spent cartridges, which move by code of their own.
+What enemies let fly adds 401 rows of its own (`shot_effects.inc`), below.
+
+Left out, on purpose: seen once (434), only sometimes (203), at no fixed place (87), at any time of the action (68).
 
 Two checks that the run is the game's own: the places of Agni and Rudra on Dante's back came out as the numbers already read from the
 record table, to the hundredth; Dante's hand in Cerberus's action 4 / 3 at frame 45 is where the Reader puts it, to a tenth of a unit.
+
+## How an effect takes its place (corrected for 2.0.2)
+
+An effect has a matrix of its own and may be given a parent's: **own × parent**. The own one is what the class puts before the joint's.
+Leaving it out had Lady's muzzle flash point up from the hand: the class turns it by 90° and moves it 31.3 along the pistol (0x14008C060).
+
+- parent at `+0xC8`, taken by `+0xD4`: used once at the first update, then let go (0x1402E7F60): the effect stays where it started;
+- parent at `+0xC0`, taken by `+0xD8`: read every frame (0x1402E7DE0): the effect goes along.
+
+## What flies
+
+A shot, a rocket, a spent cartridge is an object with code of its own, and carries effects. The way of each was written down frame by
+frame, beside the character as it stood at the start, with a target straight ahead (above or below it for the actions of Lady that aim
+up or down). The Reader shows the effects on that way; it does not aim, and what the shot does on hitting something is left out.
+
+## Lady (`em034.pac`, class CEm034)
+
+- the flash of the pistols V464 sits on slots 21 and 22, node 0, at frames 4, 25 and 44 of 3/13–15, 20–22, 27–29, 34–36;
+- a bullet V463 flies 35 units a tick, a cartridge E745 falls beside it; the rocket launcher's V377 and V543 go with 4/3–5;
+- script 13 (Kalina Ann) runs together with script 12 under the same bank and action; played alone it left the launcher in the air.
+
+## Enemies that borrow
+
+The game keeps one table of all effect banks loaded. `em006.pac` and `em007.pac` start effects whose records are in `em000.pac`,
+`em000.pac` one of `em007.pac`, `em021.pac` some of `em017.pac`. The Reader takes them when that archive is in the same or the game folder.
+The classes of `em006`, `em007` count the slots of `em000.pac`; their motion groups are 0 → slot 9, 3 → slot 10, and 0 → slot 5.
 
 ## Where the effects are
 
@@ -102,10 +130,12 @@ actions seen, for Vergil's 25: `modules/motion/action_starts.inc`.
 
 ## Not known, not shown
 
-- shots in flight, what they leave behind, and hits;
+- the models of most shots (their effects are shown), what they do on hitting;
+- `em023.pac`: its effects keep to no fixed place; V947 and V958 of `em026.pac` are in none of the archives read;
+- motions 106–109 of Greed (CEm005) are not in `em000.pac`, so the effects of those actions do not show;
 - effects of Lady and Bob as players, of the devil trigger forms and of the style Doppelganger;
 - one action running on into the next by itself: a script without the end flag goes on at the motion's end (opcode 0, byte 4, bit 0;
   0x140059B59). The Reader names the motion that follows; each of them is an action of the list;
-- actions never reached in the runs; Jester, the Fallen, the chess pieces and Abyss were reached the least;
+- actions never reached in the runs;
 - the speed and pull of an E (it stays where it starts), its random spread;
 - a comparison with the running game by eye.

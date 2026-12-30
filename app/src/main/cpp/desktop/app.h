@@ -167,6 +167,7 @@ private:
     void index_game_folder();
     void set_game_folder(const fs::path& folder);
     void find_common_effects();
+    void find_lender_effects(const std::string& name);
     void find_stage_archives(const std::string& stage, int slot, bool effects, bool config, bool sounds);
 
     // Character: kit, looks, parts

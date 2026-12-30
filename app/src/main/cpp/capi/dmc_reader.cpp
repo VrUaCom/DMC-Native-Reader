@@ -1850,6 +1850,17 @@ char* dmc_common_effects_load(const char* name, const uint8_t* bytes, size_t siz
     } catch (...) { return nullptr; }
 }
 
+char* dmc_lender_effects_load(const char* name, const uint8_t* bytes, size_t size) {
+    try {
+        auto host = dmcresource::stage_room::make_lender_host(text_or_empty(name), bytes, size);
+        if (!host) return nullptr;
+        std::size_t records = 0U;
+        for (const auto& bank : host->effect_banks) records += bank.bank.records.size();
+        dmcresource::stage_room::set_lender_host(std::move(host));
+        return copy_string(std::to_string(records) + " effect records");
+    } catch (...) { return nullptr; }
+}
+
 void dmc_common_effects_clear(void) { dmcresource::stage_room::set_common_effect_host(nullptr); }
 
 dmc_outcome dmc_stage_config_load(const char* name, const uint8_t* bytes, size_t size, int slot) {

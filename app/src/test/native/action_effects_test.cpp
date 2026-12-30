@@ -72,8 +72,41 @@ int main() {
         assert(!(row.kind == 'E' && row.id == 272U));  // the shadow is not an action's effect
     }
     for (const auto& o : offsets) for (const float v : o) assert(std::isfinite(v));
-    // The sin family and Lady keep the profiles they have.
-    assert(action_effects_of("em034.pac").empty() && action_effects_of("em006.pac").empty());
+    // Lady's pistols: a flash at each of the shots of one action, turned and
+    // moved to the barrel by what her class puts before the gun's own matrix.
+    std::set<unsigned> flashes;
+    for (const auto& row : action_effects_of("em034.pac")) {
+        if (row.script_slot != 12U || row.bank != 3U || row.action != 13U || row.kind != 'V' || row.id != 464U) continue;
+        assert(row.part_slot == 21U && row.joint == 0U && !row.follows && row.offset >= 0);
+        const auto& o = offsets[static_cast<std::size_t>(row.offset)];
+        assert(std::fabs(o[2] - 1.0F) < 0.01F && std::fabs(o[6] + 1.0F) < 0.01F && o[9] < -31.0F && o[9] > -32.0F);
+        flashes.insert(row.frame);
+    }
+    assert(flashes.size() == 3U);
+
+    // ---- what flies ----
+    const auto shots = shot_effects();
+    const auto keys = shot_keys();
+    assert(shots.size() > 100U);
+    std::size_t used = 0U;
+    bool bullet = false;
+    for (const auto& shot : shots) {
+        assert(shot.owner.starts_with("CEm") && shot.count > 0U && shot.first + shot.count <= keys.size());
+        used += shot.count;
+        const auto way = keys.subspan(shot.first, shot.count);
+        assert(way.front().tick == 0 && static_cast<unsigned>(way.back().tick) == shot.length);
+        for (std::size_t i = 1U; i < way.size(); ++i) assert(way[i].tick > way[i - 1U].tick);
+        assert(shot_place(shot, -1.0F) == way.front().at && shot_place(shot, 1.0e6F) == way.back().at);
+        for (const float v : shot.turn) assert(std::isfinite(v));
+        if (shot.stem == "em034" && shot.kind == 'V' && shot.id == 463U && shot.length > 20U) {
+            // Lady's bullet flies ahead of her, 35 units a tick.
+            const auto from = shot_place(shot, 0.0F), to = shot_place(shot, 10.0F);
+            const float d = std::hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            assert(d > 330.0F && d < 370.0F);
+            bullet = bullet || to[2] - from[2] > 300.0F;
+        }
+    }
+    assert(used == keys.size() && bullet);
     // Dante in any of his coats; the pistols' flash sits at the hands.
     const auto dante = action_effects_of("pl000.pac");
     assert(!dante.empty() && action_effects_of("PL013.PAC").data() == dante.data());

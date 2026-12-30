@@ -115,6 +115,16 @@ extension ViewerModel {
         loadCommonEffects(url: file)
     }
 
+    /// Another enemy's archive this one takes effects from, when it is at hand.
+    func findLenderEffects(name: String) {
+        guard let file = companions(of: name).first(where: { $0.role == "lender" })?.url,
+              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+        let detail = data.withUnsafeBytes { raw in
+            takeString(dmc_lender_effects_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
+        }
+        if detail != nil { refreshAfterChange() }
+    }
+
     func loadCommonEffects(url: URL) {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
         let detail = data.withUnsafeBytes { raw in

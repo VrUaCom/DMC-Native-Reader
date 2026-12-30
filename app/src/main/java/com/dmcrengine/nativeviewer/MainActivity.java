@@ -1758,6 +1758,28 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    /** Another enemy's archive this one takes effects from, when the game folder has it. */
+    private void findLenderEffects(Uri opened) {
+        if (gameFolder() == null) return;
+        final String name = displayName(opened);
+        roomWork.execute(() -> {
+            final Uri lender = companion(gameCompanions(opened, name), "lender");
+            if (lender == null) return;
+            final File copy = new File(getCacheDir(), "lender_effects.part");
+            String detail = null;
+            if (copyDocument(lender, copy)) {
+                try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                    detail = NativeBridge.loadLenderEffects(pfd.getFd(), displayName(lender));
+                } catch (Exception ignored) {
+                    // The enemy keeps the effects it has itself.
+                }
+            }
+            //noinspection ResultOfMethodCallIgnored
+            copy.delete();
+            if (detail != null) runOnUiThread(() -> renderView.refreshRoom());
+        });
+    }
+
     private void chooseCommonEffects(Uri uri) {
         final String name = displayName(uri);
         roomWork.execute(() -> {
@@ -6102,6 +6124,7 @@ public final class MainActivity extends Activity {
             renderView.postDelayed(shown, 15000);
         }
         if (!describe && assembledPacUri != null) addStartingKit(uri);
+        if (!describe && assembledPacUri != null) findLenderEffects(uri);
         if (describe && !closedDialogPending) showClosedDialog(null, uri);
     }
 

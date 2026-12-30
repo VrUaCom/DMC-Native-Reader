@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <utility>
 
 #include "dmcresource/archive_entry.h"
 #include "dmcresource/effect_host.h"
@@ -407,6 +408,7 @@ std::uint64_t g_collision_revision = 0U;
 std::array<std::shared_ptr<const Session>, 2> g_effect_host;
 std::array<std::shared_ptr<const SoundHost>, 2> g_sound_host;
 std::shared_ptr<const Session> g_common_effect_host;
+std::shared_ptr<const Session> g_lender_host;
 std::atomic<int> g_active_slot{0};
 
 }  // namespace
@@ -1168,6 +1170,59 @@ void set_common_effect_host(std::shared_ptr<const Session> host) noexcept {
 std::shared_ptr<const Session> common_effect_host() noexcept {
     const std::lock_guard lock{g_mutex};
     return g_common_effect_host;
+}
+
+namespace {
+[[nodiscard]] std::string plain_name(std::string_view name) {
+    const auto slash = name.find_last_of("/\\");
+    if (slash != std::string_view::npos) name.remove_prefix(slash + 1U);
+    std::string out{name};
+    for (char& c : out) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    return out;
+}
+}  // namespace
+
+std::string_view effect_lender(std::string_view opened) noexcept {
+    // Whose records the classes ask for (docs/research/dmc3-action-effects-v200.md).
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kLenders{{
+        {"em000.pac", "em007.pac"}, {"em006.pac", "em000.pac"}, {"em007.pac", "em000.pac"}, {"em021.pac", "em017.pac"}}};
+    try {
+        const std::string name = plain_name(opened);
+        for (const auto& [borrower, lender] : kLenders) if (borrower == name) return lender;
+    } catch (...) {
+    }
+    return {};
+}
+
+std::shared_ptr<Session> make_lender_host(std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
+    try {
+        if (bytes == nullptr || size == 0U) return nullptr;
+        const auto archive = open_session(name, bytes, size);
+        if (!archive) return nullptr;
+        auto host = std::make_shared<Session>();
+        host->archive_name = plain_name(name);
+        std::uint32_t slot = 0U;
+        for (const auto& child : archive->children) {
+            ++slot;
+            if (!effect_bank::looks_like_bank(child.source_bytes)) continue;
+            auto loaded = load_effect_bank(std::make_shared<std::vector<std::uint8_t>>(child.source_bytes), slot);
+            if (loaded && !loaded->bank.records.empty()) host->effect_banks.push_back(std::move(*loaded));
+        }
+        return host->effect_banks.empty() ? nullptr : host;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void set_lender_host(std::shared_ptr<const Session> host) noexcept {
+    const std::lock_guard lock{g_mutex};
+    g_lender_host = std::move(host);
+}
+
+std::shared_ptr<const Session> lender_host(std::string_view opened) noexcept {
+    const auto lender = effect_lender(opened);
+    const std::lock_guard lock{g_mutex};
+    return !lender.empty() && g_lender_host != nullptr && g_lender_host->archive_name == lender ? g_lender_host : nullptr;
 }
 
 void set_effect_host(std::shared_ptr<const Session> host) noexcept { set_effect_host(active_slot(), std::move(host)); }

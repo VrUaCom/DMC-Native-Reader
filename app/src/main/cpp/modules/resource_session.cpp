@@ -1158,6 +1158,7 @@ struct PreparedView final {
     HierarchyOverlay stage_hierarchy;
     std::shared_ptr<const Session> effect_host;  // keeps the stage bank's textures alive
     std::shared_ptr<const Session> common_host;  // and the common bank's
+    std::shared_ptr<const Session> lender_host;  // and the archive's this one borrows from
     std::shared_ptr<const stage_room::Room> room;
     // The stage configuration drawn over the room or stage scene, and its lines.
     std::shared_ptr<const stage_markers::StageConfig> stage_config;
@@ -1780,6 +1781,7 @@ bool collect_effect_children(
         set_effect_view_basis(out->view.yaw_radians, out->view.pitch_radians);
         std::vector<ViewState::EffectSprite> staged;
         const auto common = stage_room::common_effect_host();
+        const auto lender = stage_room::lender_host(session.archive_name);
         // One effect that cannot be drawn leaves the others.
         for (const auto& instance : session.effect_runtime->presentation_instances()) {
             const auto& source = instance.source;
@@ -1787,17 +1789,19 @@ bool collect_effect_children(
             const std::size_t before = staged.size();
             const Session* host = &session;
             std::uint32_t slot = source.resource_slot;
-            if (slot == motion::kCommonEffectSlot) {
-                // From the common bank (static_effect.pac).
+            if (slot == motion::kCommonEffectSlot || slot == motion::kLenderEffectSlot) {
+                // From the common bank (static_effect.pac), or another enemy's.
+                const auto& from = slot == motion::kLenderEffectSlot ? lender : common;
                 host = nullptr;
-                for (std::size_t i = 0U; common != nullptr && i < common->effect_banks.size() && host == nullptr; ++i) {
-                    slot = common->effect_banks[i].resource_slot;
-                    if (find_effect_record(*common, source.effect_kind, static_cast<std::uint16_t>(source.effect_id), slot) != nullptr) {
-                        host = common.get();
+                for (std::size_t i = 0U; from != nullptr && i < from->effect_banks.size() && host == nullptr; ++i) {
+                    slot = from->effect_banks[i].resource_slot;
+                    if (find_effect_record(*from, source.effect_kind, static_cast<std::uint16_t>(source.effect_id), slot) != nullptr) {
+                        host = from.get();
                     }
                 }
                 if (host == nullptr) continue;
                 out->common_host = common;
+                out->lender_host = lender;
             }
             bool drawn = true;
             if (!source.children.empty()) {

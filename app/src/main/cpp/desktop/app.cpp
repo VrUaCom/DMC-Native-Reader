@@ -175,6 +175,7 @@ void App::open(const fs::path& path) {
     look_beside(path.parent_path());
     load_kit();
     find_common_effects();
+    find_lender_effects(name);
     if (result.opened_as == DMC_OPENED_STAGE) {
         find_stage_archives(name, 1, true, true, true);
         reset_view();
@@ -391,6 +392,19 @@ void App::find_common_effects() {
         common_effects_ = name;
         common_folder_ = file.parent_path();
         refresh_after_change();
+    }
+}
+
+// Another enemy's archive this one takes effects from, when it is at hand.
+void App::find_lender_effects(const std::string& name) {
+    for (const Companion& item : companions(name)) {
+        if (item.role != "lender" || item.path.empty()) continue;
+        const auto bytes = read_file(item.path);
+        if (!bytes) continue;
+        if (char* detail = dmc_lender_effects_load(item.file.c_str(), bytes->data(), bytes->size())) {
+            dmc_string_free(detail);
+            refresh_after_change();
+        }
     }
 }
 

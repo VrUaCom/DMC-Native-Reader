@@ -29,6 +29,18 @@ constexpr std::array<float, 12> kOffsets[] = {
 #undef ACTION_EFFECT_OFFSET
 };
 
+constexpr ShotEffect kShots[] = {
+#define SHOT_EFFECT(stem, owner, script, bank, action, frame, kind, id, length, first, count, ...) \
+    {stem, owner, script, bank, action, frame, kind, id, length, first, count, {__VA_ARGS__}},
+#include "shot_effects.inc"
+#undef SHOT_EFFECT
+};
+constexpr ShotKey kShotKeys[] = {
+#define SHOT_KEY(tick, x, y, z) {tick, {x, y, z}},
+#include "shot_effects.inc"
+#undef SHOT_KEY
+};
+
 // An aura stays on its joint for as long as the action plays.
 constexpr float kFollowTicks = 36000.0F;
 
@@ -112,6 +124,8 @@ constexpr float kFollowTicks = 36000.0F;
 [[nodiscard]] std::optional<Matrix4> row_world(const Session& session, const ActionEffect& row) {
     auto world = row.part_slot == kWhereItStands ? standing_place(session) : joint_world(session, row.file, row.part_slot, row.joint);
     if (!world) return std::nullopt;
+    world = taken(*world, row.mode);
+    // What the class itself put before the joint's matrix (0x1402E7F60 / 0x1402E5DB1).
     if (row.offset >= 0 && static_cast<std::size_t>(row.offset) < std::size(kOffsets)) {
         const auto& o = kOffsets[row.offset];
         Matrix4 local;
@@ -120,7 +134,7 @@ constexpr float kFollowTicks = 36000.0F;
         if (!matrix_ops::multiply(local, *world, &out)) return std::nullopt;
         world = out;
     }
-    return taken(*world, row.mode);
+    return world;
 }
 
 [[nodiscard]] std::size_t row_index(const ActionEffect& row) noexcept {
@@ -131,6 +145,23 @@ constexpr float kFollowTicks = 36000.0F;
 
 std::span<const ActionEffect> action_effects() noexcept { return kRows; }
 std::span<const std::array<float, 12>> action_effect_offsets() noexcept { return kOffsets; }
+std::span<const ShotEffect> shot_effects() noexcept { return kShots; }
+std::span<const ShotKey> shot_keys() noexcept { return kShotKeys; }
+
+std::array<float, 3> shot_place(const ShotEffect& shot, float ticks) noexcept {
+    const auto keys = shot_keys().subspan(shot.first, shot.count);
+    if (keys.empty()) return {};
+    if (!(ticks > static_cast<float>(keys.front().tick))) return keys.front().at;
+    for (std::size_t i = 1U; i < keys.size(); ++i) {
+        const float from = static_cast<float>(keys[i - 1U].tick), to = static_cast<float>(keys[i].tick);
+        if (ticks > to) continue;
+        const float part = to > from ? (ticks - from) / (to - from) : 1.0F;
+        std::array<float, 3> out{};
+        for (std::size_t c = 0U; c < 3U; ++c) out[c] = keys[i - 1U].at[c] + (keys[i].at[c] - keys[i - 1U].at[c]) * part;
+        return out;
+    }
+    return keys.back().at;
+}
 
 namespace {
 // Dante's looks are played by one class with one script layout.
@@ -176,42 +207,134 @@ std::span<const ActionEffect> action_effects_of(std::string_view archive_name) n
     return {first, last};
 }
 
-bool action_effects_match(const Session* session) noexcept {
-    if (session == nullptr) return false;
-    for (const auto& row : action_effects_of(session->archive_name)) {
-        if (session->enemy_class.empty() || session->enemy_class == row.owner) return true;
-    }
-    return false;
+namespace {
+[[nodiscard]] std::span<const ShotEffect> shot_effects_of(std::string_view archive_name) noexcept {
+    archive_name = played_as(archive_name);
+    const std::span<const ShotEffect> all{kShots};
+    const auto first = std::find_if(all.begin(), all.end(), [archive_name](const auto& row) { return has_stem(archive_name, row.stem); });
+    auto last = first;
+    while (last != all.end() && last->stem == first->stem) ++last;
+    return {first, last};
+}
+[[nodiscard]] std::size_t shot_index(const ShotEffect& shot) noexcept { return static_cast<std::size_t>(&shot - std::data(kShots)); }
+
+constexpr std::uint32_t kRowKeys = 0x80000000U, kShotKeysFrom = 0xC0000000U;
+
+// The motion went back while the runtime ran on (Lady's own bridge): what this
+// table started is let go, and starts again.
+void let_go(Session& session) {
+    std::erase_if(session.enemy_effect_actors, [&session](const auto& entry) {
+        if (entry.first < kRowKeys) return false;
+        DynamicActorEvent out;
+        out.kind = DynamicActorEventKind::Retire;
+        out.actor = entry.first >= kShotKeysFrom ? kShotEffectActor : kActionEffectActor;
+        out.actor_instance = entry.second;
+        session.effect_runtime->apply_actor_event(out);
+        return true;
+    });
+    session.shot_places.clear();
 }
 
-bool install_action_effects(Session* session) {
+// The shots of this action: each on the way its shell took.
+void shots_step(Session& session, const CurrentScriptAction& action, float frame) {
+    for (const auto& shot : shot_effects_of(session.archive_name)) {
+        const float ticks = frame - static_cast<float>(shot.frame);
+        if (shot.script_slot != action.script_slot || shot.bank != action.bank || shot.action != action.action || ticks < 0.0F ||
+            (!session.enemy_class.empty() && session.enemy_class != shot.owner)) {
+            continue;
+        }
+        const auto key = kShotKeysFrom | static_cast<std::uint32_t>(shot_index(shot));
+        const bool over = shot.length != 0U && ticks > static_cast<float>(shot.length);
+        const auto known = std::ranges::find(session.shot_places, key, &std::pair<std::uint32_t, Matrix4>::first);
+        if (over) {
+            if (known == session.shot_places.end()) continue;
+            const auto it = std::ranges::find(session.enemy_effect_actors, key, &std::pair<std::uint32_t, std::uint64_t>::first);
+            if (it != session.enemy_effect_actors.end()) {
+                DynamicActorEvent out;
+                out.kind = DynamicActorEventKind::Retire;
+                out.actor = kShotEffectActor;
+                out.actor_state = static_cast<std::uint16_t>(shot_index(shot));
+                out.actor_instance = it->second;
+                out.script_frame = frame;
+                session.effect_runtime->apply_actor_event(out);
+            }
+            continue;
+        }
+        // From where the character stood when it was let go.
+        Matrix4 stood;
+        if (known != session.shot_places.end()) {
+            stood = known->second;
+        } else {
+            const auto place = standing_place(session);
+            if (!place) continue;
+            stood = *place;
+            session.shot_places.emplace_back(key, stood);
+        }
+        const auto at = shot_place(shot, ticks);
+        const auto& r = shot.turn;
+        Matrix4 local;
+        local.values = {r[0], r[1], r[2], 0.0F, r[3], r[4], r[5], 0.0F, r[6], r[7], r[8], 0.0F, at[0], at[1], at[2], 1.0F};
+        Matrix4 world;
+        if (!matrix_ops::multiply(local, stood, &world)) continue;
+        emit_enemy_effect(session, kShotEffectActor, key, shot_index(shot), static_cast<float>(shot.frame), frame, world, kFollowTicks);
+    }
+}
+}  // namespace
+
+bool action_effects_match(const Session* session) noexcept {
+    if (session == nullptr) return false;
+    const auto owned = [session](const auto& row) { return session->enemy_class.empty() || session->enemy_class == row.owner; };
+    return std::ranges::any_of(action_effects_of(session->archive_name), owned) ||
+           std::ranges::any_of(shot_effects_of(session->archive_name), owned);
+}
+
+float last_effect_start(const Session& session, std::uint32_t script_slot, std::size_t bank, std::size_t action) noexcept {
+    float last = -1.0F;
+    const auto look = [&](const auto& rows) {
+        for (const auto& row : rows) {
+            if (row.script_slot != script_slot || row.bank != bank || row.action != action ||
+                (!session.enemy_class.empty() && session.enemy_class != row.owner)) {
+                continue;
+            }
+            last = std::max(last, static_cast<float>(row.frame));
+        }
+    };
+    look(action_effects_of(session.archive_name));
+    look(shot_effects_of(session.archive_name));
+    return last;
+}
+
+bool install_action_effects(Session* session, std::span<const EffectBinding> own) {
     const auto rows = action_effects_of(session->archive_name);
     const auto common = stage_room::common_effect_host();
-    std::vector<EffectBinding> bindings;
+    const auto lender = stage_room::lender_host(session->archive_name);
+    std::vector<EffectBinding> bindings{own.begin(), own.end()};
     std::erase_if(session->effect_resources,
-                  [](const EffectResourceRef& r) { return r.resource_slot == kCommonEffectSlot; });
-    for (const auto& row : rows) {
-        if (!session->enemy_class.empty() && session->enemy_class != row.owner) continue;
+                  [](const EffectResourceRef& r) { return r.resource_slot == kCommonEffectSlot || r.resource_slot == kLenderEffectSlot; });
+    const auto add = [&](const auto& row, std::uint8_t actor, bool follows, std::size_t index) {
+        if (!session->enemy_class.empty() && session->enemy_class != row.owner) return;
         std::optional<std::uint32_t> slot;
         for (const auto& bank : session->effect_banks) {
             if (holds(bank.bank, row.kind, row.id)) slot = bank.resource_slot;
         }
-        if (!slot && common != nullptr) {
-            for (const auto& bank : common->effect_banks) {
-                if (holds(bank.bank, row.kind, row.id)) slot = kCommonEffectSlot;
+        for (const auto& [host, name] : {std::pair{lender.get(), kLenderEffectSlot}, std::pair{common.get(), kCommonEffectSlot}}) {
+            if (slot || host == nullptr) continue;
+            for (const auto& bank : host->effect_banks) {
+                if (holds(bank.bank, row.kind, row.id)) slot = name;
             }
-            if (slot) {
-                session->effect_resources.push_back(
-                    {row.kind, row.id, kCommonEffectSlot, EvidenceStatus::EXE_AND_CORPUS_CONFIRMED});
-            }
+            if (slot) session->effect_resources.push_back({row.kind, row.id, name, EvidenceStatus::EXE_AND_CORPUS_CONFIRMED});
         }
-        if (!slot) continue;
-        bindings.push_back({kActionEffectActor, row.kind, row.id, *slot,
-                            row.follows ? RuntimeEffectParent::DynamicActor : RuntimeEffectParent::RuntimeMatrix,
-                            static_cast<std::uint16_t>(row_index(row)), 0xFFU, 0xFFU, 0xFFU,
-                            EvidenceStatus::EXE_AND_CORPUS_CONFIRMED, EffectLifetimeRule::EffectCallback,
+        if (!slot) return;
+        bindings.push_back({actor, row.kind, row.id, *slot,
+                            follows ? RuntimeEffectParent::DynamicActor : RuntimeEffectParent::RuntimeMatrix,
+                            static_cast<std::uint16_t>(index), 0xFFU, 0xFFU, 0xFFU,
+                            EvidenceStatus::EXE_AND_CORPUS_CONFIRMED,
+                            // What a shell carries goes with it.
+                            actor == kShotEffectActor && follows ? EffectLifetimeRule::ParentActorRetire : EffectLifetimeRule::EffectCallback,
                             EvidenceStatus::EXE_CONFIRMED, std::span<const EffectChildRef>{}, 0U});
-    }
+    };
+    for (const auto& row : rows) add(row, kActionEffectActor, row.follows, row_index(row));
+    for (const auto& shot : shot_effects_of(session->archive_name)) add(shot, kShotEffectActor, shot.length != 0U, shot_index(shot));
     if (bindings.empty()) return false;
     return set_script_effect_bindings(session, bindings);
 }
@@ -221,10 +344,14 @@ void action_effects_step(Session* session, float frame) noexcept {
     try {
         // Each time round the game may pick another of the effects that share
         // a start: here they take turns.
-        if (frame < session->action_effect_frame) ++session->action_effect_round;
+        if (frame < session->action_effect_frame) {
+            ++session->action_effect_round;
+            let_go(*session);
+        }
         session->action_effect_frame = frame;
         const auto action = current_script_action(session);
         if (!action || action->archive != 0U) return;  // a weapon's own script starts none of these
+        shots_step(*session, *action, frame);
         for (const auto& row : action_effects_of(session->archive_name)) {
             if (row.script_slot != action->script_slot || row.bank != action->bank || row.action != action->action ||
                 frame < static_cast<float>(row.frame) ||
@@ -238,8 +365,10 @@ void action_effects_step(Session* session, float frame) noexcept {
                 row.every == 0U ? 1U
                                 : 1U + static_cast<std::size_t>(std::min(frame, static_cast<float>(row.until)) -
                                                                 static_cast<float>(row.frame)) / row.every;
-            for (std::size_t i = 0U; i < starts && i < 256U; ++i) {
-                const auto key = 0x80000000U | static_cast<std::uint32_t>(row_index(row) * 256U + i);
+            // One that starts every tick: the latest ones, the first are long over.
+            constexpr std::size_t kMostStarts = 1024U, kLatest = 240U;
+            for (std::size_t i = starts > kLatest ? starts - kLatest : 0U; i < starts && i < kMostStarts; ++i) {
+                const auto key = kRowKeys | static_cast<std::uint32_t>(row_index(row) * kMostStarts + i);
                 emit_enemy_effect(*session, kActionEffectActor, key, row_index(row),
                                   static_cast<float>(row.frame) + static_cast<float>(i * row.every), frame, *world,
                                   kFollowTicks);
@@ -250,7 +379,10 @@ void action_effects_step(Session* session, float frame) noexcept {
 }
 
 void action_effects_reset(Session* session) noexcept {
-    if (session != nullptr) session->enemy_effect_actors.clear();
+    if (session != nullptr) {
+        session->enemy_effect_actors.clear();
+        session->shot_places.clear();
+    }
 }
 
 }  // namespace dmcresource::motion

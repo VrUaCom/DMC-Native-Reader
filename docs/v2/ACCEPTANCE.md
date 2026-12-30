@@ -34,9 +34,9 @@ Measured on 2026-12-30 on one Linux machine:
 
 | | Actions | Play | Show effects |
 | --- | --- | --- | --- |
-| Enemies and bosses, 24 archives | 1960 | 1820 | 184 |
-| Dante, ten weapons, all 32 motion banks | 769 | 643 | 74 |
-| Vergil, three weapons, all 10 motion banks | 628 | 555 | 22 |
+| Enemies and bosses, 24 archives | 1960 | 1822 | 345 |
+| Dante, ten weapons, all 32 motion banks | 769 | 643 | 78 |
+| Vergil, three weapons, all 10 motion banks | 628 | 555 | 23 |
 
 The actions that do not play name motions that lie in none of the files the character has. An action without an effect here may have none, or one
 that is not known: [what is known and what is not](../research/dmc3-action-effects-v200.md). Nobody has compared it with the running game yet.

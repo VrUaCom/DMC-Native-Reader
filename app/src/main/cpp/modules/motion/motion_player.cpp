@@ -2484,9 +2484,7 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
             if (!evaluate_parts()) return false;
             apply_stage_shift(session, state);
         }
-        if (state.script_driven &&
-            state.script_role != Session::MotionScriptRole::LadyBody &&
-            session->script_effect_bridge.step != nullptr) {
+        if (state.script_driven && session->script_effect_bridge.step != nullptr) {
             session->script_effect_bridge.step(session, frame);
         }
         if (session->effect_runtime != nullptr) {
@@ -2742,6 +2740,25 @@ MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, 
         // legacy public load entry point compatible with that contract so a
         // UI/JNI Script Play call cannot silently drop the component track.
         const auto binding = session->motion_scripts[script_index];
+        if (binding.role == Session::MotionScriptRole::LadyComponent0 && binding.script != nullptr) {
+            // Kalina's script runs beside Lady's own under the same number
+            // (watched on CEm034: 12 and 13 both at 4/10, 4/30, 4/31, 4/40):
+            // the two are played together, not the gun without its owner.
+            auto chosen = wanted;
+            if (!chosen) chosen = pick_script_motion(*session, binding, session->motion_library[motion_index]);
+            if (chosen && chosen->bank == 4U) {
+                for (const auto& entry : script_action_list(session)) {
+                    if (entry.bank != chosen->bank || entry.action != chosen->action || !entry.motion_index ||
+                        entry.script_index >= session->motion_scripts.size() ||
+                        session->motion_scripts[entry.script_index].role != Session::MotionScriptRole::LadyBody ||
+                        !lady_state_for_body_script_action(entry.bank, entry.action)) {
+                        continue;
+                    }
+                    return load_scripted_impl(session, entry.script_index, *entry.motion_index,
+                                              ScriptMotionSelection{entry.bank, entry.action, entry.motion_id});
+                }
+            }
+        }
         if (binding.role == Session::MotionScriptRole::LadyBody) {
             const auto body = resolve_script_track(
                 *session,
@@ -2887,6 +2904,17 @@ MotionLoadReport load_scripted_impl(Session* session, std::size_t script_index, 
                 state.action_start = static_cast<float>(start);
                 if (state.loop_start_frame < state.action_start) state.loop_start_frame = state.action_start;
                 report.detail += "\nIn the game this action begins at frame " + std::to_string(start);
+            }
+        }
+
+        // A pose the class holds while its effects start: the effects need longer than the pose.
+        if (binding.archive == 0U) {
+            const float last = last_effect_start(*session, binding.archive_slot, selection->bank, selection->action);
+            if (last >= state.end_frame - 1.0F) {
+                constexpr float kSeen = 90.0F;
+                state.end_frame = last + kSeen;
+                report.end_frame = state.end_frame;
+                report.detail += "\nThe last pose is held while the effects play";
             }
         }
 

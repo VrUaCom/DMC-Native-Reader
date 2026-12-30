@@ -8,8 +8,8 @@
 
 #include "dmcresource/motion/effect_runtime.h"
 
-// The effects a character's actions start, for Dante and every enemy class but the sin family
-// (enemy_effects.h) and Lady (motion_player.cpp). Nothing in the archives
+// The effects a character's actions start, for Dante and every enemy class; the sin family
+// (enemy_effects.h) and Lady (motion_player.cpp) have profiles of their own, and what those lack is here. Nothing in the archives
 // names them: each class's own code starts them. Those classes were run
 // outside this repository (dmc3.exe e454272e..., the class, its action script,
 // its models and the spawn API as they are) through millions of game frames
@@ -40,9 +40,38 @@ struct ActionEffect final {
     std::int16_t offset{-1};      // index into action_effect_offsets, -1 none
 };
 
+// What a shot brings along: the light of a bullet, a missile's smoke, the burst at its end, a spent
+// cartridge. The game's shells fly by code of their own and aim at the player; each was watched
+// with a target standing straight ahead, and the way it took is kept, from where the character stood.
+struct ShotKey final {
+    std::uint16_t tick{};  // since its start
+    std::array<float, 3> at{};
+};
+struct ShotEffect final {
+    std::string_view stem;
+    std::string_view owner;
+    std::uint8_t script_slot{};
+    std::uint8_t bank{};
+    std::uint8_t action{};
+    std::uint16_t frame{};   // the action's motion frame it starts at
+    char kind{};
+    std::uint16_t id{};
+    std::uint16_t length{};  // ticks until its shell is gone; 0: left where it starts
+    std::uint16_t first{};   // its keys in shot_keys()
+    std::uint16_t count{};
+    std::array<float, 9> turn{};
+};
+[[nodiscard]] std::span<const ShotEffect> shot_effects() noexcept;
+[[nodiscard]] std::span<const ShotKey> shot_keys() noexcept;
+// Its place `ticks` after the start.
+[[nodiscard]] std::array<float, 3> shot_place(const ShotEffect& shot, float ticks) noexcept;
+inline constexpr std::uint8_t kShotEffectActor = 0x31U;
+
 // Effects that do not come from the enemy's own bank come from the common one
 // (static_effect.pac), kept under this resource slot.
 inline constexpr std::uint32_t kCommonEffectSlot = 0xFFFFU;
+// ... and the archive this one borrows effects from (stage_room::effect_lender).
+inline constexpr std::uint32_t kLenderEffectSlot = 0xFFFEU;
 // Put where the enemy stands, on the ground, not on a joint.
 inline constexpr std::uint8_t kWhereItStands = 0xFFU;
 inline constexpr std::uint8_t kActionEffectActor = 0x30U;
@@ -60,8 +89,12 @@ inline constexpr std::uint8_t kActionEffectActor = 0x30U;
                                                std::size_t bank, std::size_t action) noexcept;
 
 [[nodiscard]] bool action_effects_match(const dmcresource::Session* session) noexcept;
-// One binding per row whose effect is loaded; the row is the actor state.
-[[nodiscard]] bool install_action_effects(dmcresource::Session* session);
+// One binding per row whose effect is loaded, after those of the class's own
+// profile (`own`); the row is the actor state.
+[[nodiscard]] bool install_action_effects(dmcresource::Session* session, std::span<const EffectBinding> own = {});
+// The frame the last effect of this action starts at, -1 without any.
+[[nodiscard]] float last_effect_start(const Session& session, std::uint32_t script_slot, std::size_t bank, std::size_t action) noexcept;
+
 void action_effects_step(dmcresource::Session* session, float frame) noexcept;
 void action_effects_reset(dmcresource::Session* session) noexcept;
 

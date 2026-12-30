@@ -369,8 +369,8 @@ constexpr std::array<ExeGroups, 40> kExeGroups{{
     {"em035", 38, {34, 35, 36, 37, -1, -1, -1}},
     {"em035", 43, {39, 40, 41, 42, -1, -1, -1}},
     {"em037", -1, {3, 4, 5, 6, -1, -1, -1}},
-    {"em006", -1, {-1, -1, -1, -1, -1, -1, -1}},
-    {"em007", -1, {-1, -1, -1, -1, -1, -1, -1}},
+    {"em006", -1, {9, -1, -1, 10, -1, -1, -1}},
+    {"em007", -1, {5, -1, -1, -1, -1, -1, -1}},
     // Cerberus: body and three heads, four scripts and four packs of the same
     // numbers, taken in order (from the files, not from the class).
     {"em025", 21, {15, -1, -1, -1, -1, -1, -1}},

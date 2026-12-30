@@ -300,6 +300,8 @@ public final class NativeBridge {
     /** The game's common effect bank (static_effect.pac), for every view. */
     public static native String loadCommonEffects(int fd, String filename);
     public static native void clearCommonEffects();
+    /** Another enemy's archive whose effects the opened one starts too. */
+    public static native String loadLenderEffects(int fd, String filename);
     /**
      * The bar of view tools (spider/tool_bar.h), the same on every platform: the buttons this file has,
      * in order, six strings each: id, glyph, name, what it does, what a long press opens or "", "1" = lit.

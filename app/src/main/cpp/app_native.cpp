@@ -1722,6 +1722,22 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_loadCommonEffects(JNIEnv* env, jcl
     } catch (...) { return nullptr; }
 }
 
+// Another enemy's archive whose effects the opened one starts too.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_loadLenderEffects(JNIEnv* env, jclass, jint fd, jstring filename) {
+    if (fd < 0) return nullptr;
+    ReadOnlyMap mapped(fd);
+    if (!mapped.valid()) return nullptr;
+    try {
+        auto host = dmcresource::stage_room::make_lender_host(to_utf8(env, filename), mapped.data(), mapped.size());
+        if (!host) return nullptr;
+        std::size_t records = 0U;
+        for (const auto& bank : host->effect_banks) records += bank.bank.records.size();
+        dmcresource::stage_room::set_lender_host(std::move(host));
+        return new_utf(env, (std::to_string(records) + " effect records").c_str());
+    } catch (...) { return nullptr; }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_clearCommonEffects(JNIEnv*, jclass) {
     dmcresource::stage_room::set_common_effect_host(nullptr);
