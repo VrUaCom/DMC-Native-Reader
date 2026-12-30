@@ -58,6 +58,8 @@ jobs:
           "${run[@]}" "$cli" blender samples/robot.pac "handed over" 0 --open | tee said.txt || { cat "handed over/blender_log.txt" || true; exit 1; }
           grep -q "^Blender .* opened robot" said.txt
       - name: What came in
+        env:
+          PRINT_PICTURE: "1"
         run: |
           case "$RUNNER_OS" in
             Linux) blender=/snap/bin/blender ;;

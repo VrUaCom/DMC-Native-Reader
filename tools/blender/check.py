@@ -59,6 +59,10 @@ for o in bpy.data.objects:
         for frame in (0, scene.frame_end // 4):
             scene.frame_set(frame)
             print("  ", frame, [tuple(round(x, 3) for x in b.matrix.to_quaternion()) for b in list(o.pose.bones)[:5]])
+for o in meshes:
+    print("  ", o.name, "parent:", o.parent and (o.parent.type, o.parent.name, o.parent_type), "modifiers:",
+          [(m.type, m.show_viewport, m.show_render, m.object and m.object.name) for m in o.modifiers],
+          "groups:", len(o.vertex_groups), "weights:", [[(g.group, round(g.weight, 2)) for g in v.groups] for v in list(o.data.vertices)[:2]])
 first, later = places(0), places(scene.frame_end // 4)
 height = max(p.z for p in first) - min(p.z for p in first)
 check(f"{height:.2f} m high, standing up", 0.5 < height < 4.0 and height > max(p.y for p in first) - min(p.y for p in first))
@@ -85,5 +89,12 @@ scene.render.resolution_x = scene.render.resolution_y = 480
 scene.render.image_settings.file_format = "PNG"
 scene.render.filepath = os.path.abspath(picture)
 bpy.ops.render.render(write_still=True)
+if os.environ.get("PRINT_PICTURE"):  # small, into the log
+    import base64
+    small = bpy.data.images.load(os.path.abspath(picture))
+    small.scale(200, 200)
+    small.filepath_raw, small.file_format = os.path.abspath(picture) + ".jpg", "JPEG"
+    small.save()
+    print("PICTURE " + base64.b64encode(open(small.filepath_raw, "rb").read()).decode())
 sys.stdout.flush()
 os._exit(1 if failures else 0)
