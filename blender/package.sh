@@ -15,7 +15,7 @@ found="$(find "$build" -name "$name" -not -name '*.dSYM' | head -1)"
 [ -n "$found" ] || found="$(find "$build" -name "lib$name" | head -1)"
 [ -n "$found" ] || { echo "$name was not built" >&2; exit 1; }
 rm -rf "$to" && mkdir -p "$to/lib/$place"
-cp "$here"/dmc_native_reader/*.py "$here/../TERMS.md" "$here/../TERMS.uk.md" "$to/"
+cp "$here"/dmc_native_reader/*.py "$here/../LICENSE" "$here/../TERMS.md" "$here/../TERMS.uk.md" "$to/"
 cp "$found" "$to/lib/$place/$name"
 if [ "$system" = linux ] && command -v strip >/dev/null; then strip --strip-unneeded "$to/lib/$place/$name"; fi
 if [ "$system" = macos ]; then strip -x "$to/lib/$place/$name"; codesign --force --sign - "$to/lib/$place/$name"; fi

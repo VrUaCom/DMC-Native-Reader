@@ -36,7 +36,7 @@ Nothing in these terms excludes or limits liability that the law does not allow 
 
 ## 5. The licence of the code
 
-These terms grant no licence to the code. What licence applies is stated in the repository; until one is stated there, the law's ordinary rules apply.
+The code is under the MIT License (see LICENSE), which holds a disclaimer of warranty and liability as well.
 
 These terms take away none of the rights that licence gives you and add no condition to copying, changing or passing on the code. If the two differ about such rights, the licence applies. Components by others keep their own licences.
 

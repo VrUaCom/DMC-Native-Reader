@@ -23,6 +23,10 @@ For naming consistency in project documentation:
 - **DMC3** may be used as shorthand after the full title has been established.
 - “Devil May Cry 3 HD Collection” is not used as a product title.
 
+## Licence of this project
+
+The code of DMC Native Reader is under the MIT License (`LICENSE`). It covers neither the game's files nor the components below.
+
 ## Third-party components
 
 - **stb_vorbis** (`app/src/main/cpp/third_party/stb_vorbis`): public domain

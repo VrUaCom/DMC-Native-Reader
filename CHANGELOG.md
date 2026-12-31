@@ -4,7 +4,8 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Not released yet
 
-- Terms of use and disclaimer (`TERMS.md`, English and Ukrainian): in every package, on the start page, and in the Windows installer, which asks to agree.
+- The code is under the MIT License;
+- terms of use and disclaimer (`TERMS.md`, English and Ukrainian): in every package, on the start page, and in the Windows installer, which asks to agree.
 
 ## 2.1.0 — for testing
 

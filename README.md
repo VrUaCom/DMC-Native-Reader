@@ -163,6 +163,10 @@ Versioned research/evidence documents are historical records unless explicitly m
 
 **Work with copies of the game's files, never with the originals, and keep a backup.** Native Reader is made to read and not to change them; still, your files are your responsibility, and the program comes without warranty: [terms of use and disclaimer](TERMS.md) ([українською](TERMS.uk.md)).
 
+## License
+
+MIT. See [LICENSE](LICENSE). Components by others keep their own licences: [NOTICE.md](NOTICE.md).
+
 ## Legal
 
 DMC Native Reader is an independent fan-made interoperability, reverse-engineering and modding project. It is not affiliated with, endorsed by, sponsored by, or otherwise associated with Capcom Co., Ltd.
