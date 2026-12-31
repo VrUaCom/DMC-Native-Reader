@@ -29,7 +29,8 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 
 | Entry | What it does |
 | --- | --- |
-| Library | the archives of your game folder, by kind |
+| Library | the archives of your game folder and its volumes, by kind |
+| Find a file\* | every file of the game folder and its `.nbz` volumes, by words of the name |
 | Add PAC, add MOD parts | more files in one scene: a weapon in the hand, a coat |
 | Attach PTX | textures for a model opened alone |
 | Belongs with\* | the files of the archive this one works with |
@@ -53,6 +54,7 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | `report <file> --json <out.json>` | one file as JSON |
 | `workspace-scan <folder> --json <out.json>` | a folder of files as JSON |
 | `survey <game folder> <out.tsv>` | every file of a game folder: kind, size, how it opens |
+| `volume <DMC3-0.nbz> [words \| --check]`\* | what is in a volume; with `--check` every file is read and its checksum compared |
 | `export <file> <out.png>` | its picture |
 | `export-dng <file> <out.dng>` | the view as RAW |
 | `benchmark <file> [seconds]` | how fast it is drawn |
@@ -97,3 +99,5 @@ The pictures again, after a change of the program:
 build/dmc_make_samples samples
 build/dmc_make_pictures samples docs/guide/pictures
 ```
+
+They are saved without compression; make them small before adding them (a palette of 256 colours is enough).

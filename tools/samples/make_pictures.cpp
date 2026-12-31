@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -104,6 +106,36 @@ struct Studio final {
 
 }  // namespace
 
+// The samples as the game would keep them: DMC3-0.nbz, a ZIP archive with its files stored.
+void make_volume(const fs::path& samples, const fs::path& to) {
+    std::string out, directory;
+    const auto put = [](std::string& s, std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) s += static_cast<char>((value >> (8 * i)) & 0xFFU);
+    };
+    std::uint32_t count = 0;
+    for (const char* name : {"robot.pac", "st900.pac", "st900cfg.pac"}) {
+        std::ifstream in(samples / name, std::ios::binary);
+        const std::string bytes{std::istreambuf_iterator<char>(in), {}}, path = std::string{"GData.afs/"} + name;
+        std::uint32_t crc = ~0U;
+        for (const char c : bytes) {
+            crc ^= static_cast<std::uint8_t>(c);
+            for (int i = 0; i < 8; ++i) crc = (crc >> 1U) ^ ((crc & 1U) != 0U ? 0xEDB88320U : 0U);
+        }
+        const auto at = static_cast<std::uint32_t>(out.size()), size = static_cast<std::uint32_t>(bytes.size());
+        const auto head = [&](std::string& s) {
+            put(s, 20, 2), put(s, 0, 4), put(s, 0, 4), put(s, ~crc, 4), put(s, size, 4), put(s, size, 4), put(s, static_cast<std::uint32_t>(path.size()), 2), put(s, 0, 2);
+        };
+        put(out, 0x04034B50U, 4), head(out), out += path + bytes;
+        put(directory, 0x02014B50U, 4), put(directory, 20, 2), head(directory), put(directory, 0, 4), put(directory, 0, 4), put(directory, 0, 2), put(directory, at, 4), directory += path;
+        ++count;
+    }
+    const auto start = static_cast<std::uint32_t>(out.size());
+    out += directory;
+    put(out, 0x06054B50U, 4), put(out, 0, 4), put(out, count, 2), put(out, count, 2), put(out, static_cast<std::uint32_t>(directory.size()), 4), put(out, start, 4), put(out, 0, 2);
+    fs::create_directories(to.parent_path());
+    std::ofstream(to, std::ios::binary) << out;
+}
+
 int main(int argc, char** argv) {
     if (argc != 3) {
         std::cerr << "dmc_make_pictures <samples folder> <pictures folder>\n";
@@ -115,6 +147,20 @@ int main(int argc, char** argv) {
     QuietHost host{work};
     App app{host, 1200, 740};
     Studio s{app, argv[1], argv[2]};
+
+    // The volume: a file opened from it, the list again, words typed.
+    const fs::path volume = work / "dmc3" / "DMC3-0.nbz";
+    make_volume(s.samples, volume);
+    app.open(volume);
+    s.choose("robot.pac");
+    s.near(3.0F);
+    s.press("Library");
+    s.choose("Find a file...");
+    for (const char key : {'s', 't', '9'}) app.key_down(key, false);
+    s.settle(16.0F);
+    s.take("volume");
+    s.key(27);
+    s.key(27);
 
     s.open("robot.pac");
     s.near(3.0F);

@@ -8,7 +8,7 @@ file, see it in 3D, read in plain words what it is. It opens files and never cha
 The pictures show the Linux window with **sample files of our own** (a toy robot and a small yard). No game file or
 picture of one is in this repository. Phones, tablets, Mac and Windows have the same tools; where they stand is said below.
 
-**\*** in the text: newer than the public 1.1.0 packages; it is in the source and comes with the next release.
+**\*** in the text: newer than 1.1.0. It is in the test versions 2.x, marked *Pre-release* on the downloads page; this guide describes 2.1.0.
 
 ## 1. Install and open
 
@@ -20,15 +20,31 @@ picture of one is in this repository. Phones, tablets, Mac and Windows have the 
 | Linux x86_64 | `.AppImage`, `.deb` or `.tar.gz` | make the AppImage executable |
 | iPhone, iPad (iOS 16+) | unsigned `.ipa` | has to be signed by you first |
 
-The files come from your own copy of the game. The game keeps them in `.nbz` volumes (`data/dmc3/DMC3-0.nbz`). Since version 2.1.0 the
-Reader opens a volume as it is: *Open* it, or choose its folder as the game folder, and **Library → Find a file** lists everything in it. Nothing
-is unpacked and the volume is never changed. For 2.0.4 and older see [how to extract them](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
+The files come from your own copy of the game: either its `.nbz` volumes as they are (next section), or files taken out of them.
 
 - **Open**: the *Open* button, or on a phone *Open with* from the file manager. Dropping a file on the window works on computers.
 - **Archives** (`.pac`) open put together: a character with textures and motions, a stage as a place.
 - **The files inside** stand in the column on the left. On a phone the **☰** button shows them. *Back* returns to the archive.
 
 ![A model](pictures/model.png)
+
+### The game's volumes\*
+
+The game keeps its files in volumes: `data/dmc3/DMC3-0.nbz` in the folder of the HD Collection. *Open* the volume itself, drop it on the
+window, or choose its folder in *Library → Choose the game folder* (on Android *Settings → Game folder*, then *☰ → Game library*). Everything inside is listed at once; a file is read when you open it.
+**Nothing has to be unpacked, and the volume is never changed.**
+
+**Library → Find a file** lists every file, and you type words of the name: `st001`, `em028`, `snd r001`. Under each name stands its size
+and where it is. *Library* also has the archives by kind: characters, enemies, weapons, stages, cutscenes.
+
+![Files of a volume, found by typing](pictures/volume.png)
+
+- What belongs together is found in the volume, too: a stage's effects, places and sounds, a character's weapons.
+- **Several volumes** (`DMC3-0.nbz`, `DMC3-1.nbz`, …, as mods add them): the highest number wins, as in the game. The list says when the
+  game takes another copy, and when it never reaches a volume because a number before it is missing.
+- Files you opened are kept in the program's own cache, up to 768 MB; the oldest leave by themselves.
+- On Android a volume has to be in the device's own storage or on its card; from a cloud drive copy it there first.
+- For 2.0.4 and older, or for other tools: [how to extract the files](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
 
 ## 2. What is this file?
 
