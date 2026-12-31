@@ -1,0 +1,58 @@
+# DMC Native Reader for macOS — v2.0.3
+
+<!-- prerelease -->
+**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
+
+macOS 13 or newer.
+
+- **`…-Apple-silicon.dmg`** for M1 and later, **`…-Intel.dmg`** for Intel Macs.
+- Open the image and drag the app to Applications.
+
+**The first start:** the app is not notarized by Apple (that needs a paid developer account), so macOS refuses it once.
+Open System Settings → Privacy & Security and press "Open Anyway", if you trust this page and the checksum matches.
+
+## New in 2.0.3
+
+- **A phone as the camera in your hand**: *Model → Phone as camera…*, scan the code, choose *In my hand, with the Reader app*. The Reader on an
+  Android phone joins, and both screens show one scene: walk and turn, and the big screen shows what the phone sees. What you pick,
+  play or stop on either happens on the other. Both devices need 2.0.3, the same Wi-Fi and their own copy of the file.
+- **With your fingers** still works in the phone's browser, now with buttons for the motion; the page changes from one way to the other.
+
+## New in 2.0.2
+
+- **Effects of enemies and bosses**: 345 of their actions show effects, 184 before. Lady's pistols flash, bullets and cartridges fly, her
+  launcher fires; shots of other enemies fly too, as recorded with a target straight ahead.
+- **An effect points where the game points it**; Kalina Ann plays together with Lady.
+- **Set the game folder** (or keep the files together): `static_effect.pac` and the file an enemy borrows effects from are then found.
+
+## New in 2.0.1
+
+- **A font, a texture or a page of text is a canvas**: the wheel enlarges it, a drag moves it, a double click fills the view or shows it whole. UV maps can be moved too.
+- **A character, an enemy or a weapon shows no lamps of the room it stands in**; a stage's own files show them as before.
+- **Only the buttons this file needs**: Bounds and Normals come with Wire, the light steps with the lights, and no scene buttons on a picture.
+
+## New in 2.0
+
+- **Every file says what it is**, in plain words, and Info explains what was read line by line.
+- **A stage's plan** (`stNNNcfg.pac`): spawn points, event zones, cameras, items, effects and lights, in space or from above.
+- **Actions**: pick any action of a character; it plays with the effects the game starts in it. Dante and Vergil hold their weapons.
+- **The right motion for each action**: many actions showed another motion before, or none; Arachne's halves, Vergil's second
+  blade and Dante's legs while aiming move by their own.
+- **Belongs with**: from a model to its textures, shadow, cloth, hit shapes, motions and actions, and back.
+- **Phone as camera**: scan a code with a phone in the same Wi-Fi and move the view with its fingers. Nothing is installed on it,
+  and no file or picture is sent to it.
+- **Open in Blender**: a copy of the model with textures, skeleton and the motion that is on. On phones it is saved as `.glb`.
+- A [guide](https://github.com/VrUaCom/DMC-Native-Reader/blob/main/docs/guide/README.md) with pictures, in English and Ukrainian.
+- Damaged files: one that made earlier builds use up all memory now opens or is refused.
+
+## Your files
+
+The program reads files of your own copy of **Devil May Cry 3: Special Edition** (Devil May Cry HD Collection). It holds
+no game files and does not change the ones you open. Not affiliated with Capcom.
+
+## Checked
+
+Tests on both kinds of Mac, then copied from the disk image to Applications and started there with a file. Not yet checked by
+hand on a Mac.
+
+`SHA256SUMS.txt` has the checksums. Built, installed and started by `.github/workflows/platform-release.yml`.

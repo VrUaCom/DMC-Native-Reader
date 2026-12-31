@@ -11,7 +11,7 @@ DMC Native Reader currently targets resource data from **Devil May Cry 3: Specia
 - `main` holds one C++ core and the shells for Android, Windows, Linux, macOS and iOS.
 - Published packages: **1.1.0** for all five (`docs/releases/*-1.1.0.md`). `main` has since gained the plain descriptions,
   the 2D / 3D plan, the places of a stage, "Belongs with", the [guide](guide/README.md), a phone as the camera and Blender.
-- `main` builds as **2.0.2**, published for testing: [what is accepted and what is not](v2/ACCEPTANCE.md). 1.1.0 stays the current release.
+- `main` builds as **2.0.3**, published for testing: [what is accepted and what is not](v2/ACCEPTANCE.md). 1.1.0 stays the current release.
 - Built and tested on GitHub's machines. Not accepted on physical devices yet; this is not v2.0.
 
 The sections below are the history of the earlier Android line.

@@ -2,6 +2,13 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## 2.0.3 — for testing
+
+- one scene on two devices: the Reader on an Android phone joins by the code and is the camera in your hand, walking and turning; file, look,
+  action, frame and camera are the same on both, and either changes them;
+- the code's page asks: your fingers in the browser, or the Reader; one goes over into the other;
+- the fingers' page has buttons for the motion: before, play or stop, next.
+
 ## 2.0.2 — for testing
 
 - enemies and bosses: 345 of their actions show effects, 184 before; Lady's pistols flash and shoot, her launcher fires;
