@@ -2,6 +2,10 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## Not released yet
+
+- Terms of use and disclaimer (`TERMS.md`, English and Ukrainian): in every package, on the start page, and in the Windows installer, which asks to agree.
+
 ## 2.1.0 — for testing
 
 - NBZ volumes open in place, on every platform: choose the game's folder, or open `DMC3-0.nbz` itself. Its directory is read at once, a file inside
