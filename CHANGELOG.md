@@ -4,6 +4,12 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Not released yet
 
+- NBZ volumes open in place, on every platform: choose the game's folder, or open `DMC3-0.nbz` itself. Its directory is read at once, a file inside
+  only when it is opened, checked against the volume's checksum; the volume is never written to. Companions (effects, weapons, sounds) are found
+  in the volumes, too;
+- several volumes: the highest number wins, as in the game; the list says which one is used, and which volume the game does not reach;
+- **Find a file**: every file of the game's folder and its volumes by words of its name;
+- compressed files unpack about three times faster;
 - the core reads bare hands (`spider/hands.h`, `dmc_hands_*`): pinch, two pinches, a pointing finger, the open palm, the fist. For the VR view to
   come and for any program that loads the core; no shell uses it yet.
 

@@ -44,6 +44,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_OPEN = 1001;
@@ -273,6 +274,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         CrashReports.install(this);
+        NativeBridge.volumeCache(new File(getCacheDir(), "volumes").getPath());
         buildUi();
         applyViewerSettings();
         // A gesture added later is on for a mask stored before it existed.
@@ -1149,7 +1151,7 @@ public final class MainActivity extends Activity {
     /** An archive picked for the base room, and those that come with a room. */
     private void pickRoomPart(int part, Uri uri) {
         final String name = displayName(uri);
-        final boolean folder = gameFolder() != null;
+        final boolean folder = hasGameFiles();
         if (part == RoomCopies.ROOM) {
             notice("Room: loading " + name + "\u2026", Toast.LENGTH_SHORT);
             prefs().edit().putBoolean(PREF_ROOM_SHOWN, true).apply();
@@ -1301,6 +1303,22 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** Volumes opened by themselves in this run, outside the game folder. */
+    private final java.util.LinkedHashMap<Uri, String> openedVolumes = new java.util.LinkedHashMap<>();
+    private static final String OPENED_VOLUMES = "opened";
+
+    private boolean hasGameFiles() {
+        return gameFolder() != null || !openedVolumes.isEmpty();
+    }
+
+    private void addVolume(long library, Uri volume, String name, String folder) {
+        try (ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(volume, "r")) {
+            NativeBridge.libraryAddVolume(library, name, folder, pfd == null ? -1 : pfd.getFd());
+        } catch (Exception e) {
+            NativeBridge.libraryAddVolume(library, name, folder, -1);  // the core says why it is left out
+        }
+    }
+
     private void dropGameLibrary() {
         if (gameLibrary != 0) NativeBridge.libraryFree(gameLibrary);
         gameLibrary = 0;
@@ -1309,9 +1327,14 @@ public final class MainActivity extends Activity {
     /** The library, walked on first need. Call off the UI thread, with gameIndexLock held. */
     private long gameLibrary() {
         final Uri tree = gameFolder();
-        if (gameLibrary == 0 && tree != null) {
+        if (gameLibrary == 0 && hasGameFiles()) {
             gameLibrary = NativeBridge.libraryNew();
-            if (gameLibrary != 0) walkGameFolder(tree, gameLibrary);
+            if (gameLibrary != 0 && tree != null) walkGameFolder(tree, gameLibrary);
+            if (gameLibrary != 0) {
+                for (Map.Entry<Uri, String> volume : new ArrayList<>(openedVolumes.entrySet())) {
+                    addVolume(gameLibrary, volume.getKey(), volume.getValue(), OPENED_VOLUMES);
+                }
+            }
         }
         return gameLibrary;
     }
@@ -1319,6 +1342,10 @@ public final class MainActivity extends Activity {
     /** The folder a document is in, as the library names it; "" when it is not in the game folder. */
     private String folderOf(Uri document) {
         final Uri tree = gameFolder();
+        if (document != null && "file".equals(document.getScheme()) && document.getPath() != null) {
+            final String home = NativeBridge.volumeHome(document.getPath());
+            return home == null ? "" : home;
+        }
         if (tree == null || document == null || !DocumentsContract.isDocumentUri(this, document)
                 || tree.getAuthority() == null || !tree.getAuthority().equals(document.getAuthority())) return "";
         try {
@@ -1387,6 +1414,9 @@ public final class MainActivity extends Activity {
             }
             if (!names.isEmpty() && !NativeBridge.libraryAdd(library, names.toArray(new String[0]),
                     parents.toArray(new String[0]), handles.toArray(new String[0]))) return;
+            for (int i = 0; i < names.size(); ++i) {
+                if (NativeBridge.volumeIs(names.get(i))) addVolume(library, Uri.parse(handles.get(i)), names.get(i), folder);
+            }
         }
     }
 
@@ -1396,14 +1426,16 @@ public final class MainActivity extends Activity {
     private static final int LIBRARY_GROUPS = 6;
 
     private void showLibrary() {
-        if (gameFolder() == null) {
+        if (!hasGameFiles()) {
             notice("Set Settings → Game folder: its characters, enemies and stages are listed here", Toast.LENGTH_LONG);
             return;
         }
         new Thread(() -> {
             final String[][] groups = new String[LIBRARY_GROUPS][];
+            final String[] volumes;
             synchronized (gameIndexLock) {
                 final long library = gameLibrary();
+                volumes = NativeBridge.libraryVolumes(library);
                 for (int i = 0; i < groups.length; ++i) groups[i] = NativeBridge.libraryGroup(library, i);
             }
             runOnUiThread(() -> {
@@ -1415,12 +1447,106 @@ public final class MainActivity extends Activity {
                     filled.add(i);
                     titles.add(NativeBridge.libraryGroupTitle(i) + "  (" + groups[i].length / 3 + ")");
                 }
-                if (filled.isEmpty()) {
+                final StringBuilder about = new StringBuilder();
+                for (int i = 0; volumes != null && i + 1 < volumes.length; i += 2) {
+                    about.append(i == 0 ? "" : "\n").append(volumes[i]).append(": ").append(volumes[i + 1]);
+                }
+                if (filled.isEmpty() && about.length() == 0) {
                     notice("The game folder has no archives the Reader knows", Toast.LENGTH_LONG);
                     return;
                 }
-                new PanelBuilder().setTitle("Game library").setItems(titles.toArray(new String[0]),
-                        (d, which) -> showLibraryGroup(filled.get(which), groups[filled.get(which)])).show();
+                titles.add(0, "\uD83D\uDD0D  Find a file\u2026");
+                new PanelBuilder().setTitle("Game library").setMessage(about).setItems(titles.toArray(new String[0]),
+                        (d, which) -> {
+                            if (which == 0) showFileSearch();
+                            else showLibraryGroup(filled.get(which - 1), groups[filled.get(which - 1)]);
+                        }).show();
+            });
+        }).start();
+    }
+
+    private static final int SEARCH_LIMIT = 200;
+
+    /** Every file of the game folder and its volumes, by the words typed. */
+    private void showFileSearch() {
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final android.widget.EditText words = new android.widget.EditText(this);
+        words.setSingleLine(true);
+        words.setHint("st001, em028, .ogg\u2026");
+        words.setTextColor(Color.WHITE);
+        words.setHintTextColor(0xff777d8a);
+        words.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        words.setContentDescription("Words of the file's name");
+        final LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wide.setMargins(dp(12), dp(8), dp(12), dp(4));
+        body.addView(words, wide);
+        body.addView(rows);
+        final AlertDialog[] shown = new AlertDialog[1];
+        final int[] asked = {0};
+        final Runnable search = () -> {
+            final int turn = ++asked[0];
+            final String text = words.getText().toString();
+            new Thread(() -> {
+                final String[] found;
+                synchronized (gameIndexLock) {
+                    if (turn != asked[0]) return;  // more was typed since
+                    found = NativeBridge.librarySearch(gameLibrary(), text, SEARCH_LIMIT);
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || turn != asked[0] || found == null || found.length == 0) return;
+                    rows.removeAllViews();
+                    final int listed = (found.length - 1) / 3;
+                    final int total = Integer.parseInt(found[0]);
+                    final TextView count = menuRow(total == 0 ? "No file has these words"
+                            : listed < total ? "The first " + listed + " of " + total + ": type to narrow" : total + " files",
+                            0xff9aa0ae, null);
+                    count.setPadding(dp(16), dp(4), dp(16), dp(4));
+                    rows.addView(count);
+                    for (int i = 1; i + 2 < found.length; i += 3) {
+                        final Uri uri = Uri.parse(found[i + 2]);
+                        final android.text.SpannableString line = new android.text.SpannableString(found[i] + "\n" + found[i + 1]);
+                        line.setSpan(new android.text.style.RelativeSizeSpan(0.8f), found[i].length(), line.length(), 0);
+                        line.setSpan(new android.text.style.ForegroundColorSpan(0xff9aa0ae), found[i].length(), line.length(), 0);
+                        final TextView row = menuRow("", 0xffe8eaf0, v -> {
+                            if (shown[0] != null) shown[0].dismiss();
+                            openUri(uri, "search");
+                        });
+                        row.setText(line);
+                        row.setPadding(dp(16), dp(8), dp(16), dp(8));
+                        rows.addView(row);
+                    }
+                });
+            }).start();
+        };
+        words.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { search.run(); }
+        });
+        shown[0] = new PanelBuilder().setTitle("Find a file").setView(body).show();
+        search.run();
+    }
+
+    /** A volume opened by itself: its files join the library and are listed. */
+    private void openVolume(Uri uri, String name) {
+        openedVolumes.put(uri, name);
+        notice("Reading what " + name + " holds\u2026", Toast.LENGTH_SHORT);
+        new Thread(() -> {
+            final String[] volumes;
+            synchronized (gameIndexLock) {
+                dropGameLibrary();
+                volumes = NativeBridge.libraryVolumes(gameLibrary());
+            }
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                for (int i = 0; volumes != null && i + 1 < volumes.length; i += 2) {
+                    if (volumes[i].equals(name)) notice(name + ": " + volumes[i + 1], Toast.LENGTH_LONG);
+                }
+                showFileSearch();
             });
         }).start();
     }
@@ -1453,7 +1579,7 @@ public final class MainActivity extends Activity {
                                        boolean wantSounds) {
         final String[] wanted = NativeBridge.stageArchives(name);
         if (wanted == null || wanted.length < 3 || (!wantEffects && !wantConfig && !wantSounds)) return;
-        if (gameFolder() == null) {
+        if (!hasGameFiles()) {
             return;
         }
         final long handle = session;
@@ -1602,6 +1728,12 @@ public final class MainActivity extends Activity {
             final File target = stem.isEmpty() ? null : stageOpsFile(stem, "effect");
             final File partial = new File(getFilesDir(), EFFECTS_FILE + ".part");
             boolean copied = false;
+            try {
+                fetchFromVolume(uri);
+            } catch (FileNotFoundException e) {
+                runOnUiThread(() -> notice(e.getMessage(), Toast.LENGTH_LONG));
+                return;
+            }
             try (java.io.InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream out = new java.io.FileOutputStream(partial)) {
                 if (in != null) {
@@ -1748,7 +1880,7 @@ public final class MainActivity extends Activity {
 
     /** static_effect.pac of the game folder, when none is loaded yet. */
     private void findCommonEffects() {
-        if (gameFolder() == null || prefs().getString(PREF_COMMON_NAME, null) != null) return;
+        if (!hasGameFiles() || prefs().getString(PREF_COMMON_NAME, null) != null) return;
         new Thread(() -> {
             final String handle;
             synchronized (gameIndexLock) {
@@ -1761,7 +1893,7 @@ public final class MainActivity extends Activity {
 
     /** Another enemy's archive this one takes effects from, when the game folder has it. */
     private void findLenderEffects(Uri opened) {
-        if (gameFolder() == null) return;
+        if (!hasGameFiles()) return;
         final String name = displayName(opened);
         roomWork.execute(() -> {
             final Uri lender = companion(gameCompanions(opened, name), "lender");
@@ -1811,7 +1943,7 @@ public final class MainActivity extends Activity {
 
     /** The PACs the game starts this character with, found in the game folder and added. */
     private void addStartingKit(Uri character) {
-        if (gameFolder() == null) return;
+        if (!hasGameFiles()) return;
         final String name = displayName(character);
         final long opened = session;
         new Thread(() -> {
@@ -1840,7 +1972,7 @@ public final class MainActivity extends Activity {
     private void showKit() {
         final Uri character = assembledPacUri;
         if (character == null) return;
-        if (gameFolder() == null) {
+        if (!hasGameFiles()) {
             notice("Set Settings → Game folder: the character's weapons are found there", Toast.LENGTH_LONG);
             return;
         }
@@ -2843,7 +2975,7 @@ public final class MainActivity extends Activity {
         final String sounds = prefs().getString(stageOpsPref(stem, "snd"), null);
         final File soundsFile = stageOpsFile(stem, "snd");
         final boolean haveSounds = sounds != null && soundsFile.isFile();
-        if (gameFolder() != null && (!haveEffects || !haveConfig || !haveSounds)) {
+        if (hasGameFiles() && (!haveEffects || !haveConfig || !haveSounds)) {
             autoFindStageArchives(stagePacUri, stem, 1, !haveEffects, !haveConfig, !haveSounds);
         }
         if (!haveEffects && !haveConfig && !haveSounds) return;
@@ -4179,7 +4311,7 @@ public final class MainActivity extends Activity {
                 showRoomSounds(slot);
             }));
         }
-        if (gameFolder() != null) panel.addView(menuRow("Game library  ▸", 0xffe8eaf0, v -> {
+        if (hasGameFiles()) panel.addView(menuRow("Game library  ▸", 0xffe8eaf0, v -> {
             if (shown[0] != null) shown[0].dismiss();
             showLibrary();
         }));
@@ -5012,7 +5144,7 @@ public final class MainActivity extends Activity {
         @Override public void openShared(String name) {
             roomWork.execute(() -> {
                 String handle = null;
-                if (gameFolder() != null) {
+                if (hasGameFiles()) {
                     synchronized (gameIndexLock) {
                         handle = NativeBridge.libraryFind(gameLibrary(), name, "");
                     }
@@ -6172,8 +6304,16 @@ public final class MainActivity extends Activity {
         return path == null ? "resource.bin" : new File(path).getName();
     }
 
+    /** A file inside an NBZ volume is brought to the cache before it is read. */
+    private static void fetchFromVolume(Uri uri) throws FileNotFoundException {
+        if (!"file".equals(uri.getScheme()) || uri.getPath() == null) return;
+        final String why = NativeBridge.volumeFetch(uri.getPath());
+        if (why != null) throw new FileNotFoundException(why);
+    }
+
     private ParcelFileDescriptor openReadOnlyDescriptor(Uri uri) throws FileNotFoundException {
         if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            fetchFromVolume(uri);
             return ParcelFileDescriptor.open(
                     new File(uri.getPath()), ParcelFileDescriptor.MODE_READ_ONLY);
         }
@@ -6258,6 +6398,10 @@ public final class MainActivity extends Activity {
     }
 
     private void openUri(Uri uri, String route) {
+        if (NativeBridge.volumeIs(displayName(uri))) {
+            openVolume(uri, displayName(uri));
+            return;
+        }
         closeAllSessions();
         resetCompositionState();
         String name = displayName(uri);
@@ -6287,7 +6431,8 @@ public final class MainActivity extends Activity {
                     "platform transport failure: " + error.getClass().getSimpleName());
             setInfo(name + "\nOpen failed: " + error);
             applyResourceUiState();
-            notice("Could not read file", Toast.LENGTH_LONG);
+            // A volume's file says itself what is wrong with it.
+            notice("file".equals(uri.getScheme()) && error.getMessage() != null ? error.getMessage() : "Could not read file", Toast.LENGTH_LONG);
             return;
         }
         final long opened = (Long) result[0];

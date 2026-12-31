@@ -1290,6 +1290,24 @@ char* dmc_library_find(const dmc_library* library, const char* name, const char*
 char* dmc_library_group_title(int group);
 /* The archives of a group by name: a "file\tlabel\thandle" line each. */
 dmc_strings* dmc_library_group(const dmc_library* library, int group);
+/* NBZ volumes, read in place (spider/game_volume.h): one added to a library by
+ * its path brings every file in it. Such a file's handle is a path under the
+ * folder given to dmc_volume_cache (set once, at the start); the file is there
+ * only after dmc_volume_fetch, which every shell calls before it reads a
+ * handle: NULL when the path can be read now (also for any path that is no
+ * volume's), else why not. Reads take a while: not for the UI thread. */
+void dmc_volume_cache(const char* folder);
+bool dmc_volume_is(const char* file_name);
+char* dmc_volume_fetch(const char* path);
+/* The folder of the volume a path or folder is inside of; NULL: of none. */
+char* dmc_volume_home(const char* path);
+/* The volumes of a library, "name\tdetail" lines; the detail says why the game
+ * or the Reader leaves one out. */
+dmc_strings* dmc_library_volumes(const dmc_library* library);
+/* Every file, loose or in a volume, whose name or path has all the words of
+ * `text` (NULL: all), at most `limit` "title\tdetail\thandle" lines by name;
+ * `total` (may be NULL): how many there are. */
+dmc_strings* dmc_library_search(const dmc_library* library, const char* text, size_t limit, size_t* total);
 /* What comes with the archive `opened`, found or not: a
  * "role\tfile\tlabel\tstart\thandle" line each. Roles: weapon, motions, dt,
  * effects, config, sounds, lender, common; start 1: added as the file opens; the
@@ -1424,11 +1442,12 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
  * (dmc_library_*); v8 the tool bar (dmc_tool_bar) and the base
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
- * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*). A version check is necessary but not sufficient
+ * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
+ * volumes and the search of a library (dmc_volume_*, dmc_library_search). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 10
+#define DMC_API_VERSION 11
 int dmc_api_version(void);
 
 /* ---- Hands before a camera (spider/hands.h) ------------------------------- */

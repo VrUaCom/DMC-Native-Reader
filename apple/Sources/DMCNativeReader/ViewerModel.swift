@@ -101,6 +101,7 @@ final class ViewerModel: ObservableObject {
 
     func open(url: URL) {
         let name = url.lastPathComponent
+        if dmc_volume_is(name) { return openVolume(url) }
         openRequest += 1
         let request = openRequest
         opening = name
@@ -114,7 +115,7 @@ final class ViewerModel: ObservableObject {
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    let data = try gameData(url)
                     return ReaderSession.open(name: name, bytes: data, describeOnly: describeOnly).map { ($0, data) }
                 } catch {
                     return .failure(OpenFailure(message: "Could not read \(name): \(error.localizedDescription)"))
@@ -492,7 +493,7 @@ final class ViewerModel: ObservableObject {
         guard let session else { return }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let data = try? gameData(url) else {
             message = "Could not read \(url.lastPathComponent)."
             return
         }
@@ -760,6 +761,10 @@ final class ViewerModel: ObservableObject {
     @Published var libraryGroups: [GameLibrary.Group] = []
     var library: GameLibrary?
     var gameFiles: [URL] = []
+    /// NBZ volumes opened by themselves in this run.
+    var openedVolumes: [URL] = []
+    /// The list of every file of the library, by the words typed (FileSearch.swift).
+    @Published var searchShown = false
     var nearFolder: URL?
 
     /// One sound of the base room's sound bank (snd_rNNN.pac), played like a file's.
@@ -841,7 +846,7 @@ final class ViewerModel: ObservableObject {
         if slot == 0 { return pickPart(2, url: url) }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let data = try? gameData(url) else {
             message = "Could not read \(url.lastPathComponent)."
             return
         }
@@ -854,7 +859,7 @@ final class ViewerModel: ObservableObject {
         guard let session else { return }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let data = try? gameData(url) else {
             message = "Could not read \(url.lastPathComponent)."
             return
         }

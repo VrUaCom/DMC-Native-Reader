@@ -21,6 +21,10 @@ namespace dmcresource::slot_inflate {
 [[nodiscard]] std::optional<std::vector<std::uint8_t>> inflate_zlib(std::span<const std::uint8_t> stream,
                                                                     std::size_t limit);
 
+// Raw DEFLATE (RFC 1951, a ZIP member): the whole of `stream` must give
+// exactly `size` bytes.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> inflate_deflate(std::span<const std::uint8_t> stream, std::size_t size);
+
 // True when the first two bytes are a zlib header (deflate, 32 KiB window or
 // less, no preset dictionary, header check passes).
 [[nodiscard]] bool looks_like_zlib(std::span<const std::uint8_t> bytes) noexcept;

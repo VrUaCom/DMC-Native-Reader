@@ -53,6 +53,11 @@ constexpr std::uint32_t kBodyRoles = DMC_COLLISION_HURT | DMC_COLLISION_PUSH;
 }
 
 [[maybe_unused]] std::optional<std::vector<std::uint8_t>> read_file(const fs::path& path) {
+    // A file inside an NBZ volume is brought to the cache first.
+    if (char* why = dmc_volume_fetch(utf8(path).c_str())) {
+        dmc_string_free(why);
+        return std::nullopt;
+    }
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
     const std::streamoff size = in.tellg();

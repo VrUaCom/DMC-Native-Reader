@@ -371,6 +371,21 @@ public final class NativeBridge {
     public static native void libraryFree(long library);
     /** False when the library is full: the walk can stop. */
     public static native boolean libraryAdd(long library, String[] names, String[] folders, String[] handles);
+    /**
+     * NBZ volumes, read in place (spider/game_volume.h). A file inside one has a file:// handle under
+     * the cache folder and is there after volumeFetch(path): null when it can be read now, else why not.
+     */
+    public static native void volumeCache(String folder);
+    public static native boolean volumeIs(String fileName);
+    public static native String volumeFetch(String path);
+    /** The folder, as the library names it, of the volume a path is inside of; "" when of none. */
+    public static native String volumeHome(String path);
+    /** A volume of the walk, by an open descriptor (duplicated); false when the library is full. */
+    public static native boolean libraryAddVolume(long library, String name, String folder, int descriptor);
+    /** The library's volumes, two strings each: name, what is in it or why it is left out. */
+    public static native String[] libraryVolumes(long library);
+    /** Files by the words of their name or path: how many there are, then title, detail, handle of each. */
+    public static native String[] librarySearch(long library, String words, int limit);
     /** The handle of a file by name (any case), one in `near` first; null when there is none. */
     public static native String libraryFind(long library, String name, String near);
     public static native String libraryGroupTitle(int group);

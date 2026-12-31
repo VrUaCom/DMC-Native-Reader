@@ -75,7 +75,7 @@ extension ViewerModel {
         guard let session else { return }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let data = try? gameData(url) else {
             message = "Could not read \(url.lastPathComponent)."
             return
         }

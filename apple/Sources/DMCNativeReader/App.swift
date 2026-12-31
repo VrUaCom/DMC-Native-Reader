@@ -244,7 +244,7 @@ struct ContentView: View {
     /// What used to be sheets over the window: one at a time, in a panel beside the view.
     private var hasPanel: Bool {
         model.settingsShown || model.texturesShown || model.crashReport != nil || model.infoShown || model.markerCard != nil || model.collisionReport != nil ||
-            model.askTextureFormat || !model.partsShown.isEmpty || !model.diagnosticsText.isEmpty || model.phoneShown || model.gesturesShown || model.blender != nil
+            model.askTextureFormat || !model.partsShown.isEmpty || !model.diagnosticsText.isEmpty || model.phoneShown || model.searchShown || model.gesturesShown || model.blender != nil
     }
 
     @ViewBuilder private var sidePanel: some View {
@@ -261,6 +261,9 @@ struct ContentView: View {
         } else if model.gesturesShown {
             GesturesPanel()
                 .environment(\.closePanel, ClosePanelAction { model.gesturesShown = false })
+        } else if model.searchShown {
+            FileSearchPanel(model: model)
+                .environment(\.closePanel, ClosePanelAction { model.searchShown = false })
         } else if model.phoneShown {
             PhoneCameraPanel(model: model)
                 .environment(\.closePanel, ClosePanelAction { model.phoneShown = false })

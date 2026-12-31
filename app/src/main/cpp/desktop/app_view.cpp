@@ -782,6 +782,11 @@ dmc_shell_facts App::facts() const {
 // Every archive of the game by what it is, in the core's groups.
 std::vector<Row> App::library_rows() {
     std::vector<Row> rows;
+    if (const std::size_t count = dmc_library_count(library_.get()); count > 0)
+        rows.push_back(action("Find a file...", [this] { show_search(); }, std::to_string(count) + " files"));
+    for (const std::string& line : take_strings(dmc_library_volumes(library_.get())))
+        if (const auto field = split_tabs(line, 2); field.size() == 2)
+            for (const std::string& part : wrap(field[0] + ": " + field[1], 44)) rows.push_back(note(part));
     for (int group = 0; group < DMC_LIBRARY_GROUPS; ++group) {
         const auto items = library_group(group);
         if (items.empty()) continue;
@@ -803,6 +808,29 @@ std::vector<Row> App::library_rows() {
         choose_folder("The game's files (stNNN.pac, static_effect.pac, snd_rNNN.pac)", [this](const fs::path& p) { set_game_folder(p); });
     }, game_folder_.empty() ? "" : utf8(game_folder_.filename())));
     return rows;
+}
+
+// Every file of the library, loose or in a volume, by the words typed.
+void App::show_search() {
+    constexpr std::size_t limit = 300;
+    const auto typed = std::make_shared<std::string>();
+    show_panel("Find a file", [this, typed, was = std::string{"\n"}, rows = std::vector<Row>{}]() mutable {
+        if (was == *typed) return rows;
+        was = *typed;
+        std::size_t total = 0;
+        const auto lines = take_strings(dmc_library_search(library_.get(), typed->c_str(), limit, &total));
+        rows = {heading("Type: " + *typed + "_"),
+                note(total == 0 ? "No file has these words." : total > lines.size() ? "The first " + std::to_string(lines.size()) + " of " + std::to_string(total) + ": type to narrow"
+                                                                                  : std::to_string(total) + (total == 1 ? " file" : " files"))};
+        for (const std::string& line : lines)
+            if (const auto field = split_tabs(line, 3); field.size() == 3)
+{
+                rows.push_back(action(field[0], [this, path = from_utf8(field[2])] { open(path); }));
+                for (std::string& part : wrap(field[1], 45)) rows.push_back(note(std::move(part)));
+            }
+        return rows;
+    });
+    panels_.back().typed = typed;
 }
 
 std::vector<Row> App::model_rows() {
@@ -1927,6 +1955,21 @@ void App::key_down(int key, bool control) {
         if (!panels_.empty()) { panels_.pop_back(); layout(); }
         else if (flying_) toggle_fly();
         return;
+    }
+    if (!control && !panels_.empty() && panels_.back().typed) {
+        std::string& text = *panels_.back().typed;
+        if (key == kKeyEnter) {
+            for (const Row& row : panel_rows())
+                if (row.run) { row.run(); break; }
+        } else if (key == kKeyBackspace) {
+            if (!text.empty()) text.pop_back();
+        } else if (key >= ' ' && key < 127 && text.size() < 60U) {
+            text += static_cast<char>(key);
+        }
+        if (key != kKeyPageUp && key != kKeyPageDown) {
+            if (!panels_.empty() && key != kKeyEnter) panels_.back().scroll = 0;
+            return layout();
+        }
     }
     if (control) {
         if (key == 'o') return choose_files("Open a game file", false, [this](const auto& p) { open(p.front()); });

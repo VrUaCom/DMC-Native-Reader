@@ -93,6 +93,7 @@ EXPECTED_CTESTS = (
     "font",
     "gallery_mosaic",
     "game_library",
+    "game_volume",
     "game_lights",
     "game_material",
     "generator",

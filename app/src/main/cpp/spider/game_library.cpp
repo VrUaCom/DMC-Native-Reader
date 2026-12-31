@@ -4,6 +4,7 @@
 #include <array>
 
 #include "dmcresource/motion/part_attachment.h"
+#include "dmcresource/spider/game_volume.h"
 #include "dmcresource/stage_markers.h"
 #include "dmcresource/stage_room.h"
 
@@ -52,6 +53,25 @@ std::string weapon_label(const std::string& name) {
     return {};
 }
 
+std::string size_text(std::uint64_t bytes) {
+    if (bytes < 1024U) return std::to_string(bytes) + " B";
+    const char* unit = "KB";
+    std::uint64_t tenths = bytes * 10U / 1024U;
+    for (const char* next : {"MB", "GB"})
+        if (tenths >= 10'240U) {
+            tenths /= 1024U;
+            unit = next;
+        }
+    return std::to_string(tenths / 10U) + (tenths < 100U ? "." + std::to_string(tenths % 10U) : "") + " " + unit;
+}
+
+// The last folders of a path or of a document's id: enough to tell two apart.
+std::string folder_text(std::string_view folder) {
+    std::size_t at = folder.size();
+    for (int n = 0; n < 2 && at != std::string_view::npos && at > 0U; ++n) at = folder.find_last_of("/\\:", at - 1U);
+    return std::string(at == std::string_view::npos ? folder : folder.substr(at + 1U));
+}
+
 }  // namespace
 
 LibraryGroup library_group(std::string_view file_name) noexcept {
@@ -83,37 +103,144 @@ std::string_view library_group_title(LibraryGroup group) noexcept {
     return {};
 }
 
-bool GameLibrary::add(std::string_view name, std::string_view folder, std::string_view handle) {
-    if (files_.size() >= max_files) return false;
-    if (name.empty()) return true;
-    const std::string key = lowered(name);
-    LibraryFile file{std::string(name), {}, std::string(folder), std::string(handle), library_group(name)};
+void GameLibrary::put(LibraryFile file) {
+    const std::string key = lowered(file.name);
+    file.group = library_group(file.name);
     if (file.group == LibraryGroup::weapons) file.label = weapon_label(key);
-    if (file.label.empty()) file.label = key.ends_with(".pac") ? key.substr(0, key.size() - 4U) : std::string(name);
+    if (file.label.empty()) file.label = key.ends_with(".pac") ? key.substr(0, key.size() - 4U) : file.name;
     by_name_[key].push_back(files_.size());
     files_.push_back(std::move(file));
+}
+
+bool GameLibrary::add(std::string_view name, std::string_view folder, std::string_view handle) {
+    if (files_.size() >= max_files) return false;
+    // A volume's file already brought to the cache is known by its volume.
+    if (name.empty() || volume::is_inside(handle)) return true;
+    LibraryFile file;
+    file.name = name;
+    file.folder = folder;
+    file.handle = handle;
+    put(std::move(file));
+    if (volume::is_volume(name) && handle.find("://") == std::string_view::npos) {
+        std::string error;
+        const auto opened = volume::open(handle, name, folder, &error);
+        return add_volume(name, folder, opened.get(), error);
+    }
     return files_.size() < max_files;
+}
+
+bool GameLibrary::add_volume(std::string_view name, std::string_view folder, const volume::Volume* opened, std::string_view error) {
+    for (const LibraryVolume& other : volumes_)
+        if (lowered(other.name) == lowered(name) && other.folder == folder) return files_.size() < max_files;  // walked twice
+    const int index = static_cast<int>(volumes_.size());
+    volumes_.push_back({std::string(name), std::string(folder), std::string(error), opened != nullptr ? opened->members.size() : 0U,
+                        opened != nullptr ? opened->bytes : 0U, volume::game_number(name)});
+    if (opened == nullptr) return files_.size() < max_files;
+    for (const volume::Member& member : opened->members) {
+        if (files_.size() >= max_files) return false;
+        LibraryFile file;
+        file.name = member.path.substr(member.path.rfind('/') + 1U);
+        file.folder = folder;
+        file.handle = volume::path_of(*opened, member);
+        file.volume = index;
+        file.inside = member.path;
+        file.size = member.size;
+        put(std::move(file));
+    }
+    return files_.size() < max_files;
+}
+
+int GameLibrary::reached(std::string_view folder) const noexcept {
+    for (int number = 0;; ++number)
+        if (std::ranges::none_of(volumes_, [&](const LibraryVolume& v) { return v.number == number && v.folder == folder; })) return number;
+}
+
+int GameLibrary::rank(const LibraryFile& file) const noexcept {
+    if (file.volume < 0) return 1;
+    const LibraryVolume& volume = volumes_[static_cast<std::size_t>(file.volume)];
+    return volume.number >= 0 && volume.number < reached(volume.folder) ? 2 + volume.number : 0;
+}
+
+const LibraryFile* GameLibrary::best(const std::vector<std::size_t>& same, std::string_view near) const noexcept {
+    const LibraryFile* out = nullptr;
+    int most = -1;
+    for (const std::size_t index : same) {
+        const LibraryFile& file = files_[index];
+        const int value = (same.size() > 1U ? rank(file) : 0) + (!near.empty() && file.folder == near ? 100'000 : 0);
+        if (value <= most) continue;
+        most = value;
+        out = &file;
+    }
+    return out;
 }
 
 const LibraryFile* GameLibrary::find(std::string_view name, std::string_view near) const {
     const auto found = by_name_.find(lowered(name));
-    if (found == by_name_.end()) return nullptr;
-    if (!near.empty())
-        for (const std::size_t index : found->second)
-            if (files_[index].folder == near) return &files_[index];
-    return &files_[found->second.front()];
+    const std::string home = volume::home(near);  // beside a volume's file is where the volume is
+    if (!home.empty()) near = home;
+    return found != by_name_.end() ? best(found->second, near) : nullptr;
 }
 
 std::vector<const LibraryFile*> GameLibrary::group(LibraryGroup group) const {
     std::vector<std::pair<std::string_view, const LibraryFile*>> found;
     for (const auto& [key, indices] : by_name_) {
-        const LibraryFile& file = files_[indices.front()];
-        if (file.group == group && key.ends_with(".pac")) found.emplace_back(key, &file);
+        if (files_[indices.front()].group == group && key.ends_with(".pac")) found.emplace_back(key, best(indices, {}));
     }
     std::ranges::sort(found, {}, &std::pair<std::string_view, const LibraryFile*>::first);
     std::vector<const LibraryFile*> out;
     out.reserve(found.size());
     for (const auto& entry : found) out.push_back(entry.second);
+    return out;
+}
+
+std::vector<LibraryLine> GameLibrary::volume_lines() const {
+    std::vector<LibraryLine> out;
+    for (const LibraryVolume& volume : volumes_) {
+        std::string detail = volume.error;
+        if (detail.empty()) {
+            detail = std::to_string(volume.files) + (volume.files == 1U ? " file, " : " files, ") + size_text(volume.bytes);
+            if (volume.number < 0) detail += "; the game does not look for this name";
+            else if (const int first = reached(volume.folder); volume.number >= first)
+                detail += "; the game does not read it: DMC3-" + std::to_string(first) + ".nbz is missing";
+        }
+        out.push_back({volume.name, std::move(detail), {}});
+    }
+    return out;
+}
+
+std::vector<LibraryLine> GameLibrary::search(std::string_view text, std::size_t limit, std::size_t* total) const {
+    std::vector<std::string> words;
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find(' ', at), text.size());
+        if (end > at) words.push_back(lowered(text.substr(at, end - at)));
+        at = end + 1U;
+    }
+    std::vector<std::pair<std::string_view, std::size_t>> found;
+    for (const auto& [key, indices] : by_name_)
+        for (const std::size_t index : indices) {
+            const std::string whole = words.empty() ? std::string{} : key + "\n" + lowered(files_[index].inside) + "\n" + lowered(files_[index].label);
+            if (std::ranges::all_of(words, [&](const std::string& word) { return whole.find(word) != std::string::npos; })) found.emplace_back(key, index);
+        }
+    std::ranges::sort(found);
+    if (total != nullptr) *total = found.size();
+    std::vector<LibraryLine> out;
+    for (const auto& [key, index] : found) {
+        if (out.size() >= limit) break;
+        const LibraryFile& file = files_[index];
+        std::string detail;
+        if (file.volume >= 0) {
+            const std::size_t slash = file.inside.rfind('/');
+            detail = size_text(file.size) + ", " + volumes_[static_cast<std::size_t>(file.volume)].name +
+                     (slash != std::string::npos ? ": " + file.inside.substr(0, slash) : std::string{});
+        } else {
+            detail = folder_text(file.folder);
+        }
+        const auto& same = by_name_.at(std::string(key));
+        if (const LibraryFile* used = best(same, {}); same.size() > 1U && used != nullptr && used != &file && rank(*used) > rank(file))
+            detail += used->volume >= 0 ? "; the game takes the one in " + volumes_[static_cast<std::size_t>(used->volume)].name : "; a loose file comes first";
+        const std::string plain = lowered(file.name);
+        out.push_back({file.label == plain || file.label + ".pac" == plain ? file.name : file.name + "  " + file.label, std::move(detail), file.handle});
+    }
     return out;
 }
 

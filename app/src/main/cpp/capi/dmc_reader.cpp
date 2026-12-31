@@ -51,6 +51,7 @@
 #include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/game_volume.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
 #include "dmcresource/view_renderer.h"
@@ -484,6 +485,41 @@ dmc_strings* dmc_library_group(const dmc_library* library, int group) {
         if (library != nullptr)
             for (const auto* file : library->files.group(static_cast<dmcresource::spider::LibraryGroup>(group)))
                 out->items.push_back(file->name + "\t" + file->label + "\t" + file->handle);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+
+void dmc_volume_cache(const char* folder) {
+    try { dmcresource::spider::volume::set_cache(text_or_empty(folder)); } catch (...) {}
+}
+bool dmc_volume_is(const char* file_name) { return file_name != nullptr && dmcresource::spider::volume::is_volume(file_name); }
+char* dmc_volume_fetch(const char* path) {
+    try {
+        std::string why;
+        return dmcresource::spider::volume::fetch(text_or_empty(path), &why) ? nullptr : copy_string(why);
+    } catch (...) { return copy_string("The file could not be read from its volume."); }
+}
+char* dmc_volume_home(const char* path) {
+    try {
+        const std::string home = dmcresource::spider::volume::home(text_or_empty(path));
+        return home.empty() ? nullptr : copy_string(home);
+    } catch (...) { return nullptr; }
+}
+dmc_strings* dmc_library_volumes(const dmc_library* library) {
+    try {
+        auto out = std::make_unique<dmc_strings>();
+        if (library != nullptr)
+            for (const auto& line : library->files.volume_lines()) out->items.push_back(line.title + "\t" + line.detail);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+dmc_strings* dmc_library_search(const dmc_library* library, const char* text, size_t limit, size_t* total) {
+    try {
+        if (total != nullptr) *total = 0U;
+        auto out = std::make_unique<dmc_strings>();
+        if (library != nullptr)
+            for (const auto& line : library->files.search(text_or_empty(text), limit, total))
+                out->items.push_back(line.title + "\t" + line.detail + "\t" + line.handle);
         return out.release();
     } catch (...) { return nullptr; }
 }

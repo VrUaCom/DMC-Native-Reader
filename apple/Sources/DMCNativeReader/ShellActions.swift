@@ -182,7 +182,7 @@ extension ViewerModel {
     private func read(_ url: URL) -> Data? {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        return try? Data(contentsOf: url, options: .mappedIfSafe)
+        return try? gameData(url)
     }
 
     /// Saves the file the session was built from (an assembled or re-encoded one).

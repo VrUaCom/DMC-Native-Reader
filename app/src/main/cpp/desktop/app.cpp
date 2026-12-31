@@ -8,6 +8,7 @@ App::App(Host& host, int width, int height) : host_{host} {
     dmc_view_reset(&view_);
     view_.motion_frame = std::numeric_limits<float>::quiet_NaN();
     load_store();
+    dmc_volume_cache(utf8(host_.data_dir() / "volumes").c_str());
     room_shown_ = stored("room.shown", "1") == "1";
     files_shown_ = stored("files.shown", "1") == "1";
 
@@ -138,6 +139,8 @@ void App::apply_settings() {
 
 void App::open(const fs::path& path) {
     const std::string name = utf8(path.filename());
+    if (dmc_volume_is(name.c_str())) return open_volume(path);
+    if (char* why = dmc_volume_fetch(utf8(path).c_str())) return say(take(why));
     auto source = read_source(path);
     if (!source) return say("Could not read " + name + ".");
     say("");  // what was said about the file before
@@ -337,7 +340,21 @@ void App::build_library() {
         if (!dmc_library_add(library_.get(), utf8(file.filename()).c_str(), utf8(file.parent_path()).c_str(), utf8(file).c_str())) break;
 }
 
-void App::look_beside(const fs::path& folder) {
+// A volume opened by itself: its folder is where files are looked for, and the list of them all opens.
+void App::open_volume(const fs::path& path) {
+    look_beside(path.parent_path());
+    const std::string name = utf8(path.filename());
+    for (const std::string& line : take_strings(dmc_library_volumes(library_.get())))
+        if (const auto field = split_tabs(line, 2); field.size() == 2 && field[0] == name) say(field[0] + ": " + field[1]);
+    if (dmc_library_count(library_.get()) == 0) return say("Could not read " + name + ".");
+    panels_.clear();
+    show_search();
+}
+
+void App::look_beside(const fs::path& given) {
+    // Beside a volume's file is where the volume is.
+    const std::string home = take(dmc_volume_home(utf8(given).c_str()));
+    const fs::path folder = home.empty() ? given : from_utf8(home);
     if (library_ && folder == near_folder_) return;
     near_folder_ = folder;
     build_library();

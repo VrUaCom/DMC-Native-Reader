@@ -20,8 +20,9 @@ picture of one is in this repository. Phones, tablets, Mac and Windows have the 
 | Linux x86_64 | `.AppImage`, `.deb` or `.tar.gz` | make the AppImage executable |
 | iPhone, iPad (iOS 16+) | unsigned `.ipa` | has to be signed by you first |
 
-The files come from your own copy of the game. The game keeps them in `.nbz` archives: see
-[how to extract them](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
+The files come from your own copy of the game. The game keeps them in `.nbz` volumes (`data/dmc3/DMC3-0.nbz`). After version 2.0.4 the
+Reader opens a volume as it is: *Open* it, or choose its folder as the game folder, and **Library → Find a file** lists everything in it. Nothing
+is unpacked and the volume is never changed. For 2.0.4 and older see [how to extract them](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
 
 - **Open**: the *Open* button, or on a phone *Open with* from the file manager. Dropping a file on the window works on computers.
 - **Archives** (`.pac`) open put together: a character with textures and motions, a stage as a place.

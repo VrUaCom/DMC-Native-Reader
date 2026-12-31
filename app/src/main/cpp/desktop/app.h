@@ -82,6 +82,7 @@ struct Panel {
     std::string title;
     std::function<std::vector<Row>()> build;
     int scroll{};
+    std::shared_ptr<std::string> typed{};  // letters go here instead of to the shortcuts
 };
 
 class App {
@@ -164,6 +165,8 @@ private:
     [[nodiscard]] std::vector<Companion> companions(const std::string& name);
     [[nodiscard]] std::vector<LibraryItem> library_group(int group) const;
     [[nodiscard]] std::vector<Row> library_rows();
+    void show_search();
+    void open_volume(const fs::path& path);
     void index_game_folder();
     void set_game_folder(const fs::path& folder);
     void find_common_effects();

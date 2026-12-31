@@ -56,6 +56,7 @@
 #include "dmcresource/spider/base_rooms.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/game_volume.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/inspection_format.h"
 #include "dmcresource/motion/motion_player.h"
@@ -2227,6 +2228,17 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_nextHitboxes(JNIEnv* env, jclass, 
 namespace {
 using dmcresource::spider::GameLibrary;
 GameLibrary* library_of(jlong handle) noexcept { return reinterpret_cast<GameLibrary*>(static_cast<std::intptr_t>(handle)); }
+// Java's handles are addresses: a volume's file, a path here, becomes a file:// one.
+std::string address(const std::string& handle) {
+    if (!handle.starts_with('/')) return handle;
+    std::string out = "file://";
+    for (const char c : handle) {
+        const auto byte = static_cast<unsigned char>(c);
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view{"/-_.~"}.find(c) != std::string_view::npos) out += c;
+        else out += {'%', "0123456789ABCDEF"[byte >> 4U], "0123456789ABCDEF"[byte & 15U]};
+    }
+    return out;
+}
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -2259,7 +2271,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_libraryFind(JNIEnv* env, jclass, jlong library, jstring name, jstring near) {
     try {
         const auto* found = library != 0 ? library_of(library)->find(to_utf8(env, name), to_utf8(env, near)) : nullptr;
-        return found != nullptr ? utf(env, found->handle) : nullptr;
+        return found != nullptr ? utf(env, address(found->handle)) : nullptr;
     } catch (...) { return nullptr; }
 }
 
@@ -2276,7 +2288,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_libraryGroup(JNIEnv* env, jclass, 
         std::vector<std::string> out;
         if (library != 0)
             for (const auto* file : library_of(library)->group(static_cast<dmcresource::spider::LibraryGroup>(group)))
-                out.insert(out.end(), {file->name, file->label, file->handle});
+                out.insert(out.end(), {file->name, file->label, address(file->handle)});
         return utf_array(env, out);
     } catch (...) { return nullptr; }
 }
@@ -2287,7 +2299,67 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_libraryCompanions(JNIEnv* env, jcl
         std::vector<std::string> out;
         if (library != 0)
             for (const auto& entry : library_of(library)->companions(to_utf8(env, opened), to_utf8(env, near)))
-                out.insert(out.end(), {entry.role, entry.file, entry.label, entry.start ? "1" : "0", entry.handle});
+                out.insert(out.end(), {entry.role, entry.file, entry.label, entry.start ? "1" : "0", address(entry.handle)});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// NBZ volumes in place (spider/game_volume.h).
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_volumeCache(JNIEnv* env, jclass, jstring folder) {
+    try { dmcresource::spider::volume::set_cache(to_utf8(env, folder)); } catch (...) {}
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_volumeIs(JNIEnv* env, jclass, jstring name) {
+    try { return dmcresource::spider::volume::is_volume(to_utf8(env, name)) ? JNI_TRUE : JNI_FALSE; } catch (...) { return JNI_FALSE; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_volumeFetch(JNIEnv* env, jclass, jstring path) {
+    try {
+        std::string why;
+        return dmcresource::spider::volume::fetch(to_utf8(env, path), &why) ? nullptr : utf(env, why);
+    } catch (...) { return utf(env, std::string{"The file could not be read from its volume."}); }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_volumeHome(JNIEnv* env, jclass, jstring path) {
+    try { return utf(env, dmcresource::spider::volume::home(to_utf8(env, path))); } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryAddVolume(JNIEnv* env, jclass, jlong library, jstring name, jstring folder, jint descriptor) {
+    try {
+        if (library == 0) return JNI_FALSE;
+        const std::string title = to_utf8(env, name), place = to_utf8(env, folder);
+        std::string why;
+        const auto opened = dmcresource::spider::volume::open_descriptor(descriptor, title, place, &why);
+        return library_of(library)->add_volume(title, place, opened.get(), why) ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_libraryVolumes(JNIEnv* env, jclass, jlong library) {
+    try {
+        std::vector<std::string> out;
+        if (library != 0)
+            for (const auto& line : library_of(library)->volume_lines()) out.insert(out.end(), {line.title, line.detail});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+// How many files have the words, then title, detail and handle of the first `limit`.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_librarySearch(JNIEnv* env, jclass, jlong library, jstring words, jint limit) {
+    try {
+        std::vector<std::string> out{"0"};
+        if (library != 0) {
+            std::size_t total = 0;
+            for (const auto& line : library_of(library)->search(to_utf8(env, words), static_cast<std::size_t>(std::max(0, limit)), &total))
+                out.insert(out.end(), {line.title, line.detail, address(line.handle)});
+            out[0] = std::to_string(total);
+        }
         return utf_array(env, out);
     } catch (...) { return nullptr; }
 }
@@ -2301,7 +2373,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_kit(JNIEnv* env, jclass, jlong lib
         if (library != 0)
             for (const auto& row : library_of(library)->kit(to_utf8(env, opened), to_utf8(env, near), to_utf8(env, loaded)))
                 out.insert(out.end(), {row.title, row.pac.label, row.pac.file, row.pac.start ? "1" : "0", row.dt ? "1" : "0",
-                                       row.on ? "1" : "0", row.pac.handle});
+                                       row.on ? "1" : "0", address(row.pac.handle)});
         return utf_array(env, out);
     } catch (...) { return nullptr; }
 }

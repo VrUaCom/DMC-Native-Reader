@@ -175,6 +175,9 @@ constexpr Feature kFeatures[] = {
     {"Game folder: what is in it, what belongs together",
      "kit library_new library_add library_find library_group library_group_title library_companions",
      "kit libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
+    {"NBZ volumes in place, and the search of every file",
+     "volume_cache volume_is volume_fetch volume_home library_volumes library_search",
+     "volumeCache volumeIs volumeFetch volumeHome libraryVolumes librarySearch"},
 };
 
 // Functions a shell need not call, and why.

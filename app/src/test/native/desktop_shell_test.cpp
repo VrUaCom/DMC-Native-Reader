@@ -417,6 +417,68 @@ void made_files(const fs::path& root) {
     assert(slurp(file).size() == mod.size() && std::memcmp(slurp(file).data(), mod.data(), mod.size()) == 0);
 }
 
+// An NBZ volume of stored files, as small as they come.
+std::vector<std::uint8_t> make_volume(const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& files) {
+    std::vector<std::uint8_t> out, directory;
+    const auto head = [](std::vector<std::uint8_t>& to, const std::string& name, const std::vector<std::uint8_t>& bytes) {
+        std::uint32_t crc = ~0U;
+        for (const std::uint8_t b : bytes) {
+            crc ^= b;
+            for (int i = 0; i < 8; ++i) crc = (crc >> 1U) ^ ((crc & 1U) != 0U ? 0xEDB88320U : 0U);
+        }
+        std::vector<std::uint8_t> at(24);
+        put(at, 10, ~crc, 4);
+        put(at, 14, bytes.size(), 4);
+        put(at, 18, bytes.size(), 4);
+        put(at, 22, name.size(), 2);
+        to.insert(to.end(), at.begin(), at.end());
+    };
+    for (const auto& [name, bytes] : files) {
+        const std::size_t start = out.size(), entry = directory.size();
+        out.insert(out.end(), {'P', 'K', 3, 4});
+        head(out, name, bytes);
+        out.insert(out.end(), 2, std::uint8_t{0});
+        out.insert(out.end(), name.begin(), name.end());
+        out.insert(out.end(), bytes.begin(), bytes.end());
+        directory.insert(directory.end(), {'P', 'K', 1, 2, 20, 0});
+        head(directory, name, bytes);
+        directory.resize(entry + 46);
+        put(directory, entry + 42, start, 4);
+        directory.insert(directory.end(), name.begin(), name.end());
+    }
+    out.insert(out.end(), directory.begin(), directory.end());
+    std::vector<std::uint8_t> end(22);
+    std::memcpy(end.data(), "PK\5\6", 4);
+    put(end, 8, files.size(), 2);
+    put(end, 10, files.size(), 2);
+    put(end, 12, directory.size(), 4);
+    out.insert(out.end(), end.begin(), end.end());
+    return out;
+}
+
+// Files inside an NBZ volume: listed, found by typing, opened with what comes with them; the volume stays as it was.
+void volumes(const fs::path& root) {
+    const auto model = make_mod();
+    const fs::path volume = root / "nbz" / "DMC3-0.nbz";
+    fs::create_directories(volume.parent_path());
+    write(volume, make_volume({{"GData.afs/one.mod", model}, {"GData.afs/two.mod", model}, {"GData.afs/st001.pac", make_archive()}}));
+    const auto before = slurp(volume);
+    TestHost host{root};
+    App app{host, 1100, 700};
+    app.open(volume);
+    assert(!app.has_session() && app.message().starts_with("DMC3-0.nbz: 3 files") && app.panel_title() == "Find a file");
+    for (const char key : {'t', 'w', 'o'}) app.key_down(key, false);  // letters are words here, not shortcuts
+    app.tick(0.016F);
+    std::size_t found = 0;
+    for (const Row& row : app.panel_rows()) found += row.kind == Row::Kind::Action ? 1U : 0U;
+    assert(found == 1U && app.choose("two.mod") && app.has_session());
+    // The library stays the volume's, though the file opened is in the cache.
+    app.key_down(kKeyEscape, false);
+    assert(app.press("Library") && app.choose("Stages") && app.choose("st001") && app.has_session());
+    app.tick(0.016F);
+    assert(slurp(volume) == before);
+}
+
 void game_files(const fs::path& game, const fs::path& root) {
     TestHost host{root};
     App app{host, 1280, 800};
@@ -614,6 +676,7 @@ int main(int argc, char** argv) {
     fs::remove_all(root / "made");
     fs::create_directories(root / "made");
     made_files(root / "made");
+    volumes(root / "made");
     if (argc > 1) {
         fs::remove_all(root / "game");
         fs::create_directories(root / "game");

@@ -118,6 +118,10 @@ struct LibraryMenuItems: View {
     @ObservedObject var model: ViewerModel
 
     var body: some View {
+        if model.library != nil || model.gameFolder != nil {
+            Button("Find a file…") { model.searchShown = true }
+            Divider()
+        }
         ForEach(model.libraryGroups) { group in
             Menu("\(group.title) (\(group.files.count))") {
                 ForEach(group.files) { file in
@@ -155,7 +159,7 @@ struct SceneMenuItems: View {
         if let room = model.roomName {
             Toggle("Show base room", isOn: $model.roomShown)
             Button("Clear base room (\(room))") { model.clearRoom() }
-            Button("Next spot") { model.nextSpot() }.keyboardShortcut("n", modifiers: [])
+            Button("Next spot") { model.nextSpot() }.keyboardShortcut(model.letterKey("n"))
             let spawns = model.spawnPoints
             if !spawns.isEmpty {
                 Menu("Spawn points") {
@@ -184,8 +188,8 @@ struct SceneMenuItems: View {
         }
         if model.canShowHitboxes {
             Divider()
-            Button("Next hitboxes") { model.cycleHitboxes() }.keyboardShortcut("h", modifiers: [])
-            Button("Body collision (hurt + push)") { model.toggleBodyCollision() }.keyboardShortcut("b", modifiers: [])
+            Button("Next hitboxes") { model.cycleHitboxes() }.keyboardShortcut(model.letterKey("h"))
+            Button("Body collision (hurt + push)") { model.toggleBodyCollision() }.keyboardShortcut(model.letterKey("b"))
             Menu("Hitboxes") {
                 Button("All attacks") { model.showHitboxes(-1) }
                 ForEach(model.attackIDs, id: \.self) { id in
@@ -231,13 +235,13 @@ struct CameraMenuItems: View {
         Group {
             Button("Reset view") { model.resetCamera() }
             Toggle("Fly", isOn: Binding(get: { model.flying }, set: { _ in model.toggleFly() }))
-                .keyboardShortcut("f", modifiers: [])
+                .keyboardShortcut(model.letterKey("f"))
             Toggle("Follow the motion", isOn: Binding(get: { model.camera.follow }, set: { model.camera.follow = $0 }))
             Button("Move the camera closer") { model.moveCamera(steps: 2) }.keyboardShortcut("]", modifiers: [.command])
             Button("Move the camera back") { model.moveCamera(steps: -2) }.keyboardShortcut("[", modifiers: [.command])
             Toggle("Viewfinder (camera mode)", isOn: Binding(get: { model.cameraModeChoice },
                                                              set: { model.setCameraMode($0) }))
-                .keyboardShortcut("v", modifiers: [])
+                .keyboardShortcut(model.letterKey("v"))
             Divider()
             Button("Take picture…") { model.takePhoto() }
             Button("Take RAW picture (DNG)…") { model.takePhoto(raw: true) }

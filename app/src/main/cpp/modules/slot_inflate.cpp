@@ -18,18 +18,30 @@ public:
 
     // `count` bits (0..16), least significant first; false past the end.
     bool take(int count, int* out) noexcept {
-        while (held_ < count) {
-            if (next_ >= bytes_.size()) return false;
-            buffer_ |= static_cast<std::uint32_t>(bytes_[next_++]) << held_;
-            held_ += 8;
-        }
-        *out = static_cast<int>(buffer_ & ((1U << count) - 1U));
-        buffer_ >>= count;
-        held_ -= count;
+        if (held_ < count) fill();
+        if (held_ < count) return false;
+        *out = static_cast<int>(buffer_ & ((std::uint64_t{1} << count) - 1U));
+        drop(count);
         return true;
     }
 
+    // Holds at least 48 bits, or all that are left.
+    void fill() noexcept {
+        while (held_ <= 56 && next_ < bytes_.size()) {
+            buffer_ |= static_cast<std::uint64_t>(bytes_[next_++]) << held_;
+            held_ += 8;
+        }
+    }
+    [[nodiscard]] int held() const noexcept { return held_; }
+    [[nodiscard]] std::uint64_t peek() const noexcept { return buffer_; }  // zeros above held()
+    void drop(int count) noexcept {
+        buffer_ >>= count;
+        held_ -= count;
+    }
+
+    // To the next byte; the whole bytes read ahead are given back.
     void align() noexcept {
+        next_ -= static_cast<std::size_t>(held_ / 8);
         buffer_ = 0U;
         held_ = 0;
     }
@@ -41,15 +53,18 @@ public:
 private:
     std::span<const std::uint8_t> bytes_;
     std::size_t next_{};
-    std::uint32_t buffer_{};
+    std::uint64_t buffer_{};
     int held_{};
 };
 
 constexpr int kMaxBits = 15;
+constexpr int kQuickBits = 10;
 
 // A canonical Huffman code: how many codes of each length, the symbols in
-// code order.
+// code order. `quick`: by the next kQuickBits bits, symbol * 16 + length of a
+// code that short, 0 for a longer or unused one.
 struct Code final {
+    std::array<std::uint16_t, 1U << kQuickBits> quick{};
     std::array<short, kMaxBits + 1> count{};
     std::array<short, 320> symbol{};
 };
@@ -58,6 +73,7 @@ struct Code final {
 // or (with `complete`) leave it incomplete beyond a single code.
 bool build(Code* code, const short* lengths, int n) noexcept {
     code->count.fill(0);
+    code->quick.fill(0);
     for (int s = 0; s < n; ++s) ++code->count[static_cast<std::size_t>(lengths[s])];
     if (code->count[0] == n) return true;  // no codes: only valid if never used
     int left = 1;
@@ -75,11 +91,28 @@ bool build(Code* code, const short* lengths, int n) noexcept {
         if (lengths[s] != 0) code->symbol[static_cast<std::size_t>(offs[static_cast<std::size_t>(lengths[s])]++)] =
             static_cast<short>(s);
     }
+    int value = 0;
+    std::size_t index = 0;
+    for (int len = 1; len <= kQuickBits; ++len, value <<= 1) {
+        for (int n_of = code->count[static_cast<std::size_t>(len)]; n_of > 0; --n_of, ++value, ++index) {
+            unsigned turned = 0;  // the stream has a code's first bit lowest
+            for (int bit = 0; bit < len; ++bit) turned |= ((static_cast<unsigned>(value) >> bit) & 1U) << (len - 1 - bit);
+            for (; turned < code->quick.size(); turned += 1U << len)
+                code->quick[turned] = static_cast<std::uint16_t>(code->symbol[index] * 16 + len);
+        }
+    }
     return true;
 }
 
 // The next symbol of `code`; -1 at the end of the input or on an unused code.
 int decode(Bits& in, const Code& code) noexcept {
+    if (in.held() < kMaxBits) in.fill();
+    if (const int quick = code.quick[in.peek() & (code.quick.size() - 1U)]; quick != 0) {
+        const int len = quick & 15;
+        if (len > in.held()) return -1;
+        in.drop(len);
+        return quick >> 4;
+    }
     int value = 0;
     int first = 0;
     int index = 0;
@@ -128,8 +161,11 @@ bool codes(Bits& in, std::vector<std::uint8_t>& out, std::size_t limit, const Co
         if (!in.take(kDistanceExtra[static_cast<std::size_t>(symbol)], &extra)) return false;
         const auto distance = static_cast<std::size_t>(kDistanceBase[static_cast<std::size_t>(symbol)] + extra);
         if (distance > out.size() || length > limit - std::min(limit, out.size())) return false;
-        const std::size_t from = out.size() - distance;
-        for (std::size_t i = 0; i < length; ++i) out.push_back(out[from + i]);
+        const std::size_t to = out.size();
+        out.resize(to + length);
+        std::uint8_t* const at = out.data() + to;
+        if (distance >= length) std::memcpy(at, at - distance, length);
+        else for (std::size_t i = 0; i < length; ++i) at[i] = at[i - distance];
     }
 }
 
@@ -293,6 +329,18 @@ std::optional<std::vector<std::uint8_t>> inflate_zlib(std::span<const std::uint8
                                      (static_cast<std::uint32_t>(stream[at + 1U]) << 16U) |
                                      (static_cast<std::uint32_t>(stream[at + 2U]) << 8U) | stream[at + 3U];
         if (stored != adler32(out)) return std::nullopt;
+        return out;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::optional<std::vector<std::uint8_t>> inflate_deflate(std::span<const std::uint8_t> stream, std::size_t size) {
+    try {
+        Bits in{stream};
+        std::vector<std::uint8_t> out;
+        out.reserve(size);
+        if (!inflate_raw(in, out, size) || out.size() != size || in.position() != stream.size()) return std::nullopt;
         return out;
     } catch (...) {
         return std::nullopt;

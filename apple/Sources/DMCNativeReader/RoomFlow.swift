@@ -24,7 +24,7 @@ extension ViewerModel {
     func loadPart(_ part: Int, url: URL, keep: Bool) -> Bool {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+        guard let data = try? gameData(url) else {
             message = "Could not read \(url.lastPathComponent)."
             return false
         }
@@ -70,7 +70,7 @@ extension ViewerModel {
         func entry(_ role: String) -> GameLibrary.Companion? { with.first { $0.role == role } }
         guard entry("effects") != nil else { return }
         var found: [String] = []
-        if effects, let file = entry("effects")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+        if effects, let file = entry("effects")?.url, let data = try? gameData(file) {
             let detail = data.withUnsafeBytes { raw in
                 takeString(dmc_room_effects_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
                                                  raw.count, Int32(slot)))
@@ -79,11 +79,11 @@ extension ViewerModel {
                 found.append(file.lastPathComponent)
             }
         }
-        if config, let file = entry("config")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+        if config, let file = entry("config")?.url, let data = try? gameData(file) {
             let outcome = ReaderCore.loadStageConfig(name: file.lastPathComponent, bytes: data, slot: slot)
             if !outcome.message.isEmpty { found.append(file.lastPathComponent) }
         }
-        if sounds, let file = entry("sounds")?.url, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+        if sounds, let file = entry("sounds")?.url, let data = try? gameData(file) {
             let detail = data.withUnsafeBytes { raw in
                 takeString(dmc_room_sounds_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress,
                                                 raw.count, Int32(slot)))
@@ -118,7 +118,7 @@ extension ViewerModel {
     /// Another enemy's archive this one takes effects from, when it is at hand.
     func findLenderEffects(name: String) {
         guard let file = companions(of: name).first(where: { $0.role == "lender" })?.url,
-              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return }
+              let data = try? gameData(file) else { return }
         let detail = data.withUnsafeBytes { raw in
             takeString(dmc_lender_effects_load(file.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
         }
@@ -126,7 +126,7 @@ extension ViewerModel {
     }
 
     func loadCommonEffects(url: URL) {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+        guard let data = try? gameData(url) else { return }
         let detail = data.withUnsafeBytes { raw in
             takeString(dmc_common_effects_load(url.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
         }

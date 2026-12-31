@@ -56,16 +56,18 @@ extension ViewerModel {
 
     /// The files beside `url` join the library, before the game folder's.
     func lookBeside(_ url: URL) {
-        let folder = url.deletingLastPathComponent()
+        // Beside a volume's file is where the volume is.
+        let folder = takeString(dmc_volume_home(url.path)).map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? url.deletingLastPathComponent()
         guard library == nil || nearFolder != folder else { return }
         nearFolder = folder
         buildLibrary()
     }
 
-    private func buildLibrary() {
+    func buildLibrary() {
         let made = GameLibrary()
         let beside = nearFolder.map { Self.files(in: $0, depth: 0) } ?? []
-        for file in beside + gameFiles where !made.add(file) { break }
+        for file in openedVolumes + beside + gameFiles where !made.add(file) { break }
         library = made
         libraryGroups = made.groups()
     }
@@ -128,6 +130,14 @@ final class GameLibrary {
     }
 
     let handle = dmc_library_new()
+
+    /// Where files inside volumes are brought to: the system's cache folder, set once.
+    private static let cache: Void = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+        dmc_volume_cache(caches.appendingPathComponent("DMC Native Reader/volumes", isDirectory: true).path)
+    }()
+
+    init() { _ = Self.cache }
 
     deinit { dmc_library_free(handle) }
 

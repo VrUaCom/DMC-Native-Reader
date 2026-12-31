@@ -39,6 +39,7 @@
 #include "dmcresource/session_inspection.h"
 #include "dmcresource/spider/black_widow.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/game_volume.h"
 #include "dmcresource/spider/stage_actions.h"
 
 #ifndef DMC_NATIVE_READER_BUILD_SHA
@@ -55,6 +56,8 @@ using dmcresource::spider::black_widow::StateFlag;
 namespace {
 
 std::vector<std::uint8_t> ReadFileBytes(const fs::path& path) {
+    // A file inside an NBZ volume is brought out first.
+    if (std::string why; !dmcresource::spider::volume::fetch(path.string(), &why)) std::cerr << why << "\n";
     std::ifstream file(path, std::ios::binary);
     if (!file) return {};
     file.seekg(0, std::ios::end);
@@ -920,6 +923,28 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
     return 0;
 }
 
+// The files of an NBZ volume; with "--check" each is read and its checksum compared.
+int CmdVolume(const fs::path& path, const std::string& words, bool check) {
+    using namespace dmcresource::spider;
+    GameLibrary library;
+    (void)library.add(path.filename().string(), path.parent_path().string(), path.string());
+    for (const auto& line : library.volume_lines()) std::cout << line.title << ": " << line.detail << "\n";
+    if (library.volumes().empty() || !library.volumes()[0].error.empty()) return 1;
+    std::size_t total = 0, bad = 0;
+    for (const auto& line : library.search(words, GameLibrary::max_files, &total)) {
+        if (line.handle == path.string()) continue;
+        std::string why;
+        if (check && !volume::verify(line.handle, &why)) {
+            ++bad;
+            std::cout << line.title << ": " << why << "\n";
+        } else if (!check) {
+            std::cout << line.title << "\t" << line.detail << "\n";
+        }
+    }
+    if (check) std::cout << (bad == 0U ? "every file is whole" : std::to_string(bad) + " damaged") << "\n";
+    return bad == 0U ? 0 : 1;
+}
+
 void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
@@ -928,6 +953,7 @@ void PrintUsage() {
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
               << "  workspace-scan <folder> --json <out.json>\n"
+              << "  volume <DMC3-0.nbz> [words | --check]\n"
               << "  survey <game folder> <out.tsv>\n"
               << "  export <file> <out.png>\n"
               << "  export-dng <file> <out.dng>\n"
@@ -944,6 +970,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string_view command = argv[1];
+    std::error_code no_temp;
+    dmcresource::spider::volume::set_cache((fs::temp_directory_path(no_temp) / "dmc-native-reader-cli").string());
     if (command == "tex-formats") {
         return CmdTexFormats();
     }
@@ -969,6 +997,10 @@ int main(int argc, char** argv) {
     }
     if (command == "workspace-scan" && argc >= 5 && std::string_view(argv[3]) == "--json") {
         return CmdWorkspaceScan(fs::path(argv[2]), fs::path(argv[4]));
+    }
+    if (command == "volume" && argc >= 3) {
+        const std::string words = argc >= 4 ? argv[3] : "";
+        return CmdVolume(fs::path(argv[2]), words == "--check" ? "" : words, words == "--check");
     }
     if (command == "survey" && argc >= 4) {
         return CmdSurvey(fs::path(argv[2]), fs::path(argv[3]));
