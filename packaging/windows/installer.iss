@@ -28,9 +28,10 @@ ChangesAssociations=yes
 CloseApplications=yes
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
-Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+; The terms are shown and agreed to before anything is installed.
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\..\TERMS.md"
+Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"; LicenseFile: "..\..\TERMS.uk.md"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"; LicenseFile: "..\..\TERMS.md"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

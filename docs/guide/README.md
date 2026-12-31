@@ -215,6 +215,11 @@ the game folder where the Reader looks for files that belong together.
 
 These are the keys of Linux and Windows; the Mac has a menu bar with its own.
 
+## Your files
+
+Work with copies of the game's files, never with the originals, and keep a backup. The Reader is made to read and not to change them, but your
+files are your responsibility: [terms of use](../../TERMS.md).
+
 ## What it does not do
 
 - It does not edit or repack files; that is the work of [DMC Rengine](https://github.com/VrUaCom/dmc-rengine-cpp).

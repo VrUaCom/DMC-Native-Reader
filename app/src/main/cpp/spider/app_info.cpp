@@ -87,7 +87,9 @@ std::string welcome_text(std::string_view app_version, std::string_view native_b
             "\n\xE2\x80\xA2 Select several MOD files to put them in one scene."
             "\n\xE2\x80\xA2 \xE2\x8B\xAE holds the companions: model parts, PTX, animations, room, stage config."
             "\n\xE2\x80\xA2 Hold a joint or a stage marker to see what it is; \xE2\x9C\x88 flies the camera on stages."
-            "\n\xE2\x80\xA2 UV maps keep their texture's proportions; \xE2\x96\xB6 plays sounds.";
+            "\n\xE2\x80\xA2 UV maps keep their texture's proportions; \xE2\x96\xB6 plays sounds."
+            "\n\nYour files: work with copies, never with the originals, and keep a backup. They are your responsibility;"
+            "\nthe program comes without warranty (TERMS.md, github.com/VrUaCom/DMC-Native-Reader).";
     return text;
 }
 
