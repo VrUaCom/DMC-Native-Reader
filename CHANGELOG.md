@@ -2,7 +2,7 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
-## Next
+## 2.1.2 — for testing
 
 - Archives with effects open at once. Every record's picture was drawn while the file opened, for hundreds of them, whether anybody looked or not; now
   each is drawn when it is first shown. On one computer 34 archives took 81 seconds and take 0.8 (em000.pac: 5.1 s and 0.04 s,
