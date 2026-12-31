@@ -699,6 +699,22 @@ dmc_session* dmc_compose(const dmc_session* const* parts, const char* const* nam
     } catch (...) { return nullptr; }
 }
 
+dmc_session* dmc_add_models(const dmc_session* base, const char* base_name, const dmc_session* const* more,
+                            const char* const* names, size_t count, char** title) {
+    if (title != nullptr) *title = nullptr;
+    try {
+        const std::lock_guard lock{api_mutex()};
+        std::vector<const dmcresource::Session*> sources;
+        std::vector<std::string> owned;
+        const auto* host = core(base);
+        if (host == nullptr || count == 0U || !gather(more, names, count, &sources, &owned)) return nullptr;
+        auto grown = actions::add_models(host, text_or_empty(base_name), sources, owned);
+        if (!grown.session) return nullptr;
+        if (title != nullptr) *title = copy_string(grown.title);
+        return wrap(std::move(grown.session));
+    } catch (...) { return nullptr; }
+}
+
 bool dmc_attach_ptx(dmc_session* session, int part, const char* name, const uint8_t* bytes, size_t size) {
     try {
         const std::lock_guard lock{api_mutex()};

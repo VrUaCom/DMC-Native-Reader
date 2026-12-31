@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "dmcresource/composite_placement.h"
 #include "dmcresource/resource_capabilities.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/spider/black_widow.h"
@@ -310,6 +311,61 @@ int main() {
     assert(composite->texture_companion_attached);
     assert(composite->attached_textures[2].rgba8 == retained_slot_2);
     assert(composite->render_triangle_texture_slots == retained_projection);
+
+    // The open model grows part by part into what it would be all at once,
+    // and what was done to its parts stays.
+    {
+        const std::vector<const Session*> one{&body}, more{&core, &wings}, last{&tail};
+        assert(actions::add_models(nullptr, "", {&core}, {"c"}).session == nullptr);
+        assert(actions::add_models(&body, "em028_001.mod", {}, {}).session == nullptr);
+        auto grown = actions::add_models(&body, "em028_001.mod", more, {"em028_004.mod", "em028_005.mod"});
+        assert(grown.session && grown.title == "em028_001.mod + em028_004.mod + em028_005.mod");
+        auto whole = actions::add_models(grown.session.get(), "ignored", last, {"em028_006.mod"});
+        assert(whole.session && whole.title == "em028_001.mod + em028_004.mod + em028_005.mod + em028_006.mod");
+        const auto fresh = actions::compose_mod_sessions({&body, &core, &wings, &tail}, names);
+        assert(whole.session->render_triangle_texture_slots == fresh->render_triangle_texture_slots);
+        assert(whole.session->render_mesh.indices == fresh->render_mesh.indices);
+        assert(whole.session->render_mesh.vertices.size() == fresh->render_mesh.vertices.size());
+        for (std::size_t i = 0U; i < fresh->render_mesh.vertices.size(); ++i)
+            assert(whole.session->render_mesh.vertices[i].x == fresh->render_mesh.vertices[i].x);
+        assert(whole.session->scene.nodes.size() == 4U && whole.session->scene.nodes[1].name == "em028_004.mod / em028_004 root");
+        assert(whole.session->inspection.root.children[2].children.front().title == "em028_005");
+
+        // Textures on the first three: kept, while the fourth has none and says so.
+        assert(actions::attach_ptx(grown.session.get(), "em028_000.ptx", shared_ptx.data(), shared_ptx.size()));
+        whole = actions::add_models(grown.session.get(), "", last, {"em028_006.mod"});
+        const auto none = std::numeric_limits<std::uint32_t>::max();
+        assert((whole.session->render_triangle_texture_slots == std::vector<std::uint32_t>{1U, 0U, 2U, 3U, none}));
+        assert(whole.session->attached_textures.size() == grown.session->attached_textures.size());
+        assert(whole.session->attached_textures[3].rgba8 == grown.session->attached_textures[3].rgba8);
+        assert(whole.session->composite_parts[2].texture_companion_attached && !whole.session->composite_parts[3].texture_companion_attached);
+        assert(!whole.session->texture_companion_attached);
+        assert(actions::attach_ptx_to_part(whole.session.get(), 3, "em028_000.ptx", shared_ptx.data(), shared_ptx.size()));
+        // Its own bank: equal pixels of another part are not taken for the same slot.
+        assert(whole.session->texture_companion_attached && whole.session->attached_textures.size() == 5U);
+        assert((whole.session->render_triangle_texture_slots == std::vector<std::uint32_t>{1U, 0U, 2U, 3U, 4U}));
+
+        // A single model with textures of its own keeps them the same way.
+        Session dressed = make_mod_part("em028_001", 0.0F, {1U});
+        assert(actions::attach_ptx(&dressed, "em028_000.ptx", shared_ptx.data(), shared_ptx.size()));
+        const auto pair = actions::add_models(&dressed, "a.mod", {&core}, {"b.mod"});
+        assert(pair.session && pair.session->composite_parts[0].texture_companion_attached);
+        assert((pair.session->render_triangle_texture_slots == std::vector<std::uint32_t>{1U, none}));
+        assert(pair.session->attached_textures[1].rgba8 == dressed.attached_textures[1].rgba8);
+
+        // A part hung from a joint hangs there still.
+        Session host = make_mod_part("host", 0.0F, {0U});
+        host.scene.nodes[0].spatial_authority = true;
+        host.scene.nodes[0].world.values[12] = 5.0F;
+        host.scene.nodes[0].local = host.scene.nodes[0].world;
+        auto hung = actions::add_models(&host, "host.mod", {&core}, {"b.mod"});
+        assert(hung.session && composite_placement::attach_to_host_joint(hung.session.get(), 0U, 1U, 0U).ok());
+        const float at = hung.session->render_mesh.vertices[3].x;
+        assert(at != 10.0F);
+        const auto three = actions::add_models(hung.session.get(), "", {&tail}, {"c.mod"});
+        assert(three.session && three.session->composite_parts[1].placement.mode == CompositePlacementMode::HostJoint);
+        assert(three.session->render_mesh.vertices[3].x == at && three.session->render_mesh.vertices[6].x == 30.0F);
+    }
 
     // Invalid/non-MOD mixtures are rejected rather than silently flattened.
     auto not_mod = tail;

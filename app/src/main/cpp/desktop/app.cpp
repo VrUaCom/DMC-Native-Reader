@@ -545,26 +545,27 @@ bool App::reassemble(std::string* unreadable) {
     return true;
 }
 
+// The open model grows: its parts keep their textures and places, and Back shows it as it was.
 void App::add_mod_parts(const std::vector<fs::path>& paths) {
-    if (!source_) return say("Open a MOD first.");
-    std::vector<SourceFile> files{*source_};
-    for (const fs::path& path : paths)
-        if (auto file = read_source(path)) files.push_back(std::move(*file));
+    if (!session_) return say("Open a MOD first.");
     std::vector<Session> sessions;
     std::vector<const dmc_session*> handles;
-    std::vector<const char*> names;
-    std::string title;
-    for (const SourceFile& file : files) {
-        Session one = adopt(dmc_open_source(file.name.c_str(), file.bytes.data(), file.bytes.size()));
-        if (!one) return say(file.name + " is not a model the core reads.");
+    std::vector<std::string> names;
+    for (const fs::path& path : paths) {
+        const auto file = read_source(path);
+        Session one = file ? adopt(dmc_open_source(file->name.c_str(), file->bytes.data(), file->bytes.size())) : Session{};
+        if (!one) return say(utf8(path.filename()) + " is not a model the Reader reads.");
         handles.push_back(one.get());
-        names.push_back(file.name.c_str());
+        names.push_back(file->name);
         sessions.push_back(std::move(one));
-        title += (title.empty() ? "" : " + ") + file.name;
     }
-    Session model = handles.size() < 2 ? Session{} : adopt(dmc_compose(handles.data(), names.data(), handles.size()));
-    if (!model) return say("These models could not be put together.");
-    push(std::move(model), title);
+    std::vector<const char*> texts;
+    for (const std::string& name : names) texts.push_back(name.c_str());
+    char* title = nullptr;
+    Session model = adopt(dmc_add_models(session_.get(), title_.c_str(), handles.data(), texts.data(), handles.size(), &title));
+    const std::string shown = take(title);
+    if (!model) return say("Only MOD models can be put together.");
+    push(std::move(model), shown);
     show_panel("Parts", [this] { return part_rows(); });
 }
 

@@ -1,10 +1,13 @@
 #include "dmcresource/spider/session_actions.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <utility>
 
 #include "dmcresource/composite_builder.h"
+#include "dmcresource/composite_placement.h"
+#include "dmcresource/scene_projection.h"
 #include "dmcresource/spider/cpp23_language.h"
 
 namespace dmcresource::spider::actions {
@@ -78,6 +81,7 @@ const crusader::Plan& compose_plan() {
             .parts = &parts,
             .names = &names,
             .primary_host_index = primary_host_index,
+            .result = {},
         };
         static const std::array bindings{
             crusader::OperationBinding{
@@ -97,7 +101,105 @@ const crusader::Plan& compose_plan() {
     }
 }
 
+// One part of a composite as the session it came from: its own scene, at its
+// own coordinates.
+[[nodiscard]] bool part_session(const Session& composite, std::size_t index, Session* out) {
+    const CompositePart& part = composite.composite_parts[index];
+    out->probe = composite.probe;
+    out->capabilities = composite.capabilities;
+    out->renderable = true;
+    out->scene = part.scene;
+    out->render_triangle_texture_slots = part.render_triangle_texture_slots;
+    if (const auto& shown = composite.inspection.root.children; index < shown.size() && !shown[index].children.empty()) {
+        out->inspection.format = "MOD";
+        out->inspection.root = shown[index].children.front();
+    }
+    return materialize_render_scene(out->scene, &out->render_mesh);
+}
+
+// What was done to the base's parts, on the same parts of `grown`.
+[[nodiscard]] bool carry_over(const Session& base, Session* grown) {
+    const std::size_t kept = std::max<std::size_t>(base.composite_parts.size(), 1U);
+    const std::size_t triangles = base.render_mesh.indices.size() / 3U;
+    auto& slots = grown->render_triangle_texture_slots;
+    if (!base.attached_textures.empty() && base.render_triangle_texture_slots.size() == triangles && slots.size() >= triangles) {
+        // Triangles come part by part, so the base's are the first. A slot
+        // that is not in the bank is a wish of a part without textures yet.
+        const auto bank = static_cast<std::uint32_t>(base.attached_textures.size());
+        for (std::size_t i = 0U; i < slots.size(); ++i) {
+            const std::uint32_t was = i < triangles ? base.render_triangle_texture_slots[i] : kNoTextureSlot;
+            slots[i] = was < bank ? was : kNoTextureSlot;
+        }
+        grown->attached_textures = base.attached_textures;
+        grown->texture_overrides = base.texture_overrides;
+        grown->texture_attachment_detail = base.texture_attachment_detail;
+        for (std::size_t i = 0U; i < kept; ++i) {
+            const bool single = base.composite_parts.empty();
+            grown->composite_parts[i].texture_companion_attached =
+                single ? base.texture_companion_attached : base.composite_parts[i].texture_companion_attached;
+            grown->composite_parts[i].texture_attachment_detail =
+                single ? base.texture_attachment_detail : base.composite_parts[i].texture_attachment_detail;
+        }
+    }
+    grown->non_canonical_notes = base.non_canonical_notes;
+    grown->receipts = base.receipts;
+
+    // A part hangs where its host stands, so the host goes first.
+    std::vector<bool> placed(kept, true);
+    for (std::size_t i = 0U; i < base.composite_parts.size(); ++i)
+        placed[i] = base.composite_parts[i].placement.mode == CompositePlacementMode::SourceCoordinates;
+    for (std::size_t round = 0U; round < kept; ++round) {
+        for (std::size_t i = 0U; i < kept; ++i) {
+            if (placed[i]) continue;
+            const CompositePlacement& was = base.composite_parts[i].placement;
+            if (was.host_part_index >= kept || !placed[was.host_part_index]) continue;
+            if (!composite_placement::attach_to_host_joint(grown, was.host_part_index, i, was.attachment_selector).ok()) return false;
+            placed[i] = true;
+        }
+    }
+    return std::ranges::all_of(placed, [](bool done) { return done; });
+}
+
 }  // namespace
+
+GrownModel add_models(
+    const Session* base,
+    std::string_view base_name,
+    const std::vector<const Session*>& more,
+    const std::vector<std::string>& names) noexcept {
+    try {
+        if (base == nullptr || more.empty() || more.size() != names.size()) return {};
+        std::vector<Session> own(base->composite_parts.size());
+        std::vector<const Session*> parts;
+        std::vector<std::string> all;
+        for (std::size_t i = 0U; i < own.size(); ++i) {
+            const auto mode = base->composite_parts[i].placement.mode;
+            if (mode != CompositePlacementMode::SourceCoordinates && mode != CompositePlacementMode::HostJoint) return {};
+            if (!part_session(*base, i, &own[i])) return {};
+            parts.push_back(&own[i]);
+            all.push_back(base->composite_parts[i].name);
+        }
+        if (own.empty()) {
+            parts.push_back(base);
+            all.emplace_back(base_name);
+        }
+        parts.insert(parts.end(), more.begin(), more.end());
+        all.insert(all.end(), names.begin(), names.end());
+
+        GrownModel out{execute_compose(parts, all, 0), {}};
+        if (!out.session || !carry_over(*base, out.session.get())) return {};
+        for (const std::string& name : all) (out.title += out.title.empty() ? "" : " + ") += name;
+        out.session->trace += " grown-from=" + std::to_string(parts.size() - more.size());
+        // A part without textures: the whole is not complete.
+        out.session->texture_companion_attached = std::ranges::all_of(out.session->composite_parts, [](const CompositePart& part) {
+            return part.texture_companion_attached ||
+                   std::ranges::all_of(part.render_triangle_texture_slots, [](std::uint32_t slot) { return slot == kNoTextureSlot; });
+        }) && !out.session->attached_textures.empty();
+        return out;
+    } catch (...) {
+        return {};
+    }
+}
 
 std::unique_ptr<Session> compose_mod_sessions(
     const std::vector<const Session*>& parts,

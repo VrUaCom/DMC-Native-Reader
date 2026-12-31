@@ -332,12 +332,12 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_openResource(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_composeMods(
-        JNIEnv* env, jclass, jlongArray handles, jobjectArray names) {
+Java_com_dmcrengine_nativeviewer_NativeBridge_addModels(
+        JNIEnv* env, jclass, jlong base, jstring base_name, jlongArray handles, jobjectArray names, jobjectArray title) {
     const SessionLock jni_lock{session_mutex()};
     if (handles == nullptr || names == nullptr) return 0;
     const jsize count = env->GetArrayLength(handles);
-    if (count < 2 || env->GetArrayLength(names) != count) return 0;
+    if (count < 1 || env->GetArrayLength(names) != count) return 0;
 
     try {
         std::vector<jlong> raw_handles(static_cast<std::size_t>(count));
@@ -359,9 +359,10 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_composeMods(
             if (value != nullptr) env->DeleteLocalRef(value);
         }
 
-        auto composite = dmcresource::spider::actions::compose_mod_sessions(
-            parts, part_names);
-        return to_handle(composite.release());
+        auto grown = dmcresource::spider::actions::add_models(from_handle(base), to_utf8(env, base_name), parts, part_names);
+        if (grown.session && title != nullptr && env->GetArrayLength(title) > 0)
+            env->SetObjectArrayElement(title, 0, new_utf(env, grown.title.c_str()));
+        return to_handle(grown.session.release());
     } catch (...) { return 0; }
 }
 

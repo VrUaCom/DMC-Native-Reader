@@ -120,7 +120,10 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     const auto state = black_widow_state(session);
     const auto has = [state](widow::StateFlag flag) { return widow::has_state(state, flag); };
     const bool open = session != nullptr;
-    const bool root = open && facts.root_scene;
+    // A model the user put together is one Back above the model it grew from,
+    // yet it is what the user works on.
+    const bool grown = open && session->composite_parts.size() > 1U && session->archive_name.empty() && session->children.empty();
+    const bool root = open && (facts.root_scene || grown);
     // What is on the screen decides where an item goes: a cutscene plays
     // its own scene (a model's tools fold away), a model has the stage tools
     // at hand only while a room is drawn around it.

@@ -258,10 +258,7 @@ public final class MainActivity extends Activity {
     private int pendingTextureSlot = -1;
 
     private final ArrayDeque<NavigationEntry> navigation = new ArrayDeque<>();
-    private final ArrayList<Uri> modelPartUris = new ArrayList<>();
-    private final ArrayList<Uri> modelPartPtxUris = new ArrayList<>();
     private final ArrayList<StagedAsset> stagedAssets = new ArrayList<>();
-    private Uri sharedModelPtxUri;
 
     private BlackWidowState blackWidowState = BlackWidowState.empty();
     private String infoText = "";
@@ -6050,7 +6047,7 @@ public final class MainActivity extends Activity {
             pendingPtxPart = -1;
             if (uri == null) return;
             persistUriPermission(uri, data.getFlags(), false);
-            attachPtxUri(uri, targetPart, true);
+            attachPtxUri(uri, targetPart);
             return;
         }
 
@@ -6107,18 +6104,7 @@ public final class MainActivity extends Activity {
             if (added.isEmpty()) return;
             for (Uri uri : added) persistUriPermission(uri, data.getFlags(), false);
 
-            // The first transition from one live MOD to a composite must not
-            // reopen the already-loaded base through an old content URI. Keep
-            // the native base Session authoritative and open only the new parts.
-            // This is especially important for ACTION_VIEW/file-manager grants,
-            // which may be temporary even though the MOD itself is still live.
-            if (session != 0 && NativeBridge.compositePartCount(session) == 0) {
-                composeCurrentWithAdditionalMods(added, "add-mod");
-            } else {
-                ArrayList<Uri> combined = new ArrayList<>(modelPartUris);
-                for (Uri uri : added) if (!combined.contains(uri)) combined.add(uri);
-                openCompositeUris(combined, true, "add-mod");
-            }
+            addModels(added, true, "add-mod");
             return;
         }
 
@@ -6137,7 +6123,7 @@ public final class MainActivity extends Activity {
         if (uris.size() == 1) {
             openUri(uris.get(0), "picker");
         } else {
-            openCompositeUris(uris, false, "multi-mod");
+            addModels(uris, false, "multi-mod");
         }
     }
 
@@ -6218,7 +6204,7 @@ public final class MainActivity extends Activity {
             }
             if (uris.size() > 1) {
                 for (Uri item : uris) persistUriPermission(item, intent.getFlags(), false);
-                openCompositeUris(uris, false, "external");
+                addModels(uris, false, "external");
                 return;
             }
         }
@@ -6256,9 +6242,6 @@ public final class MainActivity extends Activity {
     }
 
     private void clearComposition() {
-        modelPartUris.clear();
-        modelPartPtxUris.clear();
-        sharedModelPtxUri = null;
         stagedAssets.clear();
         selectedMotionIndex = -1;
         selectedScriptIndex = -1;
@@ -6452,10 +6435,6 @@ public final class MainActivity extends Activity {
 
         appendDiagnostics(route, name, opened, null);
         activateSession(opened, name);
-        if (assembledPacUri == null && blackWidowState.canAddModelPart) {
-            modelPartUris.add(uri);
-            modelPartPtxUris.add(null);
-        }
         // "Opened" is when it is on the screen: a picture at once, a model
         // with its first frame (or after a while, for a view that draws none).
         final Runnable shown = () -> CrashReports.shown(this, fileName);
@@ -6473,229 +6452,54 @@ public final class MainActivity extends Activity {
     /** The file now open as a description because the reader closed on it; null otherwise. */
     private Uri describedUri;
 
-    private void composeCurrentWithAdditionalMods(ArrayList<Uri> requested, String route) {
-        if (session == 0 || requested == null || requested.isEmpty()) return;
-        if (NativeBridge.compositePartCount(session) != 0) {
-            ArrayList<Uri> combined = new ArrayList<>(modelPartUris);
-            for (Uri uri : requested) if (!combined.contains(uri)) combined.add(uri);
-            openCompositeUris(combined, true, route);
+    /** MODs put together: onto the open model, whose files are not read again, or (`onto` false) the first
+     *  of them with the others. A model that cannot be made leaves what is open. */
+    private void addModels(ArrayList<Uri> uris, boolean onto, String route) {
+        if (onto && session == 0) return;
+        if (!onto && uris.size() == 1) {
+            openUri(uris.get(0), route);
             return;
         }
-
-        ArrayList<Uri> additions = new ArrayList<>();
-        for (Uri uri : requested) {
-            if (uri != null && !modelPartUris.contains(uri) && !additions.contains(uri)) {
-                additions.add(uri);
-            }
-        }
-        if (additions.isEmpty()) {
-            notice("No new MOD parts selected", Toast.LENGTH_LONG);
-            return;
-        }
-
-        final ArrayList<Uri> previousPtx = new ArrayList<>(modelPartPtxUris);
-        final long baseSession = session;
-        final int totalParts = additions.size() + 1;
-        long[] handles = new long[totalParts];
-        String[] names = new String[totalParts];
-        handles[0] = baseSession;
-        names[0] = !modelPartUris.isEmpty()
-                ? displayName(modelPartUris.get(0))
-                : titleView.getText().toString();
-
-        long composite = 0;
-        String failure = null;
-        String failureName = "MOD composite · " + totalParts + " parts";
+        final long[] handles = new long[uris.size()];
+        final String[] names = new String[uris.size()];
+        final String[] title = new String[1];
+        String unreadable = null;
+        long model = 0;
         try {
-            for (int index = 0; index < additions.size(); ++index) {
-                Uri uri = additions.get(index);
-                final int target = index + 1;
-                names[target] = displayName(uri);
-                failureName = names[target];
-                try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri)) {
-                    if (pfd == null) throw new FileNotFoundException("No file descriptor");
-                    handles[target] = NativeBridge.open(pfd.getFd(), names[target]);
+            for (int index = 0; index < handles.length && unreadable == null; ++index) {
+                names[index] = displayName(uris.get(index));
+                try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uris.get(index))) {
+                    if (pfd != null) handles[index] = NativeBridge.open(pfd.getFd(), names[index]);
+                } catch (Exception error) {
+                    handles[index] = 0;
                 }
-                if (handles[target] == 0) {
-                    failure = "Could not open " + names[target] + " as a canonical DMC resource";
-                    break;
-                }
+                if (handles[index] == 0) unreadable = names[index];
             }
-            if (failure == null) {
-                failureName = "MOD composite · " + totalParts + " parts";
-                composite = NativeBridge.composeMods(handles, names);
-                if (composite == 0) {
-                    failure = "Selected files could not be composed with the live MOD session";
-                }
+            if (unreadable == null) {
+                model = onto
+                        ? NativeBridge.addModels(session, titleView.getText().toString(), handles, names, title)
+                        : NativeBridge.addModels(handles[0], names[0], java.util.Arrays.copyOfRange(handles, 1, handles.length),
+                                java.util.Arrays.copyOfRange(names, 1, names.length), title);
             }
-        } catch (Exception error) {
-            failure = "Could not read selected MOD files: " + error;
         } finally {
-            // handles[0] is the currently displayed Session and remains owned by
-            // MainActivity until the replacement composite is known-good.
-            for (int index = 1; index < handles.length; ++index) {
-                if (handles[index] != 0) NativeBridge.close(handles[index]);
-            }
+            for (long handle : handles) if (handle != 0) NativeBridge.close(handle);
         }
-
-        if (composite == 0) {
-            appendDiagnostics(route, failureName, 0,
-                    failure == null
-                            ? "native composition rejected"
-                            : (failure.startsWith("Could not read selected MOD files:")
-                                    ? "platform transport failure"
-                                    : failure));
-            Toast.makeText(this,
-                    failure == null ? "MOD composition failed" : failure,
-                    Toast.LENGTH_LONG).show();
+        if (model == 0) {
+            final String why = unreadable != null
+                    ? unreadable + " is not a model the Reader reads; nothing was changed"
+                    : "Only MOD models can be put together; nothing was changed";
+            appendDiagnostics(route, unreadable != null ? unreadable : "MOD parts", 0, why);
+            notice(why, Toast.LENGTH_LONG);
             return;
         }
-
-        appendDiagnostics(route, "MOD composite · " + totalParts + " parts", composite, null);
-        ArrayList<Uri> combinedUris = new ArrayList<>(modelPartUris);
-        for (Uri uri : additions) if (!combinedUris.contains(uri)) combinedUris.add(uri);
-
+        appendDiagnostics(route, title[0], model, null);
         closeAllSessions();
-        modelPartUris.clear();
-        modelPartUris.addAll(combinedUris);
-        modelPartPtxUris.clear();
-        for (int index = 0; index < combinedUris.size(); ++index) {
-            modelPartPtxUris.add(index < previousPtx.size() ? previousPtx.get(index) : null);
-        }
-
-        activateSession(composite, "MOD scene · " + combinedUris.size() + " parts");
-        reattachSavedPtxToComposite();
-        Toast.makeText(this,
-                combinedUris.size()
-                        + " MOD parts composed. Use ⋮ to place a part on a host joint.",
-                Toast.LENGTH_LONG).show();
+        resetCompositionState();
+        activateSession(model, title[0]);
+        notice(NativeBridge.compositePartCount(model) + " parts. ⋮ attaches textures to a part and places it", Toast.LENGTH_LONG);
     }
 
-    private void openCompositeUris(ArrayList<Uri> uris, boolean preserveAssets, String route) {
-        if (uris.size() < 2) {
-            if (!uris.isEmpty() && !preserveAssets) openUri(uris.get(0), route);
-            return;
-        }
-
-        ArrayList<Uri> previousPtx = preserveAssets
-                ? new ArrayList<>(modelPartPtxUris)
-                : new ArrayList<>();
-        long[] handles = new long[uris.size()];
-        String[] names = new String[uris.size()];
-        long composite = 0;
-        String failure = null;
-        String failureName = "MOD composite · " + uris.size() + " parts";
-
-        try {
-            for (int index = 0; index < uris.size(); ++index) {
-                Uri uri = uris.get(index);
-                names[index] = displayName(uri);
-                failureName = names[index];
-                try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri)) {
-                    if (pfd == null) throw new FileNotFoundException("No file descriptor");
-                    handles[index] = NativeBridge.open(pfd.getFd(), names[index]);
-                }
-                if (handles[index] == 0) {
-                    failure = "Could not open " + names[index] + " as a canonical DMC resource";
-                    break;
-                }
-            }
-            if (failure == null) {
-                failureName = "MOD composite · " + uris.size() + " parts";
-                composite = NativeBridge.composeMods(handles, names);
-                if (composite == 0) {
-                    failure = "Multi-select can combine canonical MOD files only";
-                }
-            }
-        } catch (Exception error) {
-            failure = "Could not read selected MOD files: " + error;
-        } finally {
-            for (long handle : handles) {
-                if (handle != 0) NativeBridge.close(handle);
-            }
-        }
-
-        if (composite == 0) {
-            appendDiagnostics(route, failureName, 0,
-                    failure == null
-                            ? "native composition rejected"
-                            : (failure.startsWith("Could not read selected MOD files:")
-                                    ? "platform transport failure"
-                                    : failure));
-            Toast.makeText(this,
-                    failure == null ? "MOD composition failed" : failure,
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        appendDiagnostics(route, "MOD composite · " + uris.size() + " parts", composite, null);
-        closeAllSessions();
-        if (!preserveAssets) resetCompositionState();
-        modelPartUris.clear();
-        modelPartUris.addAll(uris);
-        modelPartPtxUris.clear();
-        for (int index = 0; index < uris.size(); ++index) {
-            modelPartPtxUris.add(index < previousPtx.size() ? previousPtx.get(index) : null);
-        }
-
-        activateSession(composite, "MOD scene · " + uris.size() + " parts");
-        reattachSavedPtxToComposite();
-        Toast.makeText(this,
-                uris.size()
-                        + " MOD parts composed in source coordinates. Use ⋮ for placement.",
-                Toast.LENGTH_LONG).show();
-    }
-
-    private void reattachSavedPtxToComposite() {
-        if (session == 0 || NativeBridge.compositePartCount(session) <= 0) return;
-        int restored = 0;
-
-        if (sharedModelPtxUri != null) {
-            final String sharedName = displayName(sharedModelPtxUri);
-            try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(sharedModelPtxUri)) {
-                if (pfd != null && NativeBridge.attachPtx(
-                        session, pfd.getFd(), sharedName)) {
-                    ++restored;
-                }
-            } catch (Exception ignored) {}
-        }
-
-        for (int index = 0; index < modelPartPtxUris.size(); ++index) {
-            Uri uri = modelPartPtxUris.get(index);
-            if (uri == null) continue;
-            final String ptxName = displayName(uri);
-            try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri)) {
-                if (pfd != null && NativeBridge.attachPtxToPart(
-                        session, index, pfd.getFd(), ptxName)) {
-                    ++restored;
-                }
-            } catch (Exception ignored) {}
-        }
-        if (restored > 0) {
-            refreshBlackWidowState();
-            renderView.renderNow();
-            rebuildInfo(titleView.getText().toString());
-            applyResourceUiState();
-        }
-    }
-
-    private void rememberPtxForPart(Uri uri, int partIndex) {
-        if (modelPartUris.isEmpty()) return;
-        while (modelPartPtxUris.size() < modelPartUris.size()) modelPartPtxUris.add(null);
-
-        if (partIndex < 0) {
-            sharedModelPtxUri = uri;
-            for (int index = 0; index < modelPartPtxUris.size(); ++index) {
-                modelPartPtxUris.set(index, null);
-            }
-            return;
-        }
-
-        if (partIndex >= modelPartUris.size()) return;
-        modelPartPtxUris.set(partIndex, uri);
-    }
-
-    private void attachPtxUri(Uri uri, int partIndex, boolean remember) {
+    private void attachPtxUri(Uri uri, int partIndex) {
         if (!canAttachPtx()) return;
         final String ptxName = displayName(uri);
         final boolean attached;
@@ -6712,7 +6516,6 @@ public final class MainActivity extends Activity {
         refreshBlackWidowState();
         final String diagnostic = NativeBridge.textureAttachmentInfo(session);
         if (attached) {
-            if (remember) rememberPtxForPart(uri, partIndex);
             renderView.renderNow();
             rebuildInfo(titleView.getText().toString());
             applyResourceUiState();

@@ -183,6 +183,19 @@ void made_files(const fs::path& root) {
         app.open(root / "bad.bin");
         assert(!app.has_session() && !app.message().empty());
 
+        // A model grows by parts: the second MOD added joins the first two; what is no MOD changes nothing.
+        app.open(file);
+        const auto add_part = [&](const fs::path& part) {
+            host.answers = {part};
+            if (!has_row(app, "Add .MOD part(s)")) app.press("Model");
+            if (!has_row(app, "Add .MOD part(s)")) app.press("Model");  // it was open and is closed now
+            return app.choose("Add .MOD part(s)");
+        };
+        assert(add_part(file) && add_part(file));
+        assert(std::ranges::count_if(app.panel_rows(), [](const Row& row) { return row.kind == Row::Kind::Heading; }) == 3);
+        const std::string three = app.title();
+        assert(add_part(root / "outer.pac") && app.title() == three && app.message().starts_with("Only MOD"));
+
         app.open(file);
         assert(app.has_session());
         app.tick(0.016F);

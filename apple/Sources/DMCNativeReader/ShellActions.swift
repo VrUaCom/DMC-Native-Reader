@@ -53,13 +53,17 @@ extension ReaderSession {
     }
 
     /// MODs as one composite model; part 0 is the host.
-    static func compose(_ parts: [ReaderSession], names: [String], title: String) -> ReaderSession? {
-        let made = withPointers(parts, names) { handles, cNames in
+    func adding(_ parts: [ReaderSession], names: [String]) -> ReaderSession? {
+        var title: UnsafeMutablePointer<CChar>?
+        let made = Self.withPointers(parts, names) { handles, cNames in
             handles.withUnsafeBufferPointer { h in
-                cNames.withUnsafeBufferPointer { n in dmc_compose(h.baseAddress, n.baseAddress, parts.count) }
+                cNames.withUnsafeBufferPointer { n in
+                    dmc_add_models(handle, self.title, h.baseAddress, n.baseAddress, parts.count, &title)
+                }
             }
         }
-        return made.map { ReaderSession(adopting: $0, title: title) }
+        let shown = takeString(title) ?? self.title
+        return made.map { ReaderSession(adopting: $0, title: shown) }
     }
 
     /// A character's PACs as one scene.
@@ -287,25 +291,22 @@ extension ViewerModel {
         return nil
     }
 
-    /// The opened MOD with more MODs as one composite model (the opened one hosts).
+    /// The open model grows: its parts keep their textures and places, and Back shows it as it was.
     private func addModParts(_ urls: [URL]) {
-        guard let current = sourceFile else { message = "Open a MOD first."; return }
+        guard let base = session else { message = "Open a MOD first."; return }
         var parts: [ReaderSession] = []
-        var names: [String] = []
-        for (name, data) in [(current.name, current.data)] + urls.compactMap({ url in read(url).map { (url.lastPathComponent, $0) } }) {
-            guard let part = ReaderSession.openSource(name: name, bytes: data) else {
-                message = "\(name) is not a model the core reads."
+        for url in urls {
+            guard let data = read(url), let part = ReaderSession.openSource(name: url.lastPathComponent, bytes: data) else {
+                message = "\(url.lastPathComponent) is not a model the Reader reads."
                 return
             }
             parts.append(part)
-            names.append(name)
         }
-        guard parts.count >= 2,
-              let model = ReaderSession.compose(parts, names: names, title: names.joined(separator: " + ")) else {
-            message = "These models could not be put together."
+        guard let model = base.adding(parts, names: urls.map(\.lastPathComponent)) else {
+            message = "Only MOD models can be put together."
             return
         }
-        if let session { stack.append(session) }
+        stack.append(base)
         show(model)
         partsShown = model.parts()
     }

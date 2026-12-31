@@ -10,7 +10,9 @@ public final class NativeBridge {
     private NativeBridge() {}
 
     public static native long open(int fd, String filename);
-    public static native long composeMods(long[] handles, String[] names);
+    /** The open model with more MODs as parts, a new session: the base's parts keep their textures and places.
+     *  `title[0]`: the parts' names. 0: a part is no MOD, or the base is an assembled archive. */
+    public static native long addModels(long base, String baseName, long[] handles, String[] names, String[] title);
     public static native void close(long handle);
     public static native String buildIdentity();
     /** The start screen's Info, written by the core (version passed in). */

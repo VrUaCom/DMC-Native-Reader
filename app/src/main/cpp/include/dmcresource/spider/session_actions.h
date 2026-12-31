@@ -28,6 +28,22 @@ namespace dmcresource::spider::actions {
     const std::vector<std::string>& names,
     int primary_host_index) noexcept;
 
+// The open model with more MODs as further parts. `base`: a MOD or a composite
+// of them; its parts, the textures put on them and their places stay as they
+// are, and nothing is read again. The new parts stand where their files put
+// them and have no textures until the user attaches some: which would be a
+// guess. `title`: the parts' names. Null: the base or a part is no MOD, or the
+// base is an assembled archive, which owns its list of parts.
+struct GrownModel final {
+    std::unique_ptr<Session> session;
+    std::string title;
+};
+[[nodiscard]] GrownModel add_models(
+    const Session* base,
+    std::string_view base_name,
+    const std::vector<const Session*>& more,
+    const std::vector<std::string>& names) noexcept;
+
 [[nodiscard]] bool attach_ptx(
     Session* session,
     std::string_view name,

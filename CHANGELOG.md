@@ -7,6 +7,8 @@ This changelog distinguishes accepted `main` history from development candidates
 - A weapon, motion bank or Devil Trigger body that cannot be read leaves the character as it was; before, it stayed ticked although it was not
   on the screen, and every later change failed on it too;
 - macOS and iOS: a character opens with the weapons the game starts it with (they were put on and at once taken off the screen);
+- MODs added to a model grow it: its parts keep their textures and places, and no file is read again. On Windows, Linux, macOS and iOS more could
+  not be added after the first time, and textures already attached were lost. A new part has no textures until you attach them;
 - what is put on around a character is decided in one place for every shell (`spider/orb_weaver.h`).
 
 ## 2.1.1 — for testing

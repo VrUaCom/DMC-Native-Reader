@@ -41,8 +41,8 @@ constexpr Feature kFeatures[] = {
      "variant_names",
      "archiveVariantNames"},
     {"Composite MODs, placing parts",
-     "compose parts_list part_attach part_reset",
-     "composeMods compositePartCount attachModPartToHostJoint resetModPartPlacement"},
+     "add_models parts_list part_attach part_reset",
+     "addModels compositePartCount attachModPartToHostJoint resetModPartPlacement"},
     {"PTX onto a model",
      "attach_ptx",
      "attachPtx attachPtxToPart"},
@@ -188,6 +188,7 @@ constexpr Feature kFeatures[] = {
 const std::map<std::string, std::string_view> kNotForShells{
     {"kit", "weave_offer gives the same rows and keeps what is on"},
     {"weave_free", "freeing"},
+    {"compose", "programs with models and no open one: a shell grows the open model with add_models"},
     {"phone_join", "phones, whose browser hands the link over: Android and iOS"},
     {"phone_changed_free", "freeing"},
     {"hands_step", "bare hands: the VR view, not built yet, and programs that load the core"},

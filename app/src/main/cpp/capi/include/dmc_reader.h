@@ -135,6 +135,14 @@ dmc_strings* dmc_character_kit(const char* archive_name);
 /* MODs as one composite model; part 0 is the host the others attach to.
  * At least two parts. */
 dmc_session* dmc_compose(const dmc_session* const* parts, const char* const* names, size_t count);
+/* The open model `base` (a MOD, or parts put together already) with `count`
+ * more MODs as further parts, as a new session: the base's parts keep their
+ * textures and places, and none of its files is read again. The new parts have
+ * no textures until some are attached. `title` (may be NULL): the parts' names,
+ * to be freed with dmc_string_free. NULL: a part is no MOD, or the base is an
+ * assembled archive. */
+dmc_session* dmc_add_models(const dmc_session* base, const char* base_name, const dmc_session* const* more,
+                            const char* const* names, size_t count, char** title);
 
 /* A PTX's textures onto the model (part < 0) or onto one composite part.
  * On false, dmc_info_text tells why. */
@@ -1476,7 +1484,7 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
  * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
  * volumes and the search of a library (dmc_volume_*, dmc_library_search); v12 what is put on around a
- * character (dmc_weave_*). A version check is necessary but not sufficient
+ * character (dmc_weave_*) and dmc_add_models. A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */

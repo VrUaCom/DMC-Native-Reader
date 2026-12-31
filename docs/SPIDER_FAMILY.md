@@ -52,6 +52,12 @@ known to stand.
 
 Use the same shape for any other list a menu ticks: a tick is a fact about the screen, so it is set only by `settle()`.
 
+### Growing a model is not a set
+
+MOD parts look like the same problem and are not: the open session already holds every part, its textures and its place. So there is no list to
+propose; `spider::actions::add_models` makes the next model out of the open one and the new files. Prefer this whenever the state is in the
+session: a shell that keeps file names to rebuild what the core still has is a second source of truth.
+
 ## Spider Tarantula — future workflow/scripting role
 
 Tarantula is a planned compact C++20 workflow/scripting layer for higher-level tasks that might otherwise be implemented as Python orchestration.
