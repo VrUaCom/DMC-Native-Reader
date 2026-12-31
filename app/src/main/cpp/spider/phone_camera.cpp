@@ -1547,10 +1547,10 @@ unsigned sync_scene(double seconds, Scene& scene, Camera& host) {
             out |= kCamera;
         }
     } else {
-        const auto far = [](float a, float b) { return std::abs(a - b) > 1.0e-3F * std::max(1.0F, std::abs(b)); };
+        const auto apart = [](float a, float b) { return std::abs(a - b) > 1.0e-3F * std::max(1.0F, std::abs(b)); };
         const auto moved = [&](const shared_scene::Pose& p) {
-            return far(scene.eye.x, p.eye.x) || far(scene.eye.y, p.eye.y) || far(scene.eye.z, p.eye.z) || far(scene.yaw, p.yaw) ||
-                   far(scene.pitch, p.pitch) || far(scene.zoom, p.zoom);
+            return apart(scene.eye.x, p.eye.x) || apart(scene.eye.y, p.eye.y) || apart(scene.eye.z, p.eye.z) || apart(scene.yaw, p.yaw) ||
+                   apart(scene.pitch, p.pitch) || apart(scene.zoom, p.zoom);
         };
         if (!me.turning || moved(me.turning->put)) {
             // The program's own user moved it: the fingers turn about what it looks at now.

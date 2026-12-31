@@ -75,6 +75,8 @@ jobs:
           esac
           "$blender" --background --factory-startup --python tools/blender/check.py -- "handed over" "robot-$RUNNER_OS.png"
       - name: The add-on with a phone in the hand
+        env:
+          PRINT_PICTURE: "1"
         run: |
           blender/package.sh build check
           case "$RUNNER_OS" in

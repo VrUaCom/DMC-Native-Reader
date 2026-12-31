@@ -279,19 +279,19 @@ void test_reader() {
     assert(soon([&] { return guest.status().state == phone::State::ended; }));
 }
 
-bool near(float a, float b, float by = 0.01F) { return std::abs(a - b) <= by * std::max(1.0F, std::abs(b)); }
+bool is_about(float a, float b, float by = 0.01F) { return std::abs(a - b) <= by * std::max(1.0F, std::abs(b)); }
 
 void test_places() {
     // Blender's own camera, new in a scene, looks straight down; one on the ground looks along +Y.
     phone::Scene s;
     float m[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 1}, back[16];
     phone::place_of(m, 1.0F, &s);
-    assert(near(s.eye.y, 200.0F) && s.pitch < -1.5F);
+    assert(is_about(s.eye.y, 200.0F) && s.pitch < -1.5F);
     const float level[16]{1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 3, -4, 1.5F, 1};
     phone::place_of(level, 1.0F, &s);
-    assert(near(s.eye.x, 300.0F) && near(s.eye.y, 150.0F) && near(s.eye.z, 400.0F) && near(s.pitch, 0.0F) && near(s.roll, 0.0F));
+    assert(is_about(s.eye.x, 300.0F) && is_about(s.eye.y, 150.0F) && is_about(s.eye.z, 400.0F) && is_about(s.pitch, 0.0F) && is_about(s.roll, 0.0F));
     phone::matrix_of(s, 1.0F, back);
-    for (int i = 0; i < 16; ++i) assert(near(back[i], level[i]));
+    for (int i = 0; i < 16; ++i) assert(is_about(back[i], level[i]));
     // Every way it can look comes back the same.
     for (float yaw = -3.0F; yaw < 3.1F; yaw += 0.37F)
         for (float pitch = -1.4F; pitch < 1.5F; pitch += 0.31F)
@@ -304,9 +304,9 @@ void test_places() {
                 phone::matrix_of(from, 2.5F, m);
                 phone::place_of(m, 2.5F, &to);
                 phone::matrix_of(to, 2.5F, back);
-                for (int i = 0; i < 16; ++i) assert(near(back[i], m[i], 0.002F));
+                for (int i = 0; i < 16; ++i) assert(is_about(back[i], m[i], 0.002F));
             }
-    assert(near(phone::zoom_of(phone::lens_of(1.7F)), 1.7F));
+    assert(is_about(phone::zoom_of(phone::lens_of(1.7F)), 1.7F));
 }
 
 // Another program's scene, and a phone in the hand that has no file.
@@ -340,12 +340,12 @@ void test_hand() {
     guest.turn(1.0F, 0.0F, 0.0F);
     guest.turn(1.5F, 0.25F, 0.1F);
     assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }));
-    assert(near(scene.yaw, -0.5F) && near(scene.pitch, 0.25F) && near(scene.roll, 0.1F) && near(scene.eye.y, 150.0F));
+    assert(is_about(scene.yaw, -0.5F) && is_about(scene.pitch, 0.25F) && is_about(scene.roll, 0.1F) && is_about(scene.eye.y, 150.0F));
     // Two metres ahead over the ground, as it faces.
     said = 0U;
     guest.step(2.0F, 0.0F, 0.0F);
     assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }));
-    assert(near(scene.eye.x, 200.0F * std::sin(-0.5F)) && near(scene.eye.z, 200.0F * std::cos(-0.5F)) && near(scene.eye.y, 150.0F));
+    assert(is_about(scene.eye.x, 200.0F * std::sin(-0.5F)) && is_about(scene.eye.z, 200.0F * std::cos(-0.5F)) && is_about(scene.eye.y, 150.0F));
     // Two fingers apart: ahead, too. One: the camera turns against it.
     const touch::Finger close[]{{0, 40.0F, 50.0F}, {1, 60.0F, 50.0F}}, wide[]{{0, 20.0F, 50.0F}, {1, 80.0F, 50.0F}}, one[]{{0, 20.0F, 50.0F}}, right[]{{0, 40.0F, 50.0F}};
     const float z = scene.eye.z;
@@ -365,7 +365,7 @@ void test_hand() {
     for (int i = 0; i < 40; ++i) { step(); std::this_thread::sleep_for(3ms); }
     said = 0U;
     guest.step(0.0F, 0.0F, 1.0F);
-    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && near(scene.eye.x, 5000.0F));
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && is_about(scene.eye.x, 5000.0F));
     // The buttons; the photo comes back once.
     said = 0U;
     for (const char c : {'p', 'n', 'b', 'v', 'f', 'x'}) guest.tool(c);
@@ -394,7 +394,7 @@ void test_hand() {
     for (int i = 0; i < 20; ++i) moved = (phone::sync_scene(time += 0.02, still, camera) & phone::kCamera) != 0U || moved;
     assert(moved && std::abs(still.yaw) > 0.05F);
     const float x = still.eye.x + std::sin(still.yaw) * std::cos(still.pitch) * 400.0F, ahead = still.eye.z + std::cos(still.yaw) * std::cos(still.pitch) * 400.0F;
-    assert(std::abs(x) < 4.0F && near(ahead, 400.0F));
+    assert(std::abs(x) < 4.0F && is_about(ahead, 400.0F));
     camera.stop();
 }
 
