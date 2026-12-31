@@ -9,6 +9,9 @@ on:
     paths:
       - "app/src/main/cpp/spider/blender*"
       - "app/src/main/cpp/spider/png_file.cpp"
+      - "app/src/main/cpp/spider/phone*"
+      - "app/src/main/cpp/capi/**"
+      - "blender/**"
       - "tools/blender/**"
       - "tools/samples/make_samples.cpp"
       - ".github/workflows/blender.yml"
@@ -41,8 +44,8 @@ jobs:
           esac
       - name: The Reader's command line
         run: |
-          cmake -S app/src/main/cpp -B build -DCMAKE_BUILD_TYPE=Release -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON
-          cmake --build build --config Release --parallel 4 --target dmc_native_reader_cli
+          cmake -S app/src/main/cpp -B build -DCMAKE_BUILD_TYPE=Release -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=ON -DDMC_NATIVE_READER_SHARED=ON
+          cmake --build build --config Release --parallel 4 --target dmc_native_reader_cli dmc_reader_shared
       - name: The robot
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
@@ -71,11 +74,26 @@ jobs:
             macOS) blender=/Applications/Blender.app/Contents/MacOS/Blender ;;
           esac
           "$blender" --background --factory-startup --python tools/blender/check.py -- "handed over" "robot-$RUNNER_OS.png"
+      - name: The add-on with a phone in the hand
+        run: |
+          blender/package.sh build check
+          case "$RUNNER_OS" in
+            Linux) blender=/snap/bin/blender; run=(xvfb-run -a); window=1 ;;
+            Windows) blender="$(ls -d "/c/Program Files/Blender Foundation/"Blender*/blender.exe | tail -1)"; run=(); window= ;;
+            macOS) blender=/Applications/Blender.app/Contents/MacOS/Blender; run=(); window=1 ;;
+          esac
+          "$blender" --background --factory-startup --python tools/blender/phone_check.py -- check samples/robot.pac "phone-$RUNNER_OS" 2>&1 | tee phone.txt
+          grep -q "^result: ok" phone.txt
+          if [ -n "$window" ]; then
+            "${run[@]}" "$blender" --factory-startup --python tools/blender/phone_check.py -- check samples/robot.pac "phone-$RUNNER_OS" 2>&1 | tee window.txt
+            grep -q "^result: ok" window.txt
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: blender-${{ matrix.os }}
           path: |
             robot-*.png
+            phone-*.jpg
             handed over/
             with a window/

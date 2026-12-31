@@ -132,7 +132,7 @@ constexpr std::string_view kReader = "R1\n";
 constexpr std::string_view kButton = "B ", kPicture = "P1\n", kPhotoWord = "photo";
 constexpr std::string_view kButtons = "pnbfv";
 constexpr int kPictureQuality = 78, kPhotoQuality = 95, kLeastSide = 320, kMostSide = 1920;
-constexpr auto kPictureEvery = 1.0 / 30.0;
+constexpr std::chrono::milliseconds kPictureEvery{30};
 constexpr std::size_t kMostPicture = 128U * 1024U * 1024U;
 
 // The next whole number of a line, within what a screen can give.
@@ -173,7 +173,7 @@ struct Camera::Impl final {
     std::shared_ptr<const Image> image;
     std::shared_ptr<const std::vector<std::uint8_t>> photo;
     std::int64_t image_number{}, taken_number{}, photo_number{};
-    Clock::time_point asked{};   // for a picture
+    Clock::time_point asked{}, shown{};   // for a picture; the last one
     int side{};
     bool plays{}, records{};
     // The server's thread only:
@@ -187,7 +187,6 @@ struct Camera::Impl final {
     bool holding{};              // fingers may be down in the recogniser
     double latest{};
     std::optional<double> lag;
-    double drawn{-1.0e9};
     // Fingers on another program's camera: its orbit, and the camera they last put there.
     struct Turning final { touch::View view; Vec3 pivot{}; float distance{}; shared_scene::Pose put; };
     std::optional<Turning> turning;
@@ -597,7 +596,6 @@ bool Camera::start(int which, const Limits& limits, const std::string& only) {
     me.photo.reset();
     me.image_number = me.taken_number = me.photo_number = me.jpeg_number = 0;
     me.asked = {};
-    me.drawn = -1.0e9;
     me.session_key.clear();
     me.code_key = new_key();
     me.address = "http://" + host + ":" + std::to_string(ntohs(at.sin_port)) + "/k/" + me.code_key;
@@ -739,11 +737,11 @@ std::string Camera::presses() {
     return std::exchange(impl_->presses, {});
 }
 
-int Camera::wants_picture(double seconds) {
+int Camera::wants_picture() {
     Impl& me = *impl_;
     const std::scoped_lock guard(me.lock);
     if (me.state != State::connected || me.side == 0 || Clock::now() - me.asked > std::chrono::seconds{1}) return 0;
-    if (me.taken_number != me.image_number || seconds - me.drawn < kPictureEvery) return 0;
+    if (me.taken_number != me.image_number || Clock::now() - me.shown < kPictureEvery) return 0;
     return me.side;
 }
 
@@ -753,6 +751,7 @@ void Camera::show(std::vector<std::uint8_t> rgba, int width, int height) {
     const std::scoped_lock guard(impl_->lock);
     if (impl_->state != State::connected) return;
     impl_->image = std::move(image);
+    impl_->shown = Clock::now();
     ++impl_->image_number;
 }
 
@@ -1419,6 +1418,7 @@ struct Drawn final {
     friend bool operator==(const Drawn&, const Drawn&) = default;
 };
 Drawn g_drawn;
+double g_drawn_at = -1.0e9;
 
 ViewControls controls_now(const Here& here) {
     const auto camera = dmcresource::camera::current();
@@ -1435,15 +1435,15 @@ void pose_now(const Here& here) {
 }
 
 // The view as it is now, for the phone's screen.
-void draw_for(const Here& here, double seconds, double* last, Camera& host) {
-    const int side = host.wants_picture(seconds);
+void draw_for(const Here& here, double seconds, Camera& host) {
+    const int side = host.wants_picture();
     if (side == 0 || here.width <= 0 || here.height <= 0) return;
     Drawn now{here.session, {}, playback::bound(*here.clock) ? here.clock->frame : 0.0F, here.width, here.height, here.look, here.render_flags};
     input_of(here, spider::camera::camera_roll(), now.input);
     // Nothing moved: now and then all the same, for what changes by itself.
-    if (now == g_drawn && seconds - *last < (room_animated(here.session) ? 0.0 : 0.5)) return;
+    if (now == g_drawn && seconds >= g_drawn_at && seconds - g_drawn_at < (room_animated(here.session) ? 0.0 : 0.5)) return;
     g_drawn = now;
-    *last = seconds;
+    g_drawn_at = seconds;
     const float scale = std::min(1.0F, static_cast<float>(side) / static_cast<float>(std::max(here.width, here.height)));
     const auto part = [scale](int whole) { return std::max(64, static_cast<int>(static_cast<float>(whole) * scale) & ~1); };
     auto controls = controls_now(here);
@@ -1502,7 +1502,7 @@ Changed sync(double seconds, Here& here, Camera& host, Guest& guest) {
         }
     }
     host.tell(here.clock->playing, here.recording);
-    draw_for(here, seconds, &host.impl_->drawn, host);
+    draw_for(here, seconds, host);
     return out;
 }
 

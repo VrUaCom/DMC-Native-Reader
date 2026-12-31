@@ -321,7 +321,7 @@ void test_hand() {
     const auto step = [&] {
         const unsigned now = phone::sync_scene(time += 0.02, scene, camera);
         said |= now;
-        if (const int side = camera.wants_picture(time); side > 0) {
+        if (const int side = camera.wants_picture(); side > 0) {
             assert(side == 1280);
             camera.show(std::vector<std::uint8_t>(96U * 64U * 4U, 200U), 96, 64);
         }
@@ -329,7 +329,7 @@ void test_hand() {
     const std::string path = start(camera);
     assert(guest.join("dmcreader://join/127.0.0.1:" + std::to_string(g_port) + path, true, {}, true));
     assert(soon([&] { return camera.status().state == phone::State::asking; }));
-    assert(camera.wants_picture(time) == 0);  // nothing is shown before it is allowed
+    assert(camera.wants_picture() == 0);  // nothing is shown before it is allowed
     camera.answer(true);
     std::int64_t number = 0;
     std::vector<std::uint8_t> picture;
@@ -383,7 +383,7 @@ void test_hand() {
     const std::string mine = "/s/" + ask("POST", start(camera) + "/join").body;
     camera.answer(true);
     (void)phone::sync_scene(time += 0.02, still, camera);
-    assert(ask("POST", mine, "P1\n0 640").body.starts_with("0 0 0\n") && camera.wants_picture(time) == 640);
+    assert(ask("POST", mine, "P1\n0 640").body.starts_with("0 0 0\n") && camera.wants_picture() == 640);
     camera.show(std::vector<std::uint8_t>(64U * 64U * 4U, 10U), 64, 64);
     const auto got = ask("POST", mine, "P1\n0 640").body;
     assert(got.starts_with("1 0 0\n\xFF\xD8") && ask("POST", mine, "P1\n1 640").body == "1 0 0\n");

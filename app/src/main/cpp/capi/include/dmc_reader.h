@@ -800,8 +800,11 @@ typedef struct dmc_phone_scene {
 unsigned dmc_phone_scene_sync(double seconds, dmc_phone_scene* scene);
 /* The longest side of a picture wanted now, 0: none; and one, RGBA, its rows
  * from the bottom up when `upward`. */
-int dmc_phone_wants_picture(double seconds);
+int dmc_phone_wants_picture(void);
 void dmc_phone_show(const uint8_t* rgba, int width, int height, bool upward);
+/* What the code says, while it waits (dmc_string_free); a secret, never to be
+ * logged. NULL: no code is shown. */
+char* dmc_phone_link(void);
 /* The answer to DMC_SCENE_PHOTO. */
 void dmc_phone_show_photo(const uint8_t* rgba, int width, int height, bool upward);
 

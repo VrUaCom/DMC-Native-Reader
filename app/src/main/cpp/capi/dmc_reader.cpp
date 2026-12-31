@@ -2540,8 +2540,14 @@ unsigned dmc_phone_scene_sync(double seconds, dmc_phone_scene* scene) {
         return moved;
     } catch (...) { return 0U; }
 }
-int dmc_phone_wants_picture(double seconds) {
-    try { return dmcresource::spider::phone::shared().wants_picture(seconds); } catch (...) { return 0; }
+int dmc_phone_wants_picture(void) {
+    try { return dmcresource::spider::phone::shared().wants_picture(); } catch (...) { return 0; }
+}
+char* dmc_phone_link(void) {
+    try {
+        const auto address = dmcresource::spider::phone::shared().status().address;
+        return address.empty() ? nullptr : copy_string(address);
+    } catch (...) { return nullptr; }
 }
 void dmc_phone_show(const uint8_t* rgba, int width, int height, bool upward) {
     try { dmcresource::spider::phone::shared().show(upright(rgba, width, height, upward), width, height); } catch (...) {}

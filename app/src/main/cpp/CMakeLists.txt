@@ -459,6 +459,24 @@ target_link_libraries(dmc_reader_capi PUBLIC DMCNativeReader::Core)
 dmc_native_reader_require_cpp23(dmc_reader_capi PRIVATE)
 set_target_properties(dmc_reader_capi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# The same as one library to load: the Blender add-on's (blender/), and any
+# other tool's that is no C++ program. Only dmc_* is visible.
+option(DMC_NATIVE_READER_SHARED "Build the C API as one shared library" OFF)
+if(DMC_NATIVE_READER_SHARED)
+    add_library(dmc_reader_shared SHARED capi/dmc_reader.cpp capi/dmc_payload.cpp)
+    target_include_directories(dmc_reader_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/capi/include)
+    target_link_libraries(dmc_reader_shared PRIVATE DMCNativeReader::Core)
+    dmc_native_reader_require_cpp23(dmc_reader_shared PRIVATE)
+    set_target_properties(dmc_reader_shared PROPERTIES OUTPUT_NAME dmc_reader WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    if(APPLE)
+        target_link_options(dmc_reader_shared PRIVATE "-Wl,-dead_strip" "-Wl,-exported_symbol,_dmc_*")
+    elseif(UNIX)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/dmc_reader.map "{ global: dmc_*; local: *; };\n")
+        target_link_options(dmc_reader_shared PRIVATE "-Wl,--gc-sections" "-Wl,--no-undefined"
+            "-Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/dmc_reader.map" -static-libstdc++ -static-libgcc)
+    endif()
+endif()
+
 # The Metal view backend (macOS app builds: apple/build-mac.sh turns it on;
 # host tests keep the software rasteriser so their pictures stay exact).
 option(DMC_NATIVE_READER_METAL "Draw the view with Metal (macOS / iOS)" OFF)

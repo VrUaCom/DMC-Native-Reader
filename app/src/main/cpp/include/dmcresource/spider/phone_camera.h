@@ -110,7 +110,7 @@ public:
 
     // Pictures for the phone, RGBA. The longest side it wants of a new one now;
     // 0: none (nobody looks, or the last one is still on its way).
-    [[nodiscard]] int wants_picture(double seconds);
+    [[nodiscard]] int wants_picture();
     void show(std::vector<std::uint8_t> rgba, int width, int height);
     // The photo it asked for.
     void show_photo(std::span<const std::uint8_t> rgba, int width, int height);

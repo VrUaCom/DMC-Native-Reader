@@ -193,6 +193,7 @@ const std::map<std::string, std::string_view> kNotForShells{
     {"phone_tool", "the same"},
     {"phone_scene_sync", "a program with a scene of its own: the Blender add-on"},
     {"phone_wants_picture", "the Blender add-on; the shells' pictures are drawn by phone_sync"},
+    {"phone_link", "the Blender add-on, for a phone that cannot scan; the shells show the code"},
     {"phone_show", "the same"},
     {"phone_show_photo", "the same"},
     {"gesture_menu", "touch screens: Android and iOS"},
