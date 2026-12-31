@@ -1,7 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dmcresource/dmc_resource.h"
@@ -11,6 +15,29 @@
 #include "dmcresource/resource_capabilities.h"
 
 namespace dmcresource {
+
+// A picture drawn when it is first looked at, then kept. An archive of
+// effects has hundreds of records: drawing them all as it opens took seconds,
+// and nobody looks at most of them.
+class LazyPicture final {
+public:
+    explicit LazyPicture(std::function<ImagePreview()> draw) : draw_{std::move(draw)} {}
+    // From any thread. Empty when it could not be drawn.
+    [[nodiscard]] const ImagePreview& get() const noexcept {
+        try {
+            std::call_once(once_, [this] {
+                try { made_ = draw_(); } catch (...) { made_ = {}; }
+                draw_ = nullptr;  // what it was drawn from is no longer needed
+            });
+        } catch (...) {}
+        return made_;
+    }
+
+private:
+    mutable std::once_flag once_;
+    mutable std::function<ImagePreview()> draw_;
+    mutable ImagePreview made_;
+};
 
 // Generic nested-resource projection used by container/bundle modules.
 // Android never needs to know whether the parent is PTX/PAC/PNST/etc.
@@ -31,6 +58,14 @@ struct ChildResource {
     // FXBANK records use this for the EXE-backed Info mode while image_preview
     // remains the Visual/Playback-facing surface.
     ImagePreview info_preview;
+    // The two above, not drawn yet (FXBANK records).
+    std::shared_ptr<const LazyPicture> lazy_image;
+    std::shared_ptr<const LazyPicture> lazy_info;
+    // Whether there is a picture, without drawing it, and the picture.
+    [[nodiscard]] bool has_picture() const noexcept { return image_preview.available() || lazy_image != nullptr; }
+    [[nodiscard]] const ImagePreview& picture() const noexcept {
+        return image_preview.available() || lazy_image == nullptr ? image_preview : lazy_image->get();
+    }
     std::vector<ChildResource> children;
     // A container's files by slot, as the name list before it in its archive
     // gives them (a cutscene's "m07_b00_CameraSet.txt", "cm_c001.cam", an

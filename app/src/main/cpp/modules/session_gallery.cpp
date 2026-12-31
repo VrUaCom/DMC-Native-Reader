@@ -138,12 +138,12 @@ ImagePreview image_mosaic(const Session& opened) {
     std::vector<const ImagePreview*> images;
     std::size_t image_children = 0U;
     for (const auto& child : opened.children) {
-        const bool image = child.image_preview.available() ||
+        const bool image = child.has_picture() ||
             has_capability(child.capabilities, ResourceCapability::ImagePreview);
         if (!image) continue;
         ++image_children;
-        if (child.image_preview.available() && images.size() < 4U) {
-            images.push_back(&child.image_preview);
+        if (images.size() < 4U && child.has_picture() && child.picture().available()) {
+            images.push_back(&child.picture());
         }
     }
     if (images.empty()) return {};
@@ -306,6 +306,8 @@ std::pair<std::uint32_t, std::uint32_t> session_child_preview_size(
     }
 
     const auto& child = session->children[static_cast<std::size_t>(index)];
+    // Not drawn for its size: such a picture is a large card.
+    if (child.lazy_image != nullptr) return {kThumbnailSize, kThumbnailSize};
     if (child.image_preview.available()) {
         if (child.image_preview.width <= kThumbnailSize &&
             child.image_preview.height <= kThumbnailSize) {
@@ -327,16 +329,17 @@ const ImagePreview* session_child_preview(
     if (!valid_child(session, index)) return nullptr;
     if (!session->uv_gallery) {
         const auto& child = session->children[static_cast<std::size_t>(index)];
-        if (child.image_preview.available()) {
+        const ImagePreview& picture = child.picture();
+        if (picture.available()) {
             // Preserve the original zero-copy transport for already-small
             // previews. Only large resident images are reduced for gallery
             // memory/bitmap cost.
-            if (child.image_preview.width <= kThumbnailSize &&
-                child.image_preview.height <= kThumbnailSize) {
-                return &child.image_preview;
+            if (picture.width <= kThumbnailSize &&
+                picture.height <= kThumbnailSize) {
+                return &picture;
             }
             if (scratch == nullptr) return nullptr;
-            *scratch = square_thumbnail(child.image_preview);
+            *scratch = square_thumbnail(picture);
             return scratch->available() ? scratch : nullptr;
         }
         return materialize_child_thumbnail(child, scratch);

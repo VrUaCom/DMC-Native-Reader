@@ -420,7 +420,7 @@ def main():
     require("import android.graphics.Bitmap;" in bridge,
             "NativeBridge must use android.graphics.Bitmap")
     for required_method in (
-        "composeMods", "compositePartCount", "compositePartName",
+        "addModels", "compositePartCount", "compositePartName",
         "attachPtxToPart", "renderToBuffer", "openResource", "sessionInfoText",
         "settingsSchema", "motionStrip"):
         require(re.search(r"\bnative\b[^;]*\b" + re.escape(required_method) +

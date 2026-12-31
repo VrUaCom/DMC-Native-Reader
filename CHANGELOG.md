@@ -4,6 +4,10 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Next
 
+- Archives with effects open at once. Every record's picture was drawn while the file opened, for hundreds of them, whether anybody looked or not; now
+  each is drawn when it is first shown. On one computer 34 archives took 81 seconds and take 0.8 (em000.pac: 5.1 s and 0.04 s,
+  static_effect.pac: 8.7 s and 0.003 s); the pictures are the same to the byte;
+- while only the camera moves, the light on a standing model is not worked out again;
 - A weapon, motion bank or Devil Trigger body that cannot be read leaves the character as it was; before, it stayed ticked although it was not
   on the screen, and every later change failed on it too;
 - macOS and iOS: a character opens with the weapons the game starts it with (they were put on and at once taken off the screen);

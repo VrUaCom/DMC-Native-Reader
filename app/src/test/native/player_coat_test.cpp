@@ -1340,10 +1340,11 @@ int main() {
                session->children[1].title.find("M 7") != std::string::npos &&
                session->children[2].suggested_filename == "slot_0003.bin" &&
                session->children[2].title.find("A 9") != std::string::npos &&
-               session->children[2].image_preview.available());      // sprite view
-        assert(session->children[2].info_preview.available());
-        assert(session->children[3].image_preview.available() &&
-               session->children[3].info_preview.available());
+               // Its picture waits until it is looked at.
+               !session->children[2].image_preview.available() && session->children[2].has_picture() && session->children[2].picture().available());      // sprite view
+        assert(session->children[2].lazy_info->get().available());
+        assert(session->children[3].picture().available() &&
+               session->children[3].lazy_info->get().available());
 
         auto sprite_child = dmcresource::open_session_child(session.get(), 2);
         assert(sprite_child && sprite_child->image_preview.available());

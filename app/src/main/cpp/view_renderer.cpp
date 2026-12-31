@@ -8,6 +8,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
+#include <cstring>
+#include <memory>
+#include <type_traits>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -588,7 +592,7 @@ RgbaImage make_canvas(int width, int height, std::uint8_t background = 0U) {
 // the mesh has them) and shared between coincident vertices whose source
 // normals agree, so strip seams are smooth and authored hard edges stay hard.
 // Unit normals in model coordinates; zero where a vertex has none.
-[[nodiscard]] std::vector<Vec3> vertex_normals(const Mesh& mesh, float radius) {
+[[nodiscard]] std::vector<Vec3> make_vertex_normals(const Mesh& mesh, float radius) {
     const std::size_t n = mesh.vertices.size();
     std::vector<Vec3> acc(n);
     const bool source = mesh.has_normal0();
@@ -618,10 +622,22 @@ RgbaImage make_canvas(int width, int height, std::uint8_t background = 0U) {
     for (std::size_t v = 0U; v < n; ++v) group[v] = static_cast<std::uint32_t>(v);
     if (source && radius > 0.0F) {
         const float pq = 1.0e4F / radius;
-        std::unordered_map<std::uint64_t, std::uint32_t> first;
-        first.reserve(n);
-        const auto q = [](float x, float s) {
-            return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::lround(x * s)) & 0xFFFFF);
+        // The first vertex of every key: an open table at most half full, kept
+        // by the thread that draws.
+        struct Place final { std::uint64_t key; std::uint32_t vertex; };
+        constexpr std::uint32_t kFree = 0xFFFFFFFFU;
+        static thread_local std::vector<Place> places;
+        const std::size_t size = std::bit_ceil(std::max<std::size_t>(n * 2U, 16U));
+        places.assign(size, {0U, kFree});
+        const int shift = 64 - std::countr_zero(size);
+        // std::lround's rounding: halves go away from zero.
+        const auto q = [](float x, float scale) {
+            const float value = x * scale;
+            if (!(std::fabs(value) < 9.0e15F)) return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::lround(value)) & 0xFFFFF);
+            auto whole = static_cast<std::int64_t>(value);
+            const float rest = value - static_cast<float>(whole);
+            whole += rest >= 0.5F ? 1 : rest <= -0.5F ? -1 : 0;
+            return static_cast<std::uint64_t>(whole & 0xFFFFF);
         };
         for (std::size_t v = 0U; v < n; ++v) {
             const auto& nm = mesh.normal0[v];
@@ -630,9 +646,12 @@ RgbaImage make_canvas(int width, int height, std::uint8_t background = 0U) {
             std::uint64_t key = q(p.x, pq) | (q(p.y, pq) << 20U) | (q(p.z, pq) << 40U);
             key ^= (q(nm.x, 16.0F) * 0x9E3779B97F4A7C15ULL) ^ (q(nm.y, 16.0F) * 0xC2B2AE3D27D4EB4FULL) ^
                    (q(nm.z, 16.0F) * 0x165667B19E3779F9ULL);
-            const auto [it, inserted] = first.try_emplace(key, static_cast<std::uint32_t>(v));
-            if (!inserted) {
-                const auto g = it->second;
+            auto at = static_cast<std::size_t>(((key ^ (key >> 32U)) * 0x9E3779B97F4A7C15ULL) >> shift);
+            while (places[at].vertex != kFree && places[at].key != key) at = (at + 1U) & (size - 1U);
+            if (places[at].vertex == kFree) {
+                places[at] = {key, static_cast<std::uint32_t>(v)};
+            } else {
+                const auto g = places[at].vertex;
                 group[v] = g;
                 acc[g].x += acc[v].x;
                 acc[g].y += acc[v].y;
@@ -647,6 +666,41 @@ RgbaImage make_canvas(int width, int height, std::uint8_t background = 0U) {
         if (len > 1.0e-20F) out[v] = {a.x / len, a.y / len, a.z / len};
     }
     return out;
+}
+
+template <class T>
+[[nodiscard]] bool same_bytes(const std::vector<T>& a, const std::vector<T>& b) noexcept {
+    static_assert(std::is_trivially_copyable_v<T>);
+    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
+}
+
+// The normals of the pose drawn last are kept: while only the camera moves
+// they are the same ones. What they are made of is compared, not a pointer
+// or a counter, so a change of any kind makes them anew.
+[[nodiscard]] std::shared_ptr<const std::vector<Vec3>> vertex_normals(const Mesh& mesh, float radius) {
+    struct Kept final {
+        std::vector<Vec3> vertices, sources;
+        std::vector<std::uint32_t> indices;
+        float radius{};
+        std::shared_ptr<const std::vector<Vec3>> normals;
+    };
+    static std::mutex lock;
+    static Kept kept;
+    {
+        const std::lock_guard guard{lock};
+        if (kept.normals != nullptr && kept.radius == radius && same_bytes(kept.vertices, mesh.vertices) &&
+            same_bytes(kept.sources, mesh.normal0) && same_bytes(kept.indices, mesh.indices)) {
+            return kept.normals;
+        }
+    }
+    auto made = std::make_shared<const std::vector<Vec3>>(make_vertex_normals(mesh, radius));
+    const std::lock_guard guard{lock};
+    kept.vertices = mesh.vertices;
+    if (!same_bytes(kept.sources, mesh.normal0)) kept.sources = mesh.normal0;
+    if (!same_bytes(kept.indices, mesh.indices)) kept.indices = mesh.indices;
+    kept.radius = radius;
+    kept.normals = made;
+    return made;
 }
 
 // The camera light: up-left, in camera coordinates.
@@ -683,7 +737,7 @@ constexpr float kNormalLessLight = 0.9F;
 }
 
 [[nodiscard]] std::vector<float> vertex_light(const Mesh& mesh, float yaw, float pitch, float radius) {
-    return vertex_light(vertex_normals(mesh, radius), yaw, pitch);
+    return vertex_light(*vertex_normals(mesh, radius), yaw, pitch);
 }
 
 }  // namespace
@@ -1766,7 +1820,8 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
             hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
         }
         if (const auto rig = stage_model_rig(view, {(lo.x + hi.x) * 0.5F, (lo.y + hi.y) * 0.5F, (lo.z + hi.z) * 0.5F})) {
-            const auto normals = vertex_normals(mesh, radius);
+            const auto shared_normals = vertex_normals(mesh, radius);
+            const auto& normals = *shared_normals;
             stage_light.reserve(normals.size());
             for (const auto& n : normals) {
                 auto c = game_lights::model_light(*rig, {n.x, n.y, n.z});
@@ -2226,7 +2281,9 @@ GpuGeometry build_model_geometry(const Mesh& mesh, const ViewState& view,
     // Normals for the NR model shaders, which light the vertices
     // themselves: a vertex without one gets the light's direction at the
     // length that gives it the same light.
-    const auto normals = view.unlit ? std::vector<Vec3>{} : vertex_normals(mesh, radius);
+    static const std::vector<Vec3> no_normals;
+    const auto shared_normals = view.unlit ? nullptr : vertex_normals(mesh, radius);
+    const auto& normals = shared_normals != nullptr ? *shared_normals : no_normals;
     const auto lights = view.unlit ? std::vector<float>{} : vertex_light(normals, view.yaw_radians, view.pitch_radians);
     const Vec3 light_direction = model_light_direction(view.yaw_radians, view.pitch_radians);
     const Vec3 normal_less{light_direction.x * kNormalLessLight, light_direction.y * kNormalLessLight,

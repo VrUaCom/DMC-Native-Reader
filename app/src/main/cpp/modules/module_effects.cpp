@@ -4,9 +4,12 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/effect_bank.h"
@@ -18,6 +21,21 @@ namespace {
 
 // Effect record budget for decoded thumbnails (RGBA pixels).
 constexpr std::uint64_t kMaxThumbnailPixels = 4U * 1024U * 1024U;
+
+// What the pictures of a bank are drawn from: its own copy of the file, for
+// they are drawn after the shell let go of the bytes.
+struct BankPictures final {
+    std::vector<std::uint8_t> bytes;
+    std::optional<effect_bank::Bank> bank;  // its records point into `bytes`
+    std::map<std::uint32_t, ImagePreview> textures;
+    std::map<std::uint32_t, effect_bank::SpriteAnimation> animations;
+};
+
+// A record a V starts, and its picture.
+struct LinkedPicture final {
+    views::EffectLinkedVisual visual;
+    std::shared_ptr<const LazyPicture> picture;
+};
 
 // Internal decoder hint only. FXBANK does not store historical child filenames:
  // the canonical loader addresses records by manifest kind + numeric id and
@@ -63,7 +81,12 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
                                       std::size_t size,
                                       const ProbeResult& probe) noexcept {
     try {
-        const auto bank = effect_bank::parse_bank(std::span<const std::uint8_t>{bytes, size});
+        const auto drawn = std::make_shared<BankPictures>();
+        drawn->bytes.assign(bytes, bytes + size);
+        bytes = drawn->bytes.data();
+        drawn->bank = effect_bank::parse_bank(drawn->bytes);
+        const auto& bank = drawn->bank;
+        const std::shared_ptr<const BankPictures> from = drawn;
         if (!bank) return module_support::reject(probe, module.id, "not an effect bank");
         PipelineResult out;
         out.accepted = true;
@@ -117,7 +140,7 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
         }
 
         // Decoded textures of this bank by id (sprite views sample them).
-        std::map<std::uint32_t, ImagePreview> textures;
+        auto& textures = drawn->textures;
         std::map<std::pair<char, std::uint32_t>, std::size_t> child_by_key;
         std::uint64_t thumbnail_pixels = 0U;
         std::size_t index = 0U;
@@ -175,7 +198,7 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
         // Bank-local A records are reusable by E records. Keep the parsed
         // animation keyed by its manifest id; this mirrors the EXE's A manager
         // lookup rather than deriving identity from a synthetic filename.
-        std::map<std::uint32_t, effect_bank::SpriteAnimation> animations;
+        auto& animations = drawn->animations;
         for (const auto& r : bank->records) {
             if (r.kind != 'A' || r.bytes.empty()) continue;
             if (auto sprite = effect_bank::sprite_animation(r)) {
@@ -199,12 +222,13 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
             if (r.kind == 'A') {
                 const auto animation = animations.find(r.id);
                 if (animation == animations.end()) {
-                    child.image_preview = views::render_effect_visual_view(r);
+                    child.lazy_image = std::make_shared<const LazyPicture>([from, &r] { return views::render_effect_visual_view(r); });
                 } else {
                     const auto found = textures.find(animation->second.texture);
-                    child.image_preview = views::render_sprite_view(
-                        animation->second, r.id,
-                        found != textures.end() ? &found->second : nullptr);
+                    child.lazy_image = std::make_shared<const LazyPicture>(
+                        [from, &r, sprite = &animation->second, texture = found != textures.end() ? &found->second : nullptr] {
+                            return views::render_sprite_view(*sprite, r.id, texture);
+                        });
                     child.detail += "\nSprite: texture T" +
                                     std::to_string(animation->second.texture) + ", " +
                                     std::to_string(animation->second.frames.size()) +
@@ -212,7 +236,7 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
                                     std::to_string(animation->second.frame_time) +
                                     (animation->second.loop ? ", loop" : ", once");
                 }
-                child.info_preview = views::render_effect_record_view(r);
+                child.lazy_info = std::make_shared<const LazyPicture>([from, &r] { return views::render_effect_record_view(r); });
             } else {
                 const ImagePreview* texture = nullptr;
                 const effect_bank::SpriteAnimation* animation = nullptr;
@@ -239,16 +263,13 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
                     }
                 }
 
-                child.image_preview =
-                    views::render_effect_visual_view(r, texture, animation);
-                child.info_preview =
-                    views::render_effect_record_view(r, texture, animation);
+                child.lazy_image = std::make_shared<const LazyPicture>(
+                    [from, &r, texture, animation] { return views::render_effect_visual_view(r, texture, animation); });
+                child.lazy_info = std::make_shared<const LazyPicture>(
+                    [from, &r, texture, animation] { return views::render_effect_record_view(r, texture, animation); });
             }
 
-            if (child.image_preview.available()) {
-                child.capabilities =
-                    child.capabilities | ResourceCapability::ImagePreview;
-            }
+            child.capabilities = child.capabilities | ResourceCapability::ImagePreview;
         }
 
         // V is a composite dispatcher. Re-render its Visual surface after every
@@ -262,7 +283,9 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
             const auto child_found = child_by_key.find({r.kind, r.id});
             if (!runtime || child_found == child_by_key.end()) continue;
 
-            std::vector<views::EffectLinkedVisual> linked;
+            // The pictures its parts have now: a V that comes later in the
+            // bank shows without its own parts, so nothing goes in circles.
+            std::vector<LinkedPicture> linked;
             linked.reserve(runtime->entries.size());
             for (const auto& entry : runtime->entries) {
                 char kind = '?';
@@ -274,29 +297,24 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
                 default: break;
                 }
 
-                const ImagePreview* preview = nullptr;
+                std::shared_ptr<const LazyPicture> picture;
                 if (kind != '?') {
                     const auto target = child_by_key.find({kind, entry.id});
-                    if (target != child_by_key.end()) {
-                        const auto& target_child = out.children[target->second];
-                        if (target_child.image_preview.available()) {
-                            preview = &target_child.image_preview;
-                        }
-                    }
+                    if (target != child_by_key.end()) picture = out.children[target->second].lazy_image;
                 }
-                linked.push_back({
-                    kind,
-                    entry.id,
-                    entry.translation,
-                    entry.rotation_degrees,
-                    entry.scale,
-                    preview,
-                });
+                linked.push_back({{kind, entry.id, entry.translation, entry.rotation_degrees, entry.scale, nullptr}, std::move(picture)});
             }
 
             auto& child = out.children[child_found->second];
-            child.image_preview = views::render_effect_visual_view(
-                r, nullptr, nullptr, linked);
+            child.lazy_image = std::make_shared<const LazyPicture>([from, &r, linked = std::move(linked)] {
+                std::vector<views::EffectLinkedVisual> shown;
+                shown.reserve(linked.size());
+                for (const LinkedPicture& part : linked) {
+                    shown.push_back(part.visual);
+                    if (part.picture != nullptr && part.picture->get().available()) shown.back().preview = &part.picture->get();
+                }
+                return views::render_effect_visual_view(r, nullptr, nullptr, shown);
+            });
         }
 
         out.detail = detail.str();

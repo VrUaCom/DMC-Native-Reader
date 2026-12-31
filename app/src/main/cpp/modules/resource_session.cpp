@@ -93,7 +93,7 @@ void retain_lazy_child_sources(Session* session,
     if (session == nullptr || bytes == nullptr || size == 0U) return;
     bool allocation_failed = false;
     for (auto& child : session->children) {
-        if (child.image_preview.available() ||
+        if (child.has_picture() ||
             !has_capability(child.capabilities, ResourceCapability::ImagePreview)) {
             continue;
         }
@@ -309,7 +309,7 @@ void refresh_composite_texture_completion(Session* session) noexcept {
         if (!has_capability(child.capabilities, ResourceCapability::ImagePreview)) {
             return false;
         }
-        if (!child.image_preview.available() && child.source_bytes.empty()) {
+        if (!child.has_picture() && child.source_bytes.empty()) {
             return false;
         }
     }
@@ -394,9 +394,10 @@ std::unique_ptr<Session> session_from_child(const ChildResource& child) {
     // EXE-backed diagnostic surface. Opening them must preserve those parent-
     // resolved views instead of discarding bank context by reopening only the
     // isolated raw payload.
-    if (child.info_preview.available()) {
+    if (child.info_preview.available() || child.lazy_info != nullptr) {
         auto session = make_session(child, child.trace);
-        session->info_preview = child.info_preview;
+        session->image_preview = child.picture();
+        session->info_preview = child.lazy_info != nullptr ? child.lazy_info->get() : child.info_preview;
         session->info_preview_active = false;
         return session;
     }

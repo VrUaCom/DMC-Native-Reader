@@ -123,6 +123,28 @@ the phone and the stages say what to do first.
   neighbouring pixels on the two rasterisers). Shown straight on the window,
   the frame equals the read back one exactly.
 
+## Opening a file (after 2.1.1)
+
+Nobody had measured it. An effect bank drew two cards (1080 x 1440, about 6 MB each) for each of its records while the archive opened. Measured on a
+4-core x86-64 machine, opening and assembling, one run:
+
+| | Before | After |
+| --- | --- | --- |
+| `em000.pac` | 5.1 s, 1,827 MB | 0.04 s, 25 MB |
+| `static_effect.pac` | 8.7 s, 2,958 MB | 0.003 s, 13 MB |
+| 34 archives | 81 s | 0.8 s |
+
+`LazyPicture` (`child_resource.h`) draws a record's picture when it is first shown and keeps it. All 1,225 pictures of ten archives, thumbnails and
+info text included, are the same to the byte.
+
+**Rule:** opening a file reads it. Whatever is only looked at (a card, a thumbnail, a chart) is made when it is looked at.
+
+## The normals of a standing model
+
+`GPU build` for Dante is 2.2 ms a frame there, 1.5 of them the smooth normals: vertices that share a place are looked for anew. They are kept while the
+pose stands, so turning the camera costs a comparison. A faster table for a moving pose was tried and gave nothing measurable: the time is not in the
+table. Next to try: sharing the search between frames of one motion.
+
 ## Testing GPU work off the phone
 
 `android/gles_view_backend.cpp` builds on Linux with Mesa's EGL and GLES
