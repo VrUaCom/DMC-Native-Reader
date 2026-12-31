@@ -432,7 +432,7 @@ def main():
             "Direct-Bitmap JNI path missing")
     require("dlopen(" not in native_cpp and "dlsym(" not in native_cpp,
             "Runtime shim delegation is forbidden in canonical JNI source")
-    require("spider::actions::compose_mod_sessions" in native_cpp and
+    require("spider::actions::add_models" in native_cpp and
             "spider::actions::attach_ptx" in native_cpp,
             "JNI composition/attachment must route through Spider actions")
     require("attach_session_ptx(" not in resource_session_cpp and
