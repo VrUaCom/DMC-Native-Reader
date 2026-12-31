@@ -47,6 +47,7 @@
 #include "dmcresource/spider/base_rooms.h"
 #include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/camera_files.h"
+#include "dmcresource/spider/hands.h"
 #include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
@@ -2463,6 +2464,58 @@ void dmc_phone_changed_free(dmc_phone_changed* changed) {
     if (changed == nullptr) return;
     dmc_string_free(std::exchange(changed->open, nullptr));
     dmc_string_free(std::exchange(changed->say, nullptr));
+}
+
+namespace {
+void put3(const dmcresource::Vec3& from, float (&to)[3]) { to[0] = from.x; to[1] = from.y; to[2] = from.z; }
+}  // namespace
+
+dmc_hands_done dmc_hands_step(double seconds, const dmc_hand_seen* seen, size_t count, float half_width, float half_height, const float* place) {
+    dmc_hands_done out{};
+    out.scale = 1.0F;
+    try {
+        namespace hands = dmcresource::spider::hands;
+        std::vector<hands::Seen> all;
+        for (size_t i = 0; seen != nullptr && i < std::min<size_t>(count, 8U); ++i) {
+            hands::Seen one;
+            one.right = seen[i].right;
+            one.score = seen[i].score;
+            for (std::size_t j = 0; j < hands::kJoints; ++j) {
+                one.picture[j] = {seen[i].picture[j][0], seen[i].picture[j][1]};
+                one.shape[j] = {seen[i].shape[j][0], seen[i].shape[j][1], seen[i].shape[j][2]};
+            }
+            all.push_back(one);
+        }
+        hands::Camera camera;
+        camera.half_width = half_width;
+        camera.half_height = half_height;
+        if (place != nullptr) std::copy(place, place + 16, camera.place.begin());
+        const auto frame = hands::shared().step(seconds, all, camera);
+        for (std::size_t side = 0; side < 2U; ++side) {
+            const auto& hand = frame.hands[side];
+            out.hands[side].there = hand.there;
+            out.hands[side].pose = static_cast<int>(hand.pose);
+            out.hands[side].pinch = hand.pinch;
+            for (std::size_t j = 0; j < hands::kJoints; ++j) put3(hand.joints[j], out.hands[side].joints[j]);
+        }
+        out.aims = frame.aim.has_value();
+        if (frame.aim) {
+            put3(frame.aim->from, out.from);
+            put3(frame.aim->along, out.along);
+        }
+        out.selects = frame.selects;
+        out.holds = frame.holds;
+        put3(frame.move, out.move);
+        out.scale = frame.scale;
+        out.turn = frame.turn;
+        put3(frame.centre, out.centre);
+        out.menu = frame.menu;
+        out.pause = frame.pause;
+    } catch (...) {}
+    return out;
+}
+void dmc_hands_reset(void) {
+    try { dmcresource::spider::hands::shared().reset(); } catch (...) {}
 }
 
 namespace {

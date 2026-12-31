@@ -2,6 +2,11 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## Not released yet
+
+- the core reads bare hands (`spider/hands.h`, `dmc_hands_*`): pinch, two pinches, a pointing finger, the open palm, the fist. For the VR view to
+  come and for any program that loads the core; no shell uses it yet.
+
 ## 2.0.4 — for testing
 
 - a phone or tablet in the hand needs no file: it shows the picture of the device with the scene and is its camera; photo and recording from it;

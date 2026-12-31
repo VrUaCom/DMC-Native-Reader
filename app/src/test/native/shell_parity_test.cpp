@@ -181,6 +181,8 @@ constexpr Feature kFeatures[] = {
 const std::map<std::string, std::string_view> kNotForShells{
     {"phone_join", "phones, whose browser hands the link over: Android and iOS"},
     {"phone_changed_free", "freeing"},
+    {"hands_step", "bare hands: the VR view, not built yet, and programs that load the core"},
+    {"hands_reset", "the same"},
     {"phone_bytes_free", "freeing"},
     {"phone_looks_through", "phones and tablets in the hand, joined by the browser's link: Android and iOS"},
     {"phone_picture", "the same"},

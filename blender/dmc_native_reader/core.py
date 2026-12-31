@@ -1,7 +1,7 @@
 """The Reader's core, one library for every shell (app/src/main/cpp/capi/include/dmc_reader.h). Nothing is decided here."""
 import ctypes, os, platform, sys
 
-API_VERSION = 9
+API_VERSION = 10
 
 
 class Item(ctypes.Structure):

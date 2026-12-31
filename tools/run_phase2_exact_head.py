@@ -114,6 +114,7 @@ EXPECTED_CTESTS = (
     "tool_bar",
     "touch",
     "shared_scene",
+    "hands",
     "phone_camera",
     "blender",
     "preflight",

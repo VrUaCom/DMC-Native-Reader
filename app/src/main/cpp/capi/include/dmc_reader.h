@@ -1424,12 +1424,46 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
  * (dmc_library_*); v8 the tool bar (dmc_tool_bar) and the base
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
- * program with a scene of its own (dmc_phone_*). A version check is necessary but not sufficient
+ * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 9
+#define DMC_API_VERSION 10
 int dmc_api_version(void);
+
+/* ---- Hands before a camera (spider/hands.h) ------------------------------- */
+/* Whatever finds hands in a picture hands over 21 points of each: wrist; thumb,
+ * index, middle, ring and little finger, four each from the palm out. What they
+ * do is decided here. */
+typedef struct dmc_hand_seen {
+    bool right;
+    float score;
+    float picture[21][2]; /* 0..1 to the right and down */
+    float shape[21][3];   /* metres, about any point: right, down, away */
+} dmc_hand_seen;
+enum { DMC_HAND_NONE = 0, DMC_HAND_OPEN = 1, DMC_HAND_PALM = 2, DMC_HAND_POINT = 3, DMC_HAND_PINCH = 4, DMC_HAND_FIST = 5 };
+typedef struct dmc_hand {
+    bool there;
+    int pose;            /* DMC_HAND_* */
+    float pinch;         /* 0 apart .. 1 closed */
+    float joints[21][3]; /* metres, in the space of `place` */
+} dmc_hand;
+typedef struct dmc_hands_done {
+    dmc_hand hands[2];   /* left, right */
+    bool aims;           /* a finger points or a pinch holds: the line below */
+    float from[3], along[3];
+    bool selects;        /* a short pinch was let go: at that line */
+    int holds;           /* hands that hold the model */
+    float move[3];       /* metres since the last step */
+    float scale, turn;   /* two hands: times; radians counter-clockwise from above */
+    float centre[3];     /* about which */
+    bool menu, pause;    /* the open palm; the fist */
+} dmc_hands_done;
+/* With every picture looked at, also without a hand in it. `half_width` and
+ * `half_height`: tangents of half the camera's angles; `place`: where it is, 16
+ * numbers by columns, right, up, back, eye, metres. NULL: at the origin. */
+dmc_hands_done dmc_hands_step(double seconds, const dmc_hand_seen* seen, size_t count, float half_width, float half_height, const float* place);
+void dmc_hands_reset(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */
 
