@@ -76,7 +76,9 @@ class Phone(threading.Thread):
                 got = self.until(lambda: next((g for g in [self.ask(session, "P1\nphoto 0")] if len(g) > 30), None))
                 notes["photo"] = got[got.index(b"\n") + 1:] if got else None
                 self.ask(session, "R1\nB v\n")
-                for _ in range(40):
+                # Until enough frames are recorded: a machine that draws slowly plays slowly, too.
+                begun = time.monotonic()
+                while time.monotonic() - begun < 1.2 or (len(phone.Held.take or ()) < 9 and time.monotonic() - begun < 40):
                     pose[2] += 5.0
                     put()
                     time.sleep(0.03)
