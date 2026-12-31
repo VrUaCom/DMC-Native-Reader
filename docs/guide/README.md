@@ -141,25 +141,37 @@ move the camera; press **Allow** on the big screen, too.
 
 ![The code](pictures/phone-camera.png)
 
-**With my fingers, here.** The page is a surface for your fingers: one turns, two move, pinch and twist. ⏮ ⏯ ⏭ step through the motions
-and stop them. No app is needed, and no file, name or picture leaves the big screen's device.
+**In my hand, with the Reader app.** The phone or tablet *is* the camera: it shows what the camera sees, and on Android you walk and
+turn with it (ARCore follows your steps; the first time it asks). It needs DMC Native Reader 2.0.4 or newer and **no file**: the big
+screen's device draws the picture. Over the picture: ⏮ ▶ ⏭ for the motions, 📷 a photo saved on the phone, ⏺ a film recorded by the big
+screen's device, − and + for the lens, `1×` for how far a metre walked goes, ⋮ for the session. One finger turns, two move, apart and
+together go ahead and back. Take the view with the mouse whenever you like: the hand waits, then goes on from there.
 
-**In my hand, with the Reader app.** The Reader on the phone (2.0.3 or newer) joins, and both screens show **one scene**: the same file, look,
-action and frame, through the same camera. On Android walk and turn, and the phone is the camera, like a real one in your hand (ARCore
-follows your steps; the first time it asks). What you pick, play or stop on either device happens on the other. Take the
-view with the mouse whenever you like: the hand waits, then goes on from there. *⋮ → Phone as camera…* on the phone changes between
-**In my hand** and **Fingers**.
+**With my fingers, here.** The browser's page shows the picture, too, and your fingers move it: one turns, two move, pinch and twist.
+No app is needed.
 
-Files are not sent: each device opens its own copy, so set the game folder on both. The base room, added weapons and photo settings are not shared.
-On iPhone and iPad the scene is shared, and fingers move the camera; walking is for Android.
+**The device with the scene** can be a Mac, a Windows or Linux computer, an Android tablet or phone (*⋮ → Phone as camera…*), or
+Blender (below).
 
-The code works once and for two minutes; a second phone gets nothing. The connection stays in the local network and is not encrypted.
+*Draw the scene here, from my own copy of the file* in the phone's ⋮ is for a phone with the game folder: it draws the same scene by
+itself, so nothing waits for the network, and what you pick on either happens on the other. The base room, added weapons and photo
+settings are not shared then.
+
+The pictures travel through your own Wi-Fi without encryption; files are never sent. The code works once and for two minutes; a second phone gets nothing.
 
 ## 9. Blender\*
 
 *Model → Open in Blender…* starts [Blender](https://www.blender.org/) with a copy of what is open: objects, UV, textures, the
 skeleton with its weights and, when a motion is on, that motion frame by frame. No add-on is needed, and a Blender you already
 work in is not touched. On a phone the copy is saved as `.glb`, to open on a computer.
+
+**The add-on** (`DMC-Native-Reader-Blender-…zip`, Blender 3.6 or newer: *Preferences → Add-ons → Install from Disk*) brings the Reader's
+own core into Blender:
+
+- *3D view → sidebar (N) → DMC → Show a code*: a phone or tablet in your hand is the scene's camera, as above. 📷 saves the view on the
+  phone; ⏺ plays the scene and keeps the camera's way as a new action, *DMC take*, the ones before staying in the file; *1 m walked* fits
+  the scene's scale.
+- *File → Import → DMC file*: a `.pac`, `.mod` or `.scm` into the scene that is open, without its motions.
 
 The game's file is not changed, and what you change in Blender does not come back into it. Effects, collision and the game's own
 shading are not in the copy.
