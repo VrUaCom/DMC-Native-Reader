@@ -170,6 +170,9 @@ int main() {
     assert(changed->handle != old && volume::fetch(changed->handle, &why) && read(changed->handle) == "changed");
 
     // The files used longest ago leave when the cache is full.
+    // (Set by hand: Windows gives files written within one tick the same time.)
+    const fs::path oldest{std::u8string(old.begin(), old.end())};
+    fs::last_write_time(oldest, fs::last_write_time(oldest) - std::chrono::hours(1));
     volume::set_budget(16U);
     assert(volume::fetch(library.find("st003.pac")->handle, &why) && read(library.find("st003.pac")->handle) == "only here" && read(old).empty());
     assert(volume::fetch(old, &why) || !why.empty());  // the volume changed under it: brought right or refused, never wrong

@@ -21,7 +21,7 @@ The [DMC Modding Hub](https://vruacom.github.io/dmc-rengine-cpp/) connects the r
 
 Use [Downloads](https://vruacom.github.io/dmc-rengine-cpp/downloads/) to select an exact public package and [Capabilities](https://vruacom.github.io/dmc-rengine-cpp/capabilities/) to check platform/version limits. Source capabilities, preview packages and device-test builds have separate evidence; an available download is not automatically a stable or device-accepted release.
 
-Native Reader opens supported resources read-only. After 2.0.4 it reads NBZ volumes in place, so nothing has to be extracted for viewing; it is no unpacker, editor or repacker, and the NBZ guide describes extraction for other tools.
+Native Reader opens supported resources read-only. Since 2.1.0 it reads NBZ volumes in place, so nothing has to be extracted for viewing; it is no unpacker, editor or repacker, and the NBZ guide describes extraction for other tools.
 
 ## Download DMC Native Reader
 
@@ -45,7 +45,7 @@ The table is generated from public GitHub release metadata. A tag may contain mo
 ## Quick start: open DMC3 game assets
 
 1. Download the package for your system from the table above. The first start is described in the [guide](docs/guide/README.md#1-install-and-open).
-2. Take the files from your own copy of Devil May Cry HD Collection. To extract an NBZ archive first, follow the [NBZ extraction guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
+2. Take the files from your own copy of Devil May Cry HD Collection. Since 2.1.0 the volume `data/dmc3/DMC3-0.nbz` opens as it is; for older versions follow the [NBZ extraction guide](https://vruacom.github.io/dmc-rengine-cpp/guides/extract-nbz/).
 3. Open a file: a whole archive (`pl000.pac`, `st001.pac`, `st001cfg.pac`) or one of the files inside.
 4. Read the line that says what it is, and **Info** for the rest.
 
@@ -88,7 +88,7 @@ packages: the [guide](docs/guide/README.md) marks it.
 
 **Can I play DMC3 animations or browse PAC files?** Yes, on every platform since 1.1.0. The older v1.0.0 packages do not have it.
 
-**Can Native Reader open NBZ archives or edit game files?** It opens them in place (after 2.0.4) and never changes them: it is a read-only viewer and inspector. Extraction is a separate workflow, and editing/repacking belongs to [DMC Rengine](https://github.com/VrUaCom/dmc-rengine-cpp).
+**Can Native Reader open NBZ archives or edit game files?** It opens them in place (since 2.1.0) and never changes them: it is a read-only viewer and inspector. Extraction is a separate workflow, and editing/repacking belongs to [DMC Rengine](https://github.com/VrUaCom/dmc-rengine-cpp).
 
 **Where can I download DMC Native Reader?** Use the platform-specific [GitHub Releases](https://github.com/VrUaCom/DMC-Native-Reader/releases) or the [Nexus Mods page](https://www.nexusmods.com/devilmaycryhdcollection/mods/533), checking the version and release status.
 

@@ -2,7 +2,7 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
-## Not released yet
+## 2.1.0 — for testing
 
 - NBZ volumes open in place, on every platform: choose the game's folder, or open `DMC3-0.nbz` itself. Its directory is read at once, a file inside
   only when it is opened, checked against the volume's checksum; the volume is never written to. Companions (effects, weapons, sounds) are found

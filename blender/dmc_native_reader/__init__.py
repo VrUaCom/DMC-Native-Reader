@@ -4,7 +4,7 @@ from . import files, phone
 bl_info = {
     "name": "DMC Native Reader",
     "author": "VrUaCom",
-    "version": (2, 0, 4),
+    "version": (2, 1, 0),
     "blender": (3, 6, 0),
     "location": "3D View > Sidebar > DMC; File > Import > DMC file",
     "description": "A phone in the hand as Blender's camera, and DMC files opened",
