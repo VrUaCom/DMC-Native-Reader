@@ -1,4 +1,4 @@
-# Terms of use and disclaimer: DMC Native Reader
+﻿# Terms of use and disclaimer: DMC Native Reader
 
 Version 1, 31 December 2026. [Українською](TERMS.uk.md)
 
