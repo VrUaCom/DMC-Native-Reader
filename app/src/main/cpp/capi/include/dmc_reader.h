@@ -1301,6 +1301,8 @@ bool dmc_volume_is(const char* file_name);
 char* dmc_volume_fetch(const char* path);
 /* The folder of the volume a path or folder is inside of; NULL: of none. */
 char* dmc_volume_home(const char* path);
+/* Whether a path is one of a volume's files, there or not. */
+bool dmc_volume_is_inside(const char* path);
 /* The volumes of a library, "name\tdetail" lines; the detail says why the game
  * or the Reader leaves one out. */
 dmc_strings* dmc_library_volumes(const dmc_library* library);

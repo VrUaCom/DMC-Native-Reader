@@ -791,17 +791,7 @@ std::vector<Row> App::library_rows() {
         const auto items = library_group(group);
         if (items.empty()) continue;
         const std::string title = take(dmc_library_group_title(group));
-        rows.push_back(action(title, [this, group, title] {
-            show_panel(title, [this, group] {
-                std::vector<Row> out;
-                for (const LibraryItem& item : library_group(group)) {
-                    Row row = action(item.label, [this, path = item.path] { open(path); }, item.label + ".pac" == item.file ? "" : item.file);
-                    row.checked = item.path == source_path_;
-                    out.push_back(std::move(row));
-                }
-                return out;
-            });
-        }, std::to_string(items.size())));
+        rows.push_back(action(title, [this, group, title] { show_library_group(group, title, 0); }, std::to_string(items.size())));
     }
     if (rows.empty()) rows.push_back(note("Choose the game folder, or open a file: its folder is listed here."));
     rows.push_back(action(game_folder_.empty() ? "Choose the game folder..." : "Change the game folder...", [this] {
@@ -810,10 +800,27 @@ std::vector<Row> App::library_rows() {
     return rows;
 }
 
+void App::show_library_group(int group, const std::string& title, int scroll) {
+    show_panel(title, [this, group, title] {
+        std::vector<Row> out;
+        for (const LibraryItem& item : library_group(group)) {
+            Row row = action(item.label, [this, group, title, path = item.path] {
+                const int at = panels_.empty() ? 0 : panels_.back().scroll;
+                open_from(path, [this, group, title, at] { show_library_group(group, title, at); });
+            }, item.label + ".pac" == item.file ? "" : item.file);
+            row.checked = item.path == source_path_;
+            out.push_back(std::move(row));
+        }
+        return out;
+    });
+    panels_.back().scroll = scroll;
+    layout();
+}
+
 // Every file of the library, loose or in a volume, by the words typed.
 void App::show_search() {
     constexpr std::size_t limit = 300;
-    const auto typed = std::make_shared<std::string>();
+    const auto typed = std::make_shared<std::string>(search_words_);
     show_panel("Find a file", [this, typed, was = std::string{"\n"}, rows = std::vector<Row>{}]() mutable {
         if (was == *typed) return rows;
         was = *typed;
@@ -823,14 +830,22 @@ void App::show_search() {
                 note(total == 0 ? "No file has these words." : total > lines.size() ? "The first " + std::to_string(lines.size()) + " of " + std::to_string(total) + ": type to narrow"
                                                                                   : std::to_string(total) + (total == 1 ? " file" : " files"))};
         for (const std::string& line : lines)
-            if (const auto field = split_tabs(line, 3); field.size() == 3)
-{
-                rows.push_back(action(field[0], [this, path = from_utf8(field[2])] { open(path); }));
+            if (const auto field = split_tabs(line, 3); field.size() == 3) {
+                Row row = action(field[0], [this, typed, path = from_utf8(field[2])] {
+                    // The words and the place in the list stay for the way back.
+                    search_words_ = *typed;
+                    search_scroll_ = panels_.empty() ? 0 : panels_.back().scroll;
+                    open_from(path, [this] { show_search(); });
+                });
+                row.checked = from_utf8(field[2]) == source_path_;
+                rows.push_back(std::move(row));
                 for (std::string& part : wrap(field[1], 45)) rows.push_back(note(std::move(part)));
             }
         return rows;
     });
     panels_.back().typed = typed;
+    panels_.back().scroll = search_scroll_;
+    layout();
 }
 
 std::vector<Row> App::model_rows() {
@@ -1429,7 +1444,7 @@ void App::layout() {
         button(label, [this, label, build] { toggle_panel(label, build); }, enabled, !panels_.empty() && panels_.front().title == label);
     };
     toolbar_.clear();
-    button("Back", [this] { go_back(); }, !stack_.empty());
+    button("Back", [this] { go_back(); }, can_go_back());
     button(files_shown_ ? "Files <" : "Files >", [this] {
         files_shown_ = !files_shown_;
         store("files.shown", files_shown_ ? "1" : "0");

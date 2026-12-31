@@ -57,7 +57,10 @@ final class ViewerModel: ObservableObject {
     var title: String { session?.title ?? "DMC Native Reader" }
     /// What the opened file is, in plain words: always under the view.
     @Published private(set) var about = ""
-    var canGoBack: Bool { !stack.isEmpty }
+    var canGoBack: Bool { !stack.isEmpty || listBehind }
+    /// The open file was chosen from the list of files (or is a volume's): the list is one Back above it.
+    @Published var listBehind = false
+    @Published var searchWords = ""
     /// The files inside the open session (a PAC's slots, a PTX's textures).
     @Published private(set) var children: [ChildFile] = []
     /// Thumbnails of the listed files by index (the Android gallery tiles),
@@ -133,6 +136,7 @@ final class ViewerModel: ObservableObject {
                 self.variantIndex = 0
                 self.variants = opened.openedAs == .assembledPac ? ReaderSession.variantNames(name) : []
                 self.sourceURL = url
+                self.listBehind = url == self.chosenFromList || dmc_volume_is_inside(url.path)
                 self.dtBody = nil
                 // The set of the stage opened before does not stay with this file.
                 dmc_room_effects_clear(1)
@@ -197,7 +201,10 @@ final class ViewerModel: ObservableObject {
     }
 
     func goBack() {
-        guard let previous = stack.popLast() else { return }
+        guard let previous = stack.popLast() else {
+            if listBehind { searchShown = true }
+            return
+        }
         show(previous)
     }
 
@@ -765,6 +772,7 @@ final class ViewerModel: ObservableObject {
     var openedVolumes: [URL] = []
     /// The list of every file of the library, by the words typed (FileSearch.swift).
     @Published var searchShown = false
+    var chosenFromList: URL?
     var nearFolder: URL?
 
     /// One sound of the base room's sound bank (snd_rNNN.pac), played like a file's.

@@ -1467,7 +1467,35 @@ public final class MainActivity extends Activity {
 
     private static final int SEARCH_LIMIT = 200;
 
-    /** Every file of the game folder and its volumes, by the words typed. */
+    /** The list the open file was chosen from: one Back above it. Null: it was opened by itself. */
+    private Runnable listBehind;
+    private String searchWords = "";
+    private Uri searchChosen;
+    private long listLeft = -LIST_LEFT_MS;  // when the list was closed with nothing chosen
+    private static final long LIST_LEFT_MS = 3000;
+
+    private void openFromList(Uri uri, String route, Runnable list) {
+        openUri(uri, route);
+        listBehind = list;
+    }
+
+    /** Back from the file to its list; Back once more soon after closes the Reader. False: no list. */
+    private boolean backToList() {
+        if (listBehind == null || android.os.SystemClock.uptimeMillis() - listLeft < LIST_LEFT_MS) return false;
+        listBehind.run();
+        return true;
+    }
+
+    /** For a list: closed by Back with nothing chosen. */
+    private android.content.DialogInterface.OnCancelListener leavingList() {
+        return d -> {
+            if (session == 0) return;
+            listLeft = android.os.SystemClock.uptimeMillis();
+            if (listBehind != null) notice("Back again closes the Reader", Toast.LENGTH_SHORT);
+        };
+    }
+
+    /** Every file of the game folder and its volumes, by the words typed; the words and the place in the list stay. */
     private void showFileSearch() {
         final LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1478,6 +1506,8 @@ public final class MainActivity extends Activity {
         words.setHintTextColor(0xff777d8a);
         words.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         words.setContentDescription("Words of the file's name");
+        words.setText(searchWords);
+        words.setSelection(searchWords.length());
         final LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         final LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(
@@ -1490,6 +1520,7 @@ public final class MainActivity extends Activity {
         final Runnable search = () -> {
             final int turn = ++asked[0];
             final String text = words.getText().toString();
+            searchWords = text;
             new Thread(() -> {
                 final String[] found;
                 synchronized (gameIndexLock) {
@@ -1513,11 +1544,17 @@ public final class MainActivity extends Activity {
                         line.setSpan(new android.text.style.ForegroundColorSpan(0xff9aa0ae), found[i].length(), line.length(), 0);
                         final TextView row = menuRow("", 0xffe8eaf0, v -> {
                             if (shown[0] != null) shown[0].dismiss();
-                            openUri(uri, "search");
+                            searchChosen = uri;
+                            openFromList(uri, "search", this::showFileSearch);
                         });
                         row.setText(line);
                         row.setPadding(dp(16), dp(8), dp(16), dp(8));
                         rows.addView(row);
+                        if (uri.equals(searchChosen)) {  // the file last opened: seen again, marked
+                            row.setTextColor(0xffffc36b);
+                            row.post(() -> row.requestRectangleOnScreen(
+                                    new android.graphics.Rect(0, 0, row.getWidth(), row.getHeight()), true));
+                        }
                     }
                 });
             }).start();
@@ -1528,12 +1565,15 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable s) { search.run(); }
         });
         shown[0] = new PanelBuilder().setTitle("Find a file").setView(body).show();
+        shown[0].setOnCancelListener(leavingList());
         search.run();
     }
 
     /** A volume opened by itself: its files join the library and are listed. */
     private void openVolume(Uri uri, String name) {
         openedVolumes.put(uri, name);
+        searchWords = "";
+        searchChosen = null;
         notice("Reading what " + name + " holds\u2026", Toast.LENGTH_SHORT);
         new Thread(() -> {
             final String[] volumes;
@@ -1558,16 +1598,17 @@ public final class MainActivity extends Activity {
             final String label = files[i * 3 + 1];
             labels[i] = file.equalsIgnoreCase(label + ".pac") ? label : label + "  (" + file + ")";
         }
+        final Runnable list = () -> showLibraryGroup(group, files);
         new PanelBuilder().setTitle(NativeBridge.libraryGroupTitle(group)).setItems(labels, (d, which) -> {
             final Uri uri = Uri.parse(files[which * 3 + 2]);
             if (group != LIBRARY_STAGES) {
-                openUri(uri, "library");
+                openFromList(uri, "library", list);
                 return;
             }
             new PanelBuilder().setTitle(labels[which]).setItems(new String[]{"Open", "Use as the base room"}, (e, use) -> {
-                if (use == 0) openUri(uri, "library"); else chooseRoom(uri);
+                if (use == 0) openFromList(uri, "library", list); else chooseRoom(uri);
             }).show();
-        }).show();
+        }).show().setOnCancelListener(leavingList());
     }
 
     /**
@@ -6402,6 +6443,9 @@ public final class MainActivity extends Activity {
             openVolume(uri, displayName(uri));
             return;
         }
+        // A volume's file opened any other way still has the volume's list behind it.
+        listBehind = "file".equals(uri.getScheme()) && !folderOf(uri).isEmpty() ? this::showFileSearch : null;
+        listLeft = -LIST_LEFT_MS;
         closeAllSessions();
         resetCompositionState();
         String name = displayName(uri);
@@ -7008,6 +7052,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (navigateToParent()) return;
+        if (backToList()) return;
         finish();
     }
 

@@ -166,6 +166,10 @@ private:
     [[nodiscard]] std::vector<LibraryItem> library_group(int group) const;
     [[nodiscard]] std::vector<Row> library_rows();
     void show_search();
+    void show_library_group(int group, const std::string& title, int scroll);
+    // A file chosen from a list: the list is one Back above it.
+    void open_from(const std::filesystem::path& path, std::function<void()> list);
+    [[nodiscard]] bool can_go_back() const noexcept { return !stack_.empty() || list_behind_ != nullptr; }
     void open_volume(const fs::path& path);
     void index_game_folder();
     void set_game_folder(const fs::path& folder);
@@ -390,6 +394,9 @@ private:
     std::vector<Panel> panels_;
     std::vector<std::pair<Rect, Row>> shown_rows_;
     Rect panel_close_{}, panel_back_{};
+    std::function<void()> list_behind_;
+    std::string search_words_;
+    int search_scroll_{};
     std::vector<std::pair<Rect, std::size_t>> shown_files_, shown_cards_;
     std::vector<std::pair<Rect, int>> shown_scripts_, shown_dials_;
 

@@ -174,6 +174,9 @@ void App::open(const fs::path& path) {
     dmc_room_effects_clear(1);
     dmc_stage_config_clear(1);
     dmc_room_sounds_clear(1);
+    // A volume's file opened any other way still has the volume's list behind it.
+    list_behind_ = nullptr;
+    if (dmc_volume_is_inside(utf8(path).c_str())) list_behind_ = [this] { show_search(); };
     show(adopt(result.session), title.empty() ? name : title);
     look_beside(path.parent_path());
     load_kit();
@@ -249,7 +252,13 @@ void App::push(Session next, std::string title) {
 }
 
 void App::go_back() {
-    if (stack_.empty()) return;
+    if (stack_.empty()) {
+        if (const auto list = list_behind_) {
+            panels_.clear();
+            list();
+        }
+        return;
+    }
     Back back = std::move(stack_.back());
     stack_.pop_back();
     selected_child_ = -1;
@@ -348,7 +357,15 @@ void App::open_volume(const fs::path& path) {
         if (const auto field = split_tabs(line, 2); field.size() == 2 && field[0] == name) say(field[0] + ": " + field[1]);
     if (dmc_library_count(library_.get()) == 0) return say("Could not read " + name + ".");
     panels_.clear();
+    search_words_.clear();
+    search_scroll_ = 0;
     show_search();
+}
+
+void App::open_from(const fs::path& path, std::function<void()> list) {
+    open(path);
+    list_behind_ = std::move(list);
+    layout();
 }
 
 void App::look_beside(const fs::path& given) {

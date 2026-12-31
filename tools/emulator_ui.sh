@@ -146,6 +146,9 @@ open_file DMC3-0.nbz application/octet-stream
 look volume; has "Find a file"; has "inside.pac"; has "DMC3-0.nbz: GData.afs"
 tap "Words of the file"; $ADB shell input text mod; sleep 3; look volume-search; has "inside.mod"; has_not "inside.pac"
 tap "inside.mod"; sleep 6; look volume-file; has "Wireframe"
+# Back is the list again, with the words; Back twice leaves.
+$ADB shell input keyevent 4; sleep 3; look volume-back; has "Find a file"; has "inside.mod"; has_not "inside.pac"
+tap "inside.mod"; sleep 6; look volume-again; has "Wireframe"
 
 # A light file: its lamps in space, the three light buttons, the list of its lights.
 if [ -n "$LIGHTS" ]; then

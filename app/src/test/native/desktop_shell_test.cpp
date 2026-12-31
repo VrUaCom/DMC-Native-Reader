@@ -472,10 +472,19 @@ void volumes(const fs::path& root) {
     std::size_t found = 0;
     for (const Row& row : app.panel_rows()) found += row.kind == Row::Kind::Action ? 1U : 0U;
     assert(found == 1U && app.choose("two.mod") && app.has_session());
+    // Back leads to the same list, the words still there; then another file, and back again.
+    app.key_down(kKeyBackspace, false);
+    assert(app.has_session() && app.panel_title() == "Find a file");
+    found = 0;
+    for (const Row& row : app.panel_rows()) found += row.kind == Row::Kind::Action ? 1U : 0U;
+    assert(found == 1U);
+    for (int i = 0; i < 3; ++i) app.key_down(kKeyBackspace, false);  // the words, not the way back
+    assert(app.choose("one.mod") && app.press("Back") && app.panel_title() == "Find a file");
     // The library stays the volume's, though the file opened is in the cache.
     app.key_down(kKeyEscape, false);
     assert(app.press("Library") && app.choose("Stages") && app.choose("st001") && app.has_session());
     app.tick(0.016F);
+    assert(app.press("Back") && app.panel_title() == "Stages" && app.choose("st001") && app.has_session());
     assert(slurp(volume) == before);
 }
 

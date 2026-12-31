@@ -499,6 +499,7 @@ char* dmc_volume_fetch(const char* path) {
         return dmcresource::spider::volume::fetch(text_or_empty(path), &why) ? nullptr : copy_string(why);
     } catch (...) { return copy_string("The file could not be read from its volume."); }
 }
+bool dmc_volume_is_inside(const char* path) { return path != nullptr && dmcresource::spider::volume::is_inside(path); }
 char* dmc_volume_home(const char* path) {
     try {
         const std::string home = dmcresource::spider::volume::home(text_or_empty(path));

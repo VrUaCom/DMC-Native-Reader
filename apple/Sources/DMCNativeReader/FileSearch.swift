@@ -22,6 +22,8 @@ extension ViewerModel {
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         if !openedVolumes.contains(url) { openedVolumes.append(url) }
         nearFolder = url.deletingLastPathComponent()
+        searchWords = ""
+        chosenFromList = nil
         buildLibrary()
         message = volumeLines.first { $0.hasPrefix(url.lastPathComponent + ":") }
         searchShown = true
@@ -40,7 +42,6 @@ extension ViewerModel {
 struct FileSearchPanel: View {
     @ObservedObject var model: ViewerModel
     @Environment(\.closePanel) private var dismiss
-    @State private var words = ""
     @State private var found: [Line] = []
     @State private var total = 0
 
@@ -58,20 +59,24 @@ struct FileSearchPanel: View {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            TextField("st001, em028, .ogg…", text: $words)
+            TextField("st001, em028, .ogg…", text: $model.searchWords)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-                .onChange(of: words) { _ in search() }
+                .onChange(of: model.searchWords) { _ in search() }
             ForEach(model.volumeLines, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
             Text(total == 0 ? "No file has these words" : found.count < total ? "The first \(found.count) of \(total): type to narrow" : "\(total) files")
                 .font(.caption).foregroundStyle(.secondary)
+            ScrollViewReader { place in
             List(found) { line in
-                Button { model.open(url: line.url) } label: {
+                Button {
+                    model.chosenFromList = line.url
+                    model.open(url: line.url)
+                } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(line.title)
+                        Text(line.title).foregroundStyle(line.url == model.chosenFromList ? Color.orange : Color.primary)
                         Text(line.detail).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -80,6 +85,11 @@ struct FileSearchPanel: View {
                 .buttonStyle(.plain)
             }
             .listStyle(.plain)
+            // The file last opened is seen again.
+            .onChange(of: found.first?.url) { _ in
+                if let line = found.first(where: { $0.url == model.chosenFromList }) { place.scrollTo(line.id, anchor: .center) }
+            }
+            }
         }
         .padding()
         .frame(minWidth: 300, minHeight: 320)
@@ -91,7 +101,7 @@ struct FileSearchPanel: View {
 
     private func search() {
         var count = 0
-        let lines = ReaderSession.strings(dmc_library_search(model.library?.handle, words, 300, &count))
+        let lines = ReaderSession.strings(dmc_library_search(model.library?.handle, model.searchWords, 300, &count))
         found = lines.enumerated().compactMap { index, line in
             let f = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             return f.count == 3 ? Line(id: index, title: f[0], detail: f[1], url: URL(fileURLWithPath: f[2])) : nil

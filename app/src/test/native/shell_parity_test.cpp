@@ -176,7 +176,7 @@ constexpr Feature kFeatures[] = {
      "kit library_new library_add library_find library_group library_group_title library_companions",
      "kit libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
     {"NBZ volumes in place, and the search of every file",
-     "volume_cache volume_is volume_fetch volume_home library_volumes library_search",
+     "volume_cache volume_is volume_fetch volume_home volume_is_inside library_volumes library_search",
      "volumeCache volumeIs volumeFetch volumeHome libraryVolumes librarySearch"},
 };
 
