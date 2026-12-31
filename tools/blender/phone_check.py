@@ -66,7 +66,7 @@ class Phone(threading.Thread):
             notes["moved"] = pose[:]
             if seen:
                 last = 0
-                for _ in range(20):
+                for _ in range(40):
                     got = self.until(lambda: next((g for g in [self.ask(session, "P1\n%d 960" % last)] if len(g) > 30), None))
                     if got is None:
                         break
@@ -156,7 +156,7 @@ def finish(there):
         shots = there.pictures
         print("     drawn: %d, asked of the 3D view: %d, longest %.2f s" % (notes.get("drawn", 0), notes.get("calls", 0), notes.get("longest", 0.0)))
         # A machine that draws with its processor manages few of them.
-        check("%d pictures" % len(shots), len(shots) >= (20 if sys.platform == "darwin" else 3) and all(jpeg[:2] == b"\xff\xd8" for _, jpeg in shots))
+        check("%d pictures" % len(shots), len(shots) >= (40 if sys.platform == "darwin" else 12) and all(jpeg[:2] == b"\xff\xd8" for _, jpeg in shots))
         if len(shots) > 1:
             print("     %.1f pictures a second, %d bytes each" % ((len(shots) - 1) / (shots[-1][0] - shots[0][0]), len(shots[-1][1])))
         for name, jpeg in (("view", shots[-1][1] if shots else None), ("photo", notes.get("photo"))):

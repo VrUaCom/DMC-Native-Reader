@@ -2,6 +2,14 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## 2.0.4 — for testing
+
+- a phone or tablet in the hand needs no file: it shows the picture of the device with the scene and is its camera; photo and recording from it;
+- the scene can be on a Mac, a Windows or Linux computer, an Android tablet or in Blender;
+- the browser's page shows the picture, too;
+- an add-on for Blender with the Reader's own core: the phone as the scene's camera, takes, DMC files imported;
+- the core can be built as one library for other tools (`DMC_NATIVE_READER_SHARED`).
+
 ## 2.0.3 — for testing
 
 - one scene on two devices: the Reader on an Android phone joins by the code and is the camera in your hand, walking and turning; file, look,

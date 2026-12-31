@@ -309,6 +309,12 @@ struct Camera::Impl final {
             const std::scoped_lock guard(lock);
             look_at_the_clock();
             if (!same_key(path.substr(3), session_key)) return {403, "text/plain; charset=utf-8", "ended"};
+            // Who looks is there, whether or not the camera moves.
+            heard = Clock::now();
+            if (state == State::silent) {
+                state = State::connected;
+                line = moves();
+            }
             const bool wants_photo = body.starts_with(kPhotoWord);
             if (wants_photo) body.remove_prefix(kPhotoWord.size());
             const auto seen = number(&body);
