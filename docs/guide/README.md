@@ -39,6 +39,7 @@ and where it is. *Library* also has the archives by kind: characters, enemies, w
 
 ![Files of a volume, found by typing](pictures/volume.png)
 
+- *Back* out of a file leads to this list again, with your words and your place in it.
 - What belongs together is found in the volume, too: a stage's effects, places and sounds, a character's weapons.
 - **Several volumes** (`DMC3-0.nbz`, `DMC3-1.nbz`, …, as mods add them): the highest number wins, as in the game. The list says when the
   game takes another copy, and when it never reaches a volume because a number before it is missing.

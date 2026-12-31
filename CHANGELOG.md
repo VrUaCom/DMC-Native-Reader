@@ -2,8 +2,10 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
-## Not released yet
+## 2.1.1 — for testing
 
+- Back out of a file leads to the list it was chosen from (*Find a file* or a group of the library), with the words typed, the place in the
+  list and the file last opened marked. On Android it closed the Reader before; there Back twice in the list closes it;
 - The code is under the MIT License;
 - terms of use and disclaimer (`TERMS.md`, English and Ukrainian): in every package, on the start page, and in the Windows installer, which asks to agree.
 
