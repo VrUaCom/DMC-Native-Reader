@@ -214,9 +214,9 @@ OTHER=$!
 open_file "$ARCHIVE" application/vnd.dmc.pac
 $ADB shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "dmcreader://join/10.0.2.2:8765/k/$KEY" >/dev/null 2>&1; sleep 4
 look join; has "Share a scene"; has "10.0.2.2"
-tap "Join"; look joining; has "Press Allow on the other screen"
+tap "JOIN"; look joining; has "Press Allow on the other screen"
 sleep 8; look joined; has "Walking with ARCore"
-tap "Not now"; look shared; has "else.pac"; has "Fingers"
+tap "NOT NOW"; look shared; has "else.pac"; has "Fingers"
 kill "$OTHER"
 if grep -q "^join 'R1" /tmp/joined.txt && grep -q "^scene 'R1.*nC " /tmp/joined.txt; then echo "ok   the scene is shared"; else echo "FAIL: nothing shared"; head -5 /tmp/joined.txt; failures=$((failures + 1)); fi
 
