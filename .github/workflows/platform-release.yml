@@ -13,6 +13,7 @@ on:
       - "docs/releases/linux-*.md"
       - "docs/releases/macos-*.md"
       - "docs/releases/ios-*.md"
+      - "docs/releases/blender-*.md"
       - ".github/workflows/platform-release.yml"
   workflow_dispatch:
 
@@ -242,8 +243,50 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # The Blender add-on's core for each system; publish puts them into one zip.
+  # Tried in Blender itself by blender.yml.
+  blender:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: The core as one library, in the add-on's folder
+        run: |
+          set -euxo pipefail
+          options=()
+          case "$RUNNER_OS" in
+            Linux)
+              sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+              sudo apt-get update && sudo apt-get install -y gcc-13 g++-13
+              export CC=gcc-13 CXX=g++-13 ;;
+            Windows) options=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+            macOS) options=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0) ;;
+          esac
+          cmake -S app/src/main/cpp -B build -DCMAKE_BUILD_TYPE=Release -DDMC_NATIVE_READER_FFMPEG=OFF -DDMC_NATIVE_READER_BUILD_TESTS=OFF \
+            -DDMC_NATIVE_READER_SHARED=ON ${options[@]+"${options[@]}"}
+          cmake --build build --config Release --parallel 4 --target dmc_reader_shared
+          blender/package.sh build dist
+          python="$(command -v python3 || command -v python)"
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=dist/dmc_native_reader "$python" -c "import core; core.load(); print(core.menu()); assert core.state() == 0"
+          if [ "$RUNNER_OS" = macOS ]; then lipo -archs dist/dmc_native_reader/lib/macos/libdmc_reader.dylib; fi
+          ls -laR dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-${{ runner.os }}
+          path: dist
+          if-no-files-found: error
+
   publish:
-    needs: [windows, linux, macos, ios]
+    needs: [windows, linux, macos, ios, blender]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -275,4 +318,9 @@ jobs:
           release "windows-v$version" "DMC Native Reader for Windows — v$version" packages/windows/*
           release "linux-v$version" "DMC Native Reader for Linux — v$version" packages/linux/DMC-*
           release "macos-v$version" "DMC Native Reader for macOS — v$version" packages/macos-15/*.dmg packages/macos-15-intel/*.dmg
+          mkdir addon && for one in packages/blender-*; do cp -R "$one/dmc_native_reader" addon/; done
+          mkdir -p addon-dist && (cd addon && zip -qr "../addon-dist/DMC-Native-Reader-Blender-v$version.zip" dmc_native_reader)
+          test "$(find addon -path '*lib*' -type f | wc -l)" = 3
+          grep -q "\"version\": ($(echo "$version" | sed 's/\./, /g'))" addon/dmc_native_reader/__init__.py
+          release "blender-v$version" "DMC Native Reader for Blender — v$version" addon-dist/*.zip
           release "ios-unsigned-v$version" "DMC Native Reader for iOS — v$version (unsigned)" packages/ios/*

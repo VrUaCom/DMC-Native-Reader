@@ -3367,7 +3367,7 @@ public final class MainActivity extends Activity {
                         prefs().edit().putBoolean(PREF_AR_NOTICE, true).apply();
                         agreed.run();
                     })
-                    .setNegativeButton("Not now", null)
+                    .setNegativeButton("Not now", (d, w) -> walkDeclined = true)
                     .show();
             return;
         }
@@ -4994,6 +4994,8 @@ public final class MainActivity extends Activity {
     /** The other device's picture over everything here, while this phone looks through its camera; null: not now. */
     private HandCameraView handView;
     private boolean handWalks;
+    /** "Not now" holds until the next session or until walking is asked for by hand. */
+    private boolean walkDeclined;
     /** This phone is the camera in the hand of another device's scene. */
     private boolean handCamera;
 
@@ -5069,6 +5071,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Join", (d, w) -> {
                     joinedScene = NativeBridge.phoneJoin(link, true);
                     phoneStateSeen = 0;
+                    walkDeclined = false;
                     renderView.followPhone();
                     showPhoneCamera();
                 })
@@ -5084,7 +5087,7 @@ public final class MainActivity extends Activity {
         if (handView != null) {
             updateGyro();
             updateScreenOrientation();
-            if (on) agreeToWalk(() -> {
+            if (on && !walkDeclined) agreeToWalk(() -> {
                 handWalks = true;
                 updateWalk(true);
             });
@@ -5094,7 +5097,7 @@ public final class MainActivity extends Activity {
         if (on) {
             setCameraOption(CAMERA_MODE_ID, 1);
             setCameraOption("gyro_mode", 1);
-            if (!NativeBridge.walkActive()) toggleWalk(); else updateWalk(true);
+            if (NativeBridge.walkActive()) updateWalk(true); else if (!walkDeclined) toggleWalk();
         } else {
             setCameraOption("walk_mode", 0);
             setCameraOption("gyro_mode", 0);
@@ -5181,7 +5184,10 @@ public final class MainActivity extends Activity {
             button.setText(menu.labels[i]);
             button.setAllCaps(false);
             button.setOnClickListener(v -> {
-                if (id == NativeBridge.PHONE_HAND || id == NativeBridge.PHONE_FINGERS) setHandCamera(id == NativeBridge.PHONE_HAND);
+                if (id == NativeBridge.PHONE_HAND || id == NativeBridge.PHONE_FINGERS) {
+                    walkDeclined = false;
+                    setHandCamera(id == NativeBridge.PHONE_HAND);
+                }
                 else NativeBridge.phonePress(id);
                 updateHandView();
                 renderView.followPhone();

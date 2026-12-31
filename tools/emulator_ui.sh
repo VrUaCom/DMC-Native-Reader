@@ -235,7 +235,7 @@ from PIL import Image
 p = Image.open('/tmp/through.png').convert('RGB'); r, g, b = p.getpixel((p.width // 2, p.height // 2)); print(r, g, b)
 raise SystemExit(not (r > 180 and g < 80 and b < 80))"; then echo "ok   the other device's picture is on the screen"; else echo "FAIL: no picture"; failures=$((failures + 1)); fi
 $ADB shell input swipe 300 900 700 900 300
-tap "Take a photo"; sleep 2; look photo
+tap "Take a photo"; sleep 2; look photo; has "1×"
 tap "The session"; look menu; has "No file is needed here"; has "Fingers"; has "from my own copy"
 tap "Draw the scene here"; look own; has "else.pac"; has "Show the other device"
 tap "End the session"; look ended

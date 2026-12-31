@@ -897,7 +897,7 @@ private:
 constexpr float kMetre = 100.0F;  // of the scene's units
 constexpr std::array<float, 6> kScales{0.5F, 1.0F, 2.0F, 5.0F, 10.0F, 25.0F};
 constexpr float kLens = 1.15F;    // one press of a lens button
-constexpr int kLensWider = 100, kLensLonger = 101, kScale = 102;  // the tools that are not the other side's
+constexpr int kLensWider = 200, kLensLonger = 201, kScale = 202;  // this side's own tools; the other side's are letters
 
 float turned(float from, float to) noexcept { return std::remainder(to - from, 2.0F * 3.14159265F); }
 

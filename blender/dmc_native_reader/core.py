@@ -32,7 +32,7 @@ def library_path():
     machine = platform.machine().lower()
     machine = "arm64" if machine in ("arm64", "aarch64") else "x64"
     folder, name = {"win32": ("windows", "dmc_reader.dll"), "darwin": ("macos", "libdmc_reader.dylib")}.get(sys.platform, ("linux", "libdmc_reader.so"))
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib", folder + "-" + machine, name)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib", folder if folder == "macos" else folder + "-" + machine, name)
 
 
 def load():

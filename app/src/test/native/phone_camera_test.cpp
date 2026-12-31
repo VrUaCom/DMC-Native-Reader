@@ -366,10 +366,18 @@ void test_hand() {
     said = 0U;
     guest.step(0.0F, 0.0F, 1.0F);
     assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && is_about(scene.eye.x, 5000.0F));
+    // This side's own buttons are not the other's.
+    said = 0U;
+    const auto label = [&](std::size_t i) { return guest.tools().items[i].icon; };
+    const std::size_t last = guest.tools().items.size() - 1U;
+    assert(label(last).starts_with("1"));
+    for (const auto& t : guest.tools().items) if (t.id > 127) guest.tool(t.id);
+    for (int i = 0; i < 20; ++i) { step(); std::this_thread::sleep_for(3ms); }
+    assert(label(last).starts_with("2") && (said & 62U) == 0U);
     // The buttons; the photo comes back once.
     said = 0U;
     for (const char c : {'p', 'n', 'b', 'v', 'f', 'x'}) guest.tool(c);
-    assert(soon([&] { step(); return (said & 62U) == 62U; }));
+    assert(soon([&] { step(); return (said & 62U) == 62U; }) && label(last).starts_with("2"));
     scene.recording = scene.playing = true;
     camera.show_photo(std::vector<std::uint8_t>(80U * 80U * 4U, 90U), 80, 80);
     assert(soon([&] { step(); picture = guest.photo(); return !picture.empty(); }) && picture[0] == 0xFFU && guest.photo().empty());
