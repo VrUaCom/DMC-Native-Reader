@@ -190,35 +190,61 @@ fi
 # The link of "Phone as camera": the app asks, joins, and shares its camera. A
 # stand-in for the other device's Reader answers on this machine (10.0.2.2 there).
 KEY=0123456789abcdef0123456789abcdef
+python3 -c "
+from PIL import Image" 2>/dev/null || pip install -q pillow
 python3 - > /tmp/joined.txt 2>&1 <<'P' &
-import http.server, time
+import http.server, io, time
+from PIL import Image
 KEY = "0123456789abcdef0123456789abcdef"
+def picture(color):
+    out = io.BytesIO(); Image.new("RGB", (1280, 720), color).save(out, "JPEG"); return out.getvalue()
+RED, PHOTO = picture((220, 30, 30)), picture((30, 30, 220))
 class Other(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    begun = None
+    begun, photo = None, 0
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         if self.path == f"/k/{KEY}/join":
-            Other.begun, answer = time.time(), KEY[::-1]
+            Other.begun, answer = time.time(), KEY[::-1].encode()
             print("join", repr(body), flush=True)
+        elif body.startswith("P1\nphoto"):
+            answer = b"1 0 1\n" + PHOTO; print("photo taken", flush=True)
+        elif body.startswith("P1\n"):
+            answer = b"1 0 %d\n" % Other.photo + (RED if body.startswith("P1\n0 ") else b"")
         elif self.path == f"/s/{KEY[::-1]}" and time.time() - Other.begun < 8:
-            answer = "asking\n"
+            answer = b"asking\n"
         else:
-            answer = "on\nS 1 1 0 0 -1 -1 else.pac\nT 1 1 0 0\nC 1 1 0 10 20 -300 0.5 -0.2 1 0 0\n"
-            if body.count("\n") > 3: print("scene", repr(body), flush=True)
-        self.send_response(200); self.send_header("Content-Length", str(len(answer))); self.end_headers(); self.wfile.write(answer.encode())
+            answer = b"on\nS 1 1 0 0 -1 -1 else.pac\nT 1 1 0 0\nC 1 1 0 10 20 -300 0.5 -0.2 1 0 0\n"
+            if "B f" in body: Other.photo = 1
+            if body.count("\n") > 1: print("scene", repr(body), flush=True)
+        self.send_response(200); self.send_header("Content-Length", str(len(answer))); self.end_headers(); self.wfile.write(answer)
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(("0.0.0.0", 8765), Other).serve_forever()
 P
 OTHER=$!
-open_file "$ARCHIVE" application/vnd.dmc.pac
+# No file is open: the phone needs none.
+$ADB shell am force-stop "$PACKAGE"; sleep 1
 $ADB shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "dmcreader://join/10.0.2.2:8765/k/$KEY" >/dev/null 2>&1; sleep 4
 look join; has "Share a scene"; has "10.0.2.2"
 tap "JOIN"; look joining; has "Press Allow on the other screen"
 sleep 8; look joined; has "Walking with ARCore"
-tap "NOT NOW"; look shared; has "else.pac"; has "Fingers"
+tap "NOT NOW"; look through; has "The other device's picture"; has "Take a photo"
+$ADB exec-out screencap -p > /tmp/through.png
+if python3 -c "
+from PIL import Image
+p = Image.open('/tmp/through.png').convert('RGB'); r, g, b = p.getpixel((p.width // 2, p.height // 2)); print(r, g, b)
+raise SystemExit(not (r > 180 and g < 80 and b < 80))"; then echo "ok   the other device's picture is on the screen"; else echo "FAIL: no picture"; failures=$((failures + 1)); fi
+$ADB shell input swipe 300 900 700 900 300
+tap "Take a photo"; sleep 2; look photo
+tap "The session"; look menu; has "No file is needed here"; has "Fingers"; has "from my own copy"
+tap "Draw the scene here"; look own; has "else.pac"; has "Show the other device"
+tap "End the session"; look ended
 kill "$OTHER"
-if grep -q "^join 'R1" /tmp/joined.txt && grep -q "^scene 'R1.*nC " /tmp/joined.txt; then echo "ok   the scene is shared"; else echo "FAIL: nothing shared"; head -5 /tmp/joined.txt; failures=$((failures + 1)); fi
+check() { if grep -q "$1" /tmp/joined.txt; then echo "ok   $2"; else echo "FAIL: $2"; tail -5 /tmp/joined.txt | cut -c1-300; failures=$((failures + 1)); fi; }
+check "^join 'R1" "joined"
+check "^scene 'R1.*nC [2-9]" "the finger moved the other device's camera"
+check "^photo taken" "the photo was asked for and came"
+if $ADB shell ls "/sdcard/Pictures/DMC\\ Native\\ Reader/" | grep -q "DMC photo"; then echo "ok   the photo is saved here"; else echo "FAIL: the photo is not saved"; failures=$((failures + 1)); fi
 
 if [ -z "$($ADB shell pidof "$PACKAGE" | tr -d '\r')" ]; then echo "FAIL: the app is gone"; failures=$((failures + 1)); fi
 echo "== result: $failures failure(s)"

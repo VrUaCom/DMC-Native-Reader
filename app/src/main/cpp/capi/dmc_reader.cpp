@@ -2436,14 +2436,14 @@ bool dmc_phone_join(const char* link, bool hand) {
 }
 
 dmc_phone_changed dmc_phone_sync(dmc_session* session, double seconds, const dmc_phone_here* here, dmc_playback* clock, dmc_view* view) {
-    dmc_phone_changed out{false, false, false, false, -1, nullptr, nullptr};
+    dmc_phone_changed out{false, false, false, false, false, -1, nullptr, nullptr};
     if (here == nullptr || clock == nullptr || view == nullptr) return out;
     try {
         namespace phone = dmcresource::spider::phone;
         auto held = touched_view(*view);
         auto time = clock_of(*clock);
         phone::Here now{core(session), text_or_empty(here->file), here->look, here->width, here->height, view->render_flags, here->room_shown,
-                        &time, &held, touch_host(session)};
+                        here->recording, &time, &held, touch_host(session)};
         const auto changed = phone::sync(seconds, now);
         if (changed.view) put_view(held, view);
         if (changed.motion || changed.clock) *clock = playback_of(time);
@@ -2451,6 +2451,7 @@ dmc_phone_changed dmc_phone_sync(dmc_session* session, double seconds, const dmc
         out.flying = changed.flying;
         out.motion = changed.motion;
         out.clock = changed.clock;
+        out.record = changed.record;
         out.look = changed.look;
         if (!changed.open.empty()) out.open = copy_string(changed.open);
         if (!changed.say.empty()) out.say = copy_string(changed.say);
@@ -2462,6 +2463,91 @@ void dmc_phone_changed_free(dmc_phone_changed* changed) {
     if (changed == nullptr) return;
     dmc_string_free(std::exchange(changed->open, nullptr));
     dmc_string_free(std::exchange(changed->say, nullptr));
+}
+
+namespace {
+uint8_t* phone_bytes(const std::vector<std::uint8_t>& from, size_t* size) {
+    if (size != nullptr) *size = 0;
+    if (from.empty() || size == nullptr) return nullptr;
+    auto* out = static_cast<uint8_t*>(std::malloc(from.size()));
+    if (out == nullptr) return nullptr;
+    std::memcpy(out, from.data(), from.size());
+    *size = from.size();
+    return out;
+}
+std::vector<std::uint8_t> upright(const uint8_t* rgba, int width, int height, bool upward) {
+    if (rgba == nullptr || !valid_side(width) || !valid_side(height)) return {};
+    const auto row = static_cast<std::size_t>(width) * 4U, rows = static_cast<std::size_t>(height);
+    std::vector<std::uint8_t> out(row * rows);
+    for (std::size_t y = 0; y < rows; ++y) std::memcpy(out.data() + y * row, rgba + (upward ? rows - 1U - y : y) * row, row);
+    return out;
+}
+}  // namespace
+
+bool dmc_phone_looks_through(void) {
+    try { return dmcresource::spider::phone::guest().looks_through(); } catch (...) { return false; }
+}
+uint8_t* dmc_phone_picture(int64_t* number, size_t* size) {
+    try { return phone_bytes(dmcresource::spider::phone::guest().picture(number), size); } catch (...) { return nullptr; }
+}
+uint8_t* dmc_phone_photo(size_t* size) {
+    try { return phone_bytes(dmcresource::spider::phone::guest().photo(), size); } catch (...) { return nullptr; }
+}
+void dmc_phone_bytes_free(uint8_t* bytes) { std::free(bytes); }
+void dmc_phone_turn(float heading, float elevation, float roll) {
+    try { dmcresource::spider::phone::guest().turn(heading, elevation, roll); } catch (...) {}
+}
+void dmc_phone_rest(void) {
+    try { dmcresource::spider::phone::guest().rest(); } catch (...) {}
+}
+void dmc_phone_step(float forward, float right, float up) {
+    try { dmcresource::spider::phone::guest().step(forward, right, up); } catch (...) {}
+}
+void dmc_phone_touch(const dmc_finger* fingers, size_t count, float width, float height) {
+    try {
+        std::vector<dmcresource::spider::touch::Finger> all;
+        for (size_t i = 0; fingers != nullptr && i < count; ++i) all.push_back({fingers[i].id, fingers[i].x, fingers[i].y});
+        dmcresource::spider::phone::guest().touch(all, width, height);
+    } catch (...) {}
+}
+dmc_menu* dmc_phone_tools(void) {
+    try {
+        auto out = std::make_unique<dmc_menu>();
+        fill_menu(*out, dmcresource::spider::phone::guest().tools());
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+void dmc_phone_tool(int id) {
+    try { dmcresource::spider::phone::guest().tool(id); } catch (...) {}
+}
+
+unsigned dmc_phone_scene_sync(double seconds, dmc_phone_scene* scene) {
+    if (scene == nullptr) return 0U;
+    try {
+        namespace phone = dmcresource::spider::phone;
+        phone::Scene now;
+        now.name = text_or_empty(scene->name);
+        phone::place_of(scene->matrix, scene->scale, &now);
+        now.zoom = phone::zoom_of(scene->half_tangent);
+        now.reach = scene->reach * 100.0F / std::max(scene->scale, 1.0e-6F);
+        now.playing = scene->playing;
+        now.recording = scene->recording;
+        const unsigned moved = phone::sync_scene(seconds, now);
+        if ((moved & phone::kCamera) != 0U) {
+            phone::matrix_of(now, scene->scale, scene->matrix);
+            scene->half_tangent = phone::lens_of(now.zoom);
+        }
+        return moved;
+    } catch (...) { return 0U; }
+}
+int dmc_phone_wants_picture(double seconds) {
+    try { return dmcresource::spider::phone::shared().wants_picture(seconds); } catch (...) { return 0; }
+}
+void dmc_phone_show(const uint8_t* rgba, int width, int height, bool upward) {
+    try { dmcresource::spider::phone::shared().show(upright(rgba, width, height, upward), width, height); } catch (...) {}
+}
+void dmc_phone_show_photo(const uint8_t* rgba, int width, int height, bool upward) {
+    try { if (const auto image = upright(rgba, width, height, upward); !image.empty()) dmcresource::spider::phone::shared().show_photo(image, width, height); } catch (...) {}
 }
 
 struct dmc_handoff { dmcresource::spider::blender::Handoff held; };

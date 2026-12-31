@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace dmcresource::spider::shared_scene {
 namespace {
@@ -234,6 +235,36 @@ void Sync::settled(const float (&input)[9]) noexcept {
     have_input_ = true;
 }
 
+std::optional<Pose> Sync::take_camera() {
+    if (!heard_camera_) return std::nullopt;
+    const auto heard = *std::exchange(heard_camera_, std::nullopt);
+    if (!newer(heard.first, camera_count_)) return std::nullopt;
+    camera_count_ = heard.first;
+    camera_ = heard.second;
+    return camera_;
+}
+
+void Sync::put_camera(const Pose& pose) {
+    if (they_hold_ || camera_count_.changes == 0) return;
+    camera_ = pose;
+    mine(&camera_count_);
+}
+
+std::string Sync::say_camera() const {
+    std::string out;
+    if (camera_count_.changes > 0) say_camera(&out);
+    return out;
+}
+
+void Sync::say_camera(std::string* out) const {
+    *out += 'C';
+    put(out, camera_count_.changes);
+    put(out, static_cast<std::int64_t>(camera_count_.hosts));
+    put(out, static_cast<std::int64_t>(held_));
+    for (const float v : {camera_.eye.x, camera_.eye.y, camera_.eye.z, camera_.yaw, camera_.pitch, camera_.zoom, camera_.room_yaw, camera_.roll}) put(out, v);
+    *out += '\n';
+}
+
 std::string Sync::say() const {
     if (!begun_) return {};
     std::string out = "S";
@@ -246,11 +277,8 @@ std::string Sync::say() const {
     count(moment_count_);
     put(&out, moment_.frame);
     put(&out, static_cast<std::int64_t>(moment_.playing));
-    out += "\nC";
-    count(camera_count_);
-    put(&out, static_cast<std::int64_t>(held_));
-    for (const float v : {camera_.eye.x, camera_.eye.y, camera_.eye.z, camera_.yaw, camera_.pitch, camera_.zoom, camera_.room_yaw, camera_.roll}) put(&out, v);
     out += '\n';
+    say_camera(&out);
     return out;
 }
 

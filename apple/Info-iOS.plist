@@ -207,6 +207,8 @@
 			</dict>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>In the hand: ARKit follows your steps through the camera. Its picture is never shown, kept or sent.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Phone as camera: another device in your Wi-Fi moves the view or shares its scene, only while a session is on.</string>
 	<key>CFBundleURLTypes</key>

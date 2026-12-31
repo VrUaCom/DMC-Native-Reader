@@ -748,12 +748,14 @@ typedef struct dmc_phone_here {
     int look;                    /* the row of dmc_variant_names shown */
     int width, height;           /* of the view, as drawn */
     bool room_shown;
+    bool recording;              /* a film is being recorded here */
 } dmc_phone_here;
 typedef struct dmc_phone_changed {
     bool view;                   /* the view changed: draw it */
     bool flying;                 /* the camera stands at its own eye now, as after dmc_fly_enter */
     bool motion;                 /* another motion was loaded; `clock` is its */
     bool clock;                  /* `clock` stands elsewhere, plays or stopped */
+    bool record;                 /* the phone's button: start the recording, asking for nothing here, or end it */
     int look;                    /* show this look; -1: as it is */
     char* open;                  /* find this file and open it, or NULL */
     char* say;                   /* a line for the user, or NULL */
@@ -763,6 +765,45 @@ typedef struct dmc_phone_changed {
  * `clock`. Free the answer with dmc_phone_changed_free. */
 dmc_phone_changed dmc_phone_sync(dmc_session* session, double seconds, const dmc_phone_here* here, dmc_playback* clock, dmc_view* view);
 void dmc_phone_changed_free(dmc_phone_changed* changed);
+/* This device in the hand, joined to another: it needs no file, and while
+ * dmc_phone_looks_through its screen shows the picture drawn over there. The
+ * sensors and the fingers go to the core, which moves that camera. */
+bool dmc_phone_looks_through(void);
+/* The newest picture, a JPEG, when it is newer than *number (0 at first); a
+ * photo taken over there, once, to be saved here. NULL: none. Both are freed
+ * with dmc_phone_bytes_free. */
+uint8_t* dmc_phone_picture(int64_t* number, size_t* size);
+uint8_t* dmc_phone_photo(size_t* size);
+void dmc_phone_bytes_free(uint8_t* bytes);
+void dmc_phone_turn(float heading, float elevation, float roll); /* radians; to the right, up, clockwise */
+void dmc_phone_rest(void);                                       /* the sensors stopped */
+void dmc_phone_step(float forward, float right, float up);       /* metres walked, as the device faces */
+/* Every finger on the glass now; none: all lifted. */
+void dmc_phone_touch(const dmc_finger* fingers, size_t count, float width, float height);
+dmc_menu* dmc_phone_tools(void);                                 /* the buttons over the picture */
+void dmc_phone_tool(int id);
+
+/* A program with a scene of its own (Blender) as the side with the scene. Its
+ * camera is a matrix of 16 numbers by columns, right, up, back, eye, in
+ * Blender's axes (Z up); `scale`: its units for a metre walked. */
+enum { DMC_SCENE_CAMERA = 1, DMC_SCENE_PLAY = 2, DMC_SCENE_NEXT = 4, DMC_SCENE_BEFORE = 8, DMC_SCENE_PHOTO = 16, DMC_SCENE_RECORD = 32 };
+typedef struct dmc_phone_scene {
+    const char* name;            /* what the phone reads */
+    float matrix[16];
+    float half_tangent;          /* of half the angle over the picture's shorter side */
+    float scale;
+    float reach;                 /* how far away what it looks at is, in its units */
+    bool playing, recording;
+} dmc_phone_scene;
+/* With every step of the program, with the camera as it is now: DMC_SCENE_*
+ * bits; with DMC_SCENE_CAMERA `matrix` and `half_tangent` are changed. */
+unsigned dmc_phone_scene_sync(double seconds, dmc_phone_scene* scene);
+/* The longest side of a picture wanted now, 0: none; and one, RGBA, its rows
+ * from the bottom up when `upward`. */
+int dmc_phone_wants_picture(double seconds);
+void dmc_phone_show(const uint8_t* rgba, int width, int height, bool upward);
+/* The answer to DMC_SCENE_PHOTO. */
+void dmc_phone_show_photo(const uint8_t* rgba, int width, int height, bool upward);
 
 /* ---- What is open, in Blender (spider/blender.h) ------------------------------ */
 typedef struct dmc_handoff dmc_handoff;
@@ -1379,11 +1420,12 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * (dmc_room_sounds_*, dmc_room_sound_*, dmc_stage_sound_archive,
  * dmc_base_room_menu_facts, dmc_shell_facts.stage_sounds); v7 the game folder
  * (dmc_library_*); v8 the tool bar (dmc_tool_bar) and the base
- * rooms (dmc_base_rooms_*). A version check is necessary but not sufficient
+ * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
+ * program with a scene of its own (dmc_phone_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 8
+#define DMC_API_VERSION 9
 int dmc_api_version(void);
 
 /* ---- Settings (spider/viewer_settings.h) --------------------------------- */

@@ -2038,13 +2038,77 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_playbackAdvance(JNIEnv* env, jclas
     return (step.sound_again ? 1 : 0) | (step.ended ? 2 : 0);
 }
 
+// This phone in the hand, looking through another device's camera: its picture
+// (JPEG, when newer than number[0]), a photo to save, the sensors, the fingers
+// ({id, x, y} each), the buttons over the picture.
+namespace {
+jbyteArray java_bytes(JNIEnv* env, const std::vector<std::uint8_t>& from) {
+    if (from.empty() || from.size() > 0x7FFFFFFFU) return nullptr;
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(from.size()));
+    if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(from.size()), reinterpret_cast<const jbyte*>(from.data()));
+    return out;
+}
+}  // namespace
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneLooksThrough(JNIEnv*, jclass) {
+    try { return dmcresource::spider::phone::guest().looks_through() ? JNI_TRUE : JNI_FALSE; } catch (...) { return JNI_FALSE; }
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phonePicture(JNIEnv* env, jclass, jlongArray number) {
+    if (number == nullptr || env->GetArrayLength(number) < 1) return nullptr;
+    try {
+        jlong last = 0;
+        env->GetLongArrayRegion(number, 0, 1, &last);
+        std::int64_t seen = last;
+        jbyteArray out = java_bytes(env, dmcresource::spider::phone::guest().picture(&seen));
+        last = seen;
+        env->SetLongArrayRegion(number, 0, 1, &last);
+        return out;
+    } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phonePhoto(JNIEnv* env, jclass) {
+    try { return java_bytes(env, dmcresource::spider::phone::guest().photo()); } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTurn(JNIEnv*, jclass, jfloat heading, jfloat elevation, jfloat roll) {
+    try { dmcresource::spider::phone::guest().turn(heading, elevation, roll); } catch (...) {}
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneRest(JNIEnv*, jclass) {
+    try { dmcresource::spider::phone::guest().rest(); } catch (...) {}
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneStep(JNIEnv*, jclass, jfloat forward, jfloat right, jfloat up) {
+    try { dmcresource::spider::phone::guest().step(forward, right, up); } catch (...) {}
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTouch(JNIEnv* env, jclass, jfloatArray fingers, jfloat width, jfloat height) {
+    if (fingers == nullptr) return;
+    try {
+        std::vector<jfloat> all(static_cast<std::size_t>(env->GetArrayLength(fingers)));
+        env->GetFloatArrayRegion(fingers, 0, static_cast<jsize>(all.size()), all.data());
+        std::vector<dmcresource::spider::touch::Finger> down;
+        for (std::size_t i = 0; i + 2U < all.size(); i += 3U) down.push_back({static_cast<std::int64_t>(all[i]), all[i + 1U], all[i + 2U]});
+        dmcresource::spider::phone::guest().touch(down, width, height);
+    } catch (...) {}
+}
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTools(JNIEnv* env, jclass) {
+    try { return menu_object(env, dmcresource::spider::phone::guest().tools()); } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_phoneTool(JNIEnv*, jclass, jint id) {
+    try { dmcresource::spider::phone::guest().tool(id); } catch (...) {}
+}
+
 // One scene with another device (spider/phone_camera.h): `clock` and `view` are
 // changed; `said`: {the file to open, a line}. Bits: 1 the view, 2 it flies, 4
-// another motion, 8 the clock; above them the look to show, less one.
+// another motion, 8 the clock, 16 the recording's button; above them the look to show, less one.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_phoneSync(JNIEnv* env, jclass, jlong handle, jdouble seconds, jstring file, jint look, jint width,
-                                                        jint height, jint render_flags, jboolean room, jfloatArray clock, jfloatArray view,
-                                                        jobjectArray said) {
+                                                        jint height, jint render_flags, jboolean room, jboolean recording, jfloatArray clock,
+                                                        jfloatArray view, jobjectArray said) {
     namespace phone = dmcresource::spider::phone;
     fingers::View held;
     dmcresource::spider::playback::Clock time;
@@ -2052,7 +2116,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_phoneSync(JNIEnv* env, jclass, jlo
     const SessionLock jni_lock{session_mutex()};
     try {
         phone::Here here{from_handle(handle), to_utf8(env, file), look, width, height, static_cast<std::uint32_t>(render_flags), room == JNI_TRUE,
-                         &time, &held, touch_host(handle)};
+                         recording == JNI_TRUE, &time, &held, touch_host(handle)};
         const auto changed = phone::sync(seconds, here);
         if (changed.view) (void)write_touch(env, TouchState{}, held, view);
         if (changed.motion || changed.clock) write_clock(env, time, clock);
@@ -2060,7 +2124,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_phoneSync(JNIEnv* env, jclass, jlo
             env->SetObjectArrayElement(said, 0, changed.open.empty() ? nullptr : utf(env, changed.open));
             env->SetObjectArrayElement(said, 1, changed.say.empty() ? nullptr : utf(env, changed.say));
         }
-        return (changed.view ? 1 : 0) | (changed.flying ? 2 : 0) | (changed.motion ? 4 : 0) | (changed.clock ? 8 : 0) | ((changed.look + 1) << 8);
+        return (changed.view ? 1 : 0) | (changed.flying ? 2 : 0) | (changed.motion ? 4 : 0) | (changed.clock ? 8 : 0) | (changed.record ? 16 : 0) | ((changed.look + 1) << 8);
     } catch (...) { return 0; }
 }
 

@@ -404,7 +404,7 @@ final class ViewerModel: ObservableObject {
         var time = clock
         var changed = file.withCString { name -> dmc_phone_changed in
             var here = dmc_phone_here(file: name, look: Int32(variantIndex), width: Int32(size.0), height: Int32(size.1),
-                                      room_shown: roomName != nil && roomShown)
+                                      room_shown: roomName != nil && roomShown, recording: recording)
             var result = dmc_phone_changed()
             next.touched { view in
                 result = dmc_phone_sync(isPicture ? nil : session?.handle, ProcessInfo.processInfo.systemUptime, &here, &time, &view)
@@ -433,11 +433,29 @@ final class ViewerModel: ObservableObject {
             }
         }
         if let line = changed.say { message = String(cString: line) }
+        if changed.record { recordFromAfar() }
         // Both replace the session: last.
         if changed.look >= 0 { selectVariant(Int(changed.look)) }
         if let name = changed.open { openShared(String(cString: name)) }
     }
     private var heldFromAfar = false
+
+    /// The phone's button: nobody may be here to answer a save panel.
+    private func recordFromAfar() {
+        if recording { return toggleRecording() }
+        let place: FileManager.SearchPathDirectory
+        #if os(macOS)
+        place = .moviesDirectory
+        #else
+        place = .documentDirectory
+        #endif
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        let folder = FileManager.default.urls(for: place, in: .userDomainMask)[0]
+        toggleRecording(to: folder.appendingPathComponent("DMC film \(stamp.string(from: Date())).mov"))
+        if recording { message = "Recording into \(folder.lastPathComponent)…" }
+    }
 
     // MARK: Animations
 
@@ -590,6 +608,9 @@ final class ViewerModel: ObservableObject {
     @Published var diagnosticsTitle = "Diagnostics"
     /// The window of a phone as the camera (PhoneCamera.swift).
     @Published var phoneShown = false
+    /// The screen shows the other device's picture; the camera follows the hand.
+    @Published var looksThrough = false
+    @Published var handHeld = false
     /// Which touch gestures are on (Gestures.swift).
     @Published var gesturesShown = false
     var phoneTimer: Timer?

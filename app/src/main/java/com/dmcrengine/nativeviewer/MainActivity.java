@@ -3017,7 +3017,7 @@ public final class MainActivity extends Activity {
     /** A pinned orientation, else the current one held while the phone aims the camera, else the sensor's. */
     private void updateScreenOrientation() {
         final int want = pinnedOrientation >= 0 ? pinnedOrientation
-                : NativeBridge.cameraHoldsOrientation() ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                : NativeBridge.cameraHoldsOrientation() || (handView != null && handCamera) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         if (getRequestedOrientation() != want) setRequestedOrientation(want);
     }
@@ -3052,6 +3052,7 @@ public final class MainActivity extends Activity {
         super.onConfigurationChanged(config);
         // The gyroscope's readings are taken against the screen: start again from here.
         NativeBridge.gyroReset();
+        NativeBridge.phoneRest();
         if (renderView != null) renderView.renderNow();
     }
 
@@ -3347,8 +3348,16 @@ public final class MainActivity extends Activity {
     /** Walking on or off (the core's setting); it works in camera mode and flies the drone. */
     private void toggleWalk() {
         final boolean on = !NativeBridge.walkActive();
-        if (on && !prefs().getBoolean(PREF_AR_NOTICE, false)) {
-            // ARCore's terms: say what it is and whose it is before it runs.
+        if (on) agreeToWalk(this::startWalking); else {
+            setCameraOption("walk_mode", 0);
+            notice("Walking off", Toast.LENGTH_SHORT);
+        }
+        updateCameraButtons();
+    }
+
+    /** ARCore's terms: say what it is and whose it is before it runs, once. */
+    private void agreeToWalk(Runnable agreed) {
+        if (!prefs().getBoolean(PREF_AR_NOTICE, false)) {
             new PanelBuilder().setTitle("Walking with ARCore")
                     .setMessage("Walking moves the camera by your own steps. It uses Google Play Services for AR "
                             + "(ARCore), provided by Google LLC and governed by the Google Privacy Policy. "
@@ -3356,17 +3365,13 @@ public final class MainActivity extends Activity {
                             + "never shown, kept or sent by DMC Native Reader. The camera permission is asked once.")
                     .setPositiveButton("Walk", (d, w) -> {
                         prefs().edit().putBoolean(PREF_AR_NOTICE, true).apply();
-                        startWalking();
+                        agreed.run();
                     })
                     .setNegativeButton("Not now", null)
                     .show();
             return;
         }
-        if (on) startWalking(); else {
-            setCameraOption("walk_mode", 0);
-            notice("Walking off", Toast.LENGTH_SHORT);
-        }
-        updateCameraButtons();
+        agreed.run();
     }
 
     private void startWalking() {
@@ -3377,7 +3382,7 @@ public final class MainActivity extends Activity {
 
     /** Follows the phone's steps while walking works (camera mode, walking on, the app in front). */
     private void updateWalk(boolean userAsked) {
-        final boolean want = cameraUi && NativeBridge.walkActive() && activityResumed && session != 0;
+        final boolean want = activityResumed && (handView != null ? handCamera && handWalks : cameraUi && NativeBridge.walkActive() && session != 0);
         if (!want) {
             if (arWalker != null) arWalker.stop();
             return;
@@ -3390,12 +3395,11 @@ public final class MainActivity extends Activity {
         final String unavailable = ArWalker.unavailable(this);
         if (unavailable != null) {
             notice(unavailable, Toast.LENGTH_LONG);
-            setCameraOption("walk_mode", 0);
-            updateCameraButtons();
+            stopWalkingMode();
             return;
         }
         // Walking flies the drone: its eye is what the steps move.
-        if (!renderView.isFlyMode()) {
+        if (handView == null && !renderView.isFlyMode()) {
             if (!renderView.setFlyMode(true, false)) {
                 notice("Walking needs a camera free in space, and this view has none", Toast.LENGTH_LONG);
                 return;
@@ -3405,7 +3409,8 @@ public final class MainActivity extends Activity {
         if (arWalker == null) {
             arWalker = new ArWalker(this, new ArWalker.Listener() {
                 @Override public void onStep(float forward, float right, float up) {
-                    if (NativeBridge.walk(renderView.viewYaw(), forward, right, up)) renderView.turnBy(0.0f, 0.0f);
+                    if (handView != null) NativeBridge.phoneStep(forward, right, up);
+                    else if (NativeBridge.walk(renderView.viewYaw(), forward, right, up)) renderView.turnBy(0.0f, 0.0f);
                 }
 
                 @Override public void onTrackingState(String text) {
@@ -3423,9 +3428,15 @@ public final class MainActivity extends Activity {
             updateWalk(true);
         } else {
             notice("Walking needs the camera (ARCore follows your steps through it)", Toast.LENGTH_LONG);
-            setCameraOption("walk_mode", 0);
-            updateCameraButtons();
+            stopWalkingMode();
         }
+    }
+
+    private void stopWalkingMode() {
+        handWalks = false;
+        if (handView != null) return;
+        setCameraOption("walk_mode", 0);
+        updateCameraButtons();
     }
 
     /** The gyroscope on or off (the core's setting); it works in camera mode. */
@@ -3471,6 +3482,10 @@ public final class MainActivity extends Activity {
             final float heading = (float) Math.atan2(forwardX, forwardY);
             final float elevation = (float) Math.asin(Math.max(-1.0f, Math.min(1.0f, forwardZ)));
             final float roll = (float) Math.atan2(-rightZ, upZ);
+            if (handView != null) {
+                NativeBridge.phoneTurn(heading, elevation, roll);
+                return;
+            }
             final float[] turn = NativeBridge.gyroTurn(heading, elevation, roll);
             // The phone's turns wait while a cutscene's cuts drive the view.
             if (session != 0 && NativeBridge.cameraFollowsCuts(session)) return;
@@ -3482,7 +3497,7 @@ public final class MainActivity extends Activity {
 
     /** Listens to the phone while the gyroscope works (camera mode, on, app in front). */
     private void updateGyro() {
-        final boolean want = cameraUi && NativeBridge.gyroActive() && !isFinishing();
+        final boolean want = (handView != null ? handCamera : cameraUi && NativeBridge.gyroActive()) && !isFinishing();
         if (want == gyroListening) return;
         if (sensorManager == null) sensorManager = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensorManager == null) return;
@@ -3494,6 +3509,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             NativeBridge.gyroReset();
+            NativeBridge.phoneRest();
             gyroListening = sensorManager.registerListener(gyroListener, sensor,
                     android.hardware.SensorManager.SENSOR_DELAY_GAME);
         } else {
@@ -3507,6 +3523,7 @@ public final class MainActivity extends Activity {
     private void stopGyro() {
         if (sensorManager != null && gyroListening) sensorManager.unregisterListener(gyroListener);
         gyroListening = false;
+        NativeBridge.phoneRest();
     }
 
     /** How camera mode is used: its gestures, the gyroscope, the volume keys. */
@@ -4948,6 +4965,7 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), dp(12));
         final AlertDialog dialog = showPanel("Phone as camera", box, null, null, null);
+        phoneDialog = dialog;
         final String[] drawn = {null};
         final Runnable refresh = new Runnable() {
             @Override public void run() {
@@ -4972,6 +4990,10 @@ public final class MainActivity extends Activity {
     // ---- One scene with another device (spider/phone_camera.h) ----
 
     private int phoneStateSeen;
+    private AlertDialog phoneDialog;
+    /** The other device's picture over everything here, while this phone looks through its camera; null: not now. */
+    private HandCameraView handView;
+    private boolean handWalks;
     /** This phone is the camera in the hand of another device's scene. */
     private boolean handCamera;
 
@@ -5014,13 +5036,21 @@ public final class MainActivity extends Activity {
             refreshMotionStrip();
         }
 
+        @Override public void onRecordButton() {
+            if (recorder == null) startRecording(); else stopRecording();
+        }
+
         @Override public void onPhoneState(int state) {
             final int was = phoneStateSeen;
             phoneStateSeen = state;
             if (state == 2 && was != 2 && !joinedScene) notice("A phone asks to move the camera: \u22ee \u2192 Phone as camera\u2026", Toast.LENGTH_LONG);
             if (!joinedScene) return;
+            updateHandView();
             // The link came to be taken in the hand: walking and turning at once.
-            if (state == 3 && was != 3 && was != 4) setHandCamera(true);
+            if (state == 3 && was != 3 && was != 4) {
+                if (phoneDialog != null) phoneDialog.dismiss();
+                setHandCamera(true);
+            }
             if (state == 0 || state == 5) {
                 setHandCamera(false);
                 joinedScene = false;
@@ -5034,8 +5064,7 @@ public final class MainActivity extends Activity {
     private void joinScene(String link) {
         final String host = Uri.parse(link).getPath() == null ? "" : link.replaceFirst("^dmcreader://join/", "").replaceFirst("[:/].*$", "");
         new PanelBuilder().setTitle("Share a scene")
-                .setMessage("The scene of the Reader at " + host + " will be shown here, too, and this phone is its camera. "
-                        + "The name of the file open here and what you pick here go to it; files and pictures do not. "
+                .setMessage("This phone becomes the camera of the scene at " + host + " and shows its picture. No file is needed here, and none is sent. "
                         + "Do it only with your own device's code.")
                 .setPositiveButton("Join", (d, w) -> {
                     joinedScene = NativeBridge.phoneJoin(link, true);
@@ -5052,6 +5081,16 @@ public final class MainActivity extends Activity {
         if (on == handCamera) return;
         handCamera = on;
         NativeBridge.phonePress(on ? NativeBridge.PHONE_HAND : NativeBridge.PHONE_FINGERS);
+        if (handView != null) {
+            updateGyro();
+            updateScreenOrientation();
+            if (on) agreeToWalk(() -> {
+                handWalks = true;
+                updateWalk(true);
+            });
+            else updateWalk(false);
+            return;
+        }
         if (on) {
             setCameraOption(CAMERA_MODE_ID, 1);
             setCameraOption("gyro_mode", 1);
@@ -5062,6 +5101,56 @@ public final class MainActivity extends Activity {
             setCameraOption(CAMERA_MODE_ID, 0);
         }
         updateCameraButtons();
+    }
+
+    /** The picture of the other device comes up and goes with the state and the user's choice. */
+    private void updateHandView() {
+        final boolean want = joinedScene && NativeBridge.phoneLooksThrough();
+        if (want == (handView != null)) return;
+        final boolean inHand = handCamera;
+        // The sensors go over from one way of using them to the other.
+        setHandCamera(false);
+        if (want) {
+            handView = new HandCameraView(this, new HandCameraView.Listener() {
+                @Override public void onPhoto(byte[] jpeg) {
+                    savePhonePhoto(jpeg);
+                }
+
+                @Override public void onMenu() {
+                    showPhoneCamera();
+                }
+            });
+            addContentView(handView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+            handView.start();
+        } else {
+            handView.stop();
+            ((android.view.ViewGroup) handView.getParent()).removeView(handView);
+            handView = null;
+            updateScreenOrientation();
+        }
+        if (inHand) setHandCamera(true);
+    }
+
+    private void savePhonePhoto(byte[] jpeg) {
+        captureWorker.execute(() -> {
+            PictureFile out = null;
+            boolean written = false;
+            String said;
+            try {
+                out = openPicture("DMC photo " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.ROOT).format(new java.util.Date()) + ".jpg", "image/jpeg");
+                try (java.io.FileOutputStream file = new java.io.FileOutputStream(out.descriptor.getFileDescriptor())) {
+                    file.write(jpeg);
+                }
+                written = true;
+                said = "\uD83D\uDCF7 Saved " + out.where;
+            } catch (java.io.IOException | RuntimeException error) {
+                said = "The photo was not saved: " + error.getMessage();
+            } finally {
+                if (out != null) closePicture(out, written);
+            }
+            final String line = said;
+            runOnUiThread(() -> notice(line, Toast.LENGTH_LONG));
+        });
     }
 
     private void fillPhoneCamera(LinearLayout box, NativeMenu menu, Runnable pressed) {
@@ -5094,6 +5183,7 @@ public final class MainActivity extends Activity {
             button.setOnClickListener(v -> {
                 if (id == NativeBridge.PHONE_HAND || id == NativeBridge.PHONE_FINGERS) setHandCamera(id == NativeBridge.PHONE_HAND);
                 else NativeBridge.phonePress(id);
+                updateHandView();
                 renderView.followPhone();
                 pressed.run();
             });
@@ -6771,6 +6861,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (handView != null) {
+            showPhoneCamera();
+            return;
+        }
         navigateBack();
     }
 
@@ -6811,6 +6905,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (handView != null) handView.stop();
         if (arWalker != null) arWalker.close();
         stopRecording();
         stopSound();

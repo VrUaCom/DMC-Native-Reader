@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -35,7 +36,9 @@
 
 #include "dmcresource/camera_control.h"
 #include "dmcresource/session_lock.h"
+#include "dmcresource/view_renderer.h"
 #include "dmcresource/spider/camera.h"
+#include "dmcresource/spider/camera_files.h"
 #include "dmcresource/spider/qr_code.h"
 #include "dmcresource/spider/shared_scene.h"
 #include "phone_page.h"
@@ -122,6 +125,15 @@ constexpr std::size_t kMostBody = 16U * 1024U, kMostHead = 8U * 1024U, kMostClie
 constexpr int kMostFingers = 10;
 // What the phone's Reader begins its messages with; a browser never does.
 constexpr std::string_view kReader = "R1\n";
+// A line of the phone's Reader with one of its buttons; and what asks for a
+// picture, from the browser or the Reader: "P1\n<the last one's number> <longest
+// side>" or "P1\nphoto <the last one's number>". The answer is a line, "<number>
+// <flags> <photo's number>", and the JPEG when there is a newer one.
+constexpr std::string_view kButton = "B ", kPicture = "P1\n", kPhotoWord = "photo";
+constexpr std::string_view kButtons = "pnbfv";
+constexpr int kPictureQuality = 78, kPhotoQuality = 95, kLeastSide = 320, kMostSide = 1920;
+constexpr auto kPictureEvery = 1.0 / 30.0;
+constexpr std::size_t kMostPicture = 128U * 1024U * 1024U;
 
 // The next whole number of a line, within what a screen can give.
 std::optional<std::int64_t> number(std::string_view* text) noexcept {
@@ -156,6 +168,17 @@ struct Camera::Impl final {
     std::vector<Message> waiting;
     std::string presses;
     bool reader{};               // the phone's Reader, not its browser
+    // The view for the phone's screen, drawn only as fast as it is taken.
+    struct Image final { std::vector<std::uint8_t> rgba; int width{}, height{}; };
+    std::shared_ptr<const Image> image;
+    std::shared_ptr<const std::vector<std::uint8_t>> photo;
+    std::int64_t image_number{}, taken_number{}, photo_number{};
+    Clock::time_point asked{};   // for a picture
+    int side{};
+    bool plays{}, records{};
+    // The server's thread only:
+    std::vector<std::uint8_t> jpeg;
+    std::int64_t jpeg_number{};
     std::shared_ptr<shared_scene::Sync> scene;  // the drawing thread keeps its own hold of it
     int addresses{};
     // The caller's thread only:
@@ -164,6 +187,10 @@ struct Camera::Impl final {
     bool holding{};              // fingers may be down in the recogniser
     double latest{};
     std::optional<double> lag;
+    double drawn{-1.0e9};
+    // Fingers on another program's camera: its orbit, and the camera they last put there.
+    struct Turning final { touch::View view; Vec3 pivot{}; float distance{}; shared_scene::Pose put; };
+    std::optional<Turning> turning;
 
     ~Impl() { halt(); }
 
@@ -183,10 +210,12 @@ struct Camera::Impl final {
         waiting.clear();
         presses.clear();
         scene.reset();
+        image.reset();
+        photo.reset();
     }
 
     [[nodiscard]] std::string moves() const {
-        return reader ? "The Reader on the phone at " + phone + " shares this scene: its camera and what plays are the same on both."
+        return reader ? "The Reader on the phone at " + phone + " is the camera of this scene and sees its picture."
                       : "The phone at " + phone + " moves the camera.";
     }
 
@@ -236,7 +265,7 @@ struct Camera::Impl final {
                 end("The phone ended the session.");
                 return true;
             }
-            if (text == "p" || text == "n" || text == "b") {
+            if (text.size() == 1U && kButtons.find(text.front()) != std::string_view::npos) {
                 if (state == State::connected && presses.size() < 16U) presses += text;
                 continue;
             }
@@ -272,7 +301,46 @@ struct Camera::Impl final {
         return true;
     }
 
+    Reply picture_for(std::string_view path, std::string_view body) {
+        std::shared_ptr<const Image> fresh;
+        std::shared_ptr<const std::vector<std::uint8_t>> taken;
+        std::int64_t number_now = 0, last = 0;
+        std::string line_now;
+        {
+            const std::scoped_lock guard(lock);
+            look_at_the_clock();
+            if (!same_key(path.substr(3), session_key)) return {403, "text/plain; charset=utf-8", "ended"};
+            const bool wants_photo = body.starts_with(kPhotoWord);
+            if (wants_photo) body.remove_prefix(kPhotoWord.size());
+            const auto seen = number(&body);
+            const auto longest = wants_photo ? std::optional<std::int64_t>{0} : number(&body);
+            if (!seen || !longest) return {400, "text/plain; charset=utf-8", "not understood"};
+            last = *seen;
+            const bool on = state == State::connected;
+            line_now = std::to_string(on ? image_number : 0) + " " + std::to_string((records ? 1 : 0) | (plays ? 2 : 0)) + " " + std::to_string(photo_number) + "\n";
+            if (on && wants_photo) {
+                if (photo_number > last) taken = photo;
+            } else if (on) {
+                asked = Clock::now();
+                side = static_cast<int>(std::clamp<std::int64_t>(*longest, kLeastSide, kMostSide));
+                number_now = taken_number = image_number;
+                if (number_now != last) fresh = image;
+            }
+        }
+        // Encoding keeps nobody else waiting.
+        if (taken) line_now.append(taken->begin(), taken->end());
+        if (fresh) {
+            if (jpeg_number != number_now) {
+                jpeg = encode_jpeg(fresh->rgba, fresh->width, fresh->height, kPictureQuality);
+                jpeg_number = number_now;
+            }
+            line_now.append(jpeg.begin(), jpeg.end());
+        }
+        return {200, "application/octet-stream", std::move(line_now)};
+    }
+
     Reply answer_to(std::string_view method, std::string_view path, std::string_view body, const std::string& peer) {
+        if (path.starts_with("/s/") && method == "POST" && body.starts_with(kPicture)) return picture_for(path, body.substr(kPicture.size()));
         const std::scoped_lock guard(lock);
         look_at_the_clock();
         if (path.starts_with("/k/")) {
@@ -290,7 +358,7 @@ struct Camera::Impl final {
             until = heard + limits.waiting;
             address.clear();
             reader = body == kReader;
-            line = reader ? "The Reader on a phone at " + peer + " asks to share this scene." : "A phone at " + peer + " asks to move the camera.";
+            line = reader ? "The Reader on a phone at " + peer + " asks to be the camera here and to see the picture." : "A phone at " + peer + " asks to move the camera and to see the picture.";
             return {200, "text/plain; charset=utf-8", session_key};
         }
         if (path.starts_with("/s/")) {
@@ -313,9 +381,13 @@ struct Camera::Impl final {
                     waiting.clear();
                     state = State::asking;
                     until = heard + limits.waiting;
-                    line = "The Reader on the phone at " + phone + " asks to share this scene.";
+                    line = "The Reader on the phone at " + phone + " asks to be the camera here and to see the picture.";
                 }
                 if (state != State::connected || !scene) return {200, "text/plain; charset=utf-8", std::string{word()} + "\n"};
+                while (body.starts_with(kButton) && body.size() >= 4U && body[3] == '\n') {
+                    if (kButtons.find(body[2]) != std::string_view::npos && presses.size() < 16U) presses += body[2];
+                    body.remove_prefix(4);
+                }
                 if (!body.empty() && !scene->hear(body)) return {400, "text/plain; charset=utf-8", "not understood"};
                 return {200, "text/plain; charset=utf-8", "on\n" + scene->say()};
             }
@@ -367,7 +439,7 @@ struct Camera::Impl final {
             c.out += "HTTP/1.1 " + std::to_string(r.code) + " " + said + "\r\nContent-Type: " +
                      std::string{r.type.empty() ? std::string_view{"text/plain"} : r.type} + "\r\nContent-Length: " + std::to_string(r.body.size()) +
                      "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
-                     "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n"
+                     "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src blob:\r\n"
                      "Connection: " + (c.last ? "close" : "keep-alive") + "\r\n\r\n" + r.body;
             c.in.erase(0, end + 4U + size);
         }
@@ -521,6 +593,11 @@ bool Camera::start(int which, const Limits& limits, const std::string& only) {
     me.presses.clear();
     me.reader = false;
     me.scene.reset();
+    me.image.reset();
+    me.photo.reset();
+    me.image_number = me.taken_number = me.photo_number = me.jpeg_number = 0;
+    me.asked = {};
+    me.drawn = -1.0e9;
     me.session_key.clear();
     me.code_key = new_key();
     me.address = "http://" + host + ":" + std::to_string(ntohs(at.sin_port)) + "/k/" + me.code_key;
@@ -572,8 +649,8 @@ actions::Menu Camera::menu() {
     switch (now.state) {
         case State::waiting:
             left("The code works once, for up to ");
-            out.message += "\nThe page on the phone offers two ways: your fingers, or the Reader on the phone as a camera in your hand, with one scene on both."
-                           "\nNo file and no picture leaves this device; the phone's Reader is told the open file's name.";
+            out.message += "\nThe page on the phone offers two ways: your fingers, or the Reader on the phone as a camera in your hand."
+                           "\nThe phone sees this view's picture, over your own Wi-Fi and without encryption, and the open file's name. No file is sent, and the phone needs none.";
             if (now.addresses > 1) add(Button::next_address, "The phone cannot open it: another address");
             add(Button::end, "Cancel");
             break;
@@ -588,7 +665,7 @@ actions::Menu Camera::menu() {
             break;
         default:
             if (out.message.empty())
-                out.message = "A phone moves the camera here: with your fingers in its browser, or, with the Reader on it, in your hand as you walk and turn.";
+                out.message = "A phone or a tablet is the camera here: with your fingers in its browser, or, with the Reader on it, in your hand as you walk and turn. It shows this view's picture and needs no file.";
             add(Button::new_code, "Show a code");
             break;
     }
@@ -602,6 +679,7 @@ void Camera::press(int id) {
         case Button::allow: answer(true); break;
         case Button::refuse: answer(false); break;
         case Button::end: stop(); break;
+        default: break;
     }
 }
 
@@ -661,6 +739,37 @@ std::string Camera::presses() {
     return std::exchange(impl_->presses, {});
 }
 
+int Camera::wants_picture(double seconds) {
+    Impl& me = *impl_;
+    const std::scoped_lock guard(me.lock);
+    if (me.state != State::connected || me.side == 0 || Clock::now() - me.asked > std::chrono::seconds{1}) return 0;
+    if (me.taken_number != me.image_number || seconds - me.drawn < kPictureEvery) return 0;
+    return me.side;
+}
+
+void Camera::show(std::vector<std::uint8_t> rgba, int width, int height) {
+    if (width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U) return;
+    auto image = std::make_shared<const Impl::Image>(Impl::Image{std::move(rgba), width, height});
+    const std::scoped_lock guard(impl_->lock);
+    if (impl_->state != State::connected) return;
+    impl_->image = std::move(image);
+    ++impl_->image_number;
+}
+
+void Camera::show_photo(std::span<const std::uint8_t> rgba, int width, int height) {
+    auto photo = std::make_shared<const std::vector<std::uint8_t>>(encode_jpeg(rgba, width, height, kPhotoQuality));
+    const std::scoped_lock guard(impl_->lock);
+    if (impl_->state != State::connected || photo->empty()) return;
+    impl_->photo = std::move(photo);
+    ++impl_->photo_number;
+}
+
+void Camera::tell(bool playing, bool recording) {
+    const std::scoped_lock guard(impl_->lock);
+    impl_->plays = playing;
+    impl_->records = recording;
+}
+
 Camera& shared() {
     static Camera one;
     return one;
@@ -691,71 +800,29 @@ bool read_invitation(std::string_view link, Invitation* out, bool anywhere) {
     return false;
 }
 
-struct Guest::Impl final {
-    std::mutex lock;
-    std::thread worker;
-    std::atomic<bool> leave{};
-    State state{State::off};
-    std::string line;
-    Invitation to;
-    Limits limits;
-    bool hand{}, in_hand{};
-    std::shared_ptr<shared_scene::Sync> scene;  // the drawing thread keeps its own hold of it
-    Clock::time_point heard{};
-    // The server's thread only:
-    Socket socket{kNone};
+namespace {
 
-    ~Impl() { halt(); }
-    void halt() {
-        leave = true;
-        if (worker.joinable()) worker.join();
-        leave = false;
-    }
-    void end(std::string why) {  // under lock
-        state = State::ended;
-        line = std::move(why);
-        scene.reset();
-    }
-    void shut() { if (socket != kNone) close_socket(std::exchange(socket, kNone)); }
+// A connection to the other device, kept from one request to the next.
+class Wire final {
+public:
+    explicit Wire(const std::atomic<bool>& leave) : leave_(leave) {}
+    ~Wire() { shut(); }
+    Wire(const Wire&) = delete;
+    Wire& operator=(const Wire&) = delete;
 
-    [[nodiscard]] bool ready(short what, Clock::time_point until) const {
-        while (!leave || what == POLLOUT) {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
-            if (left <= 0) return false;
-            std::vector<Poll> on{{socket, what, 0}};
-            if (wait_for(on, static_cast<int>(std::min<long long>(left, 50))) > 0) return true;
-        }
-        return false;
-    }
+    void shut() { if (socket_ != kNone) close_socket(std::exchange(socket_, kNone)); }
 
-    // One request on the connection that is kept: its code, 0 without an answer.
-    int ask(const std::string& path, std::string_view body, std::string* answer) {
+    // One request: its code, 0 without an answer (one of at most `most` bytes).
+    int ask(const Invitation& to, const std::string& path, std::string_view body, std::string* answer, std::size_t most = kMostBody) {
         for (int tries = 0; tries < 2; ++tries) {
-            const auto until = Clock::now() + std::chrono::seconds{2};
-            const bool fresh = socket == kNone;
-            if (fresh) {
-                sockaddr_in at{};
-                at.sin_family = AF_INET;
-                at.sin_port = htons(static_cast<unsigned short>(to.port));
-                (void)::inet_pton(AF_INET, to.host.c_str(), &at.sin_addr);
-                socket = ::socket(AF_INET, SOCK_STREAM, 0);
-                if (socket == kNone) return 0;
-                unblock(socket);
-                const int yes = 1;
-                (void)::setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&yes), sizeof yes);
-#if defined(SO_NOSIGPIPE)
-                (void)::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
-#endif
-                (void)::connect(socket, reinterpret_cast<const sockaddr*>(&at), sizeof at);
-                int wrong = 0;
-                socklen_t size = sizeof wrong;
-                if (!ready(POLLOUT, until) || ::getsockopt(socket, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&wrong), &size) != 0 || wrong != 0) {
-                    shut();
-                    return 0;
-                }
+            const auto until = Clock::now() + std::chrono::seconds{most > kMostBody ? 8 : 2};
+            const bool fresh = socket_ == kNone;
+            if (fresh && !reach(to, Clock::now() + std::chrono::seconds{2})) {
+                shut();
+                return 0;
             }
             const std::string request = "POST " + path + " HTTP/1.1\r\nHost: " + to.host + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + std::string{body};
-            const int code = exchange(request, until, answer);
+            const int code = exchange(request, until, answer, most);
             if (code != 0) return code;
             shut();
             if (fresh) return 0;     // a kept connection may have been closed: once more on a new one
@@ -763,21 +830,53 @@ struct Guest::Impl final {
         return 0;
     }
 
-    int exchange(const std::string& request, Clock::time_point until, std::string* answer) {
+private:
+    [[nodiscard]] bool ready(short what, Clock::time_point until) const {
+        while (!leave_ || what == POLLOUT) {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
+            if (left <= 0) return false;
+            std::vector<Poll> on{{socket_, what, 0}};
+            if (wait_for(on, static_cast<int>(std::min<long long>(left, 50))) > 0) return true;
+        }
+        return false;
+    }
+
+    bool reach(const Invitation& to, Clock::time_point until) {
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_port = htons(static_cast<unsigned short>(to.port));
+        (void)::inet_pton(AF_INET, to.host.c_str(), &at.sin_addr);
+        socket_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (socket_ == kNone) return false;
+        unblock(socket_);
+        const int yes = 1;
+        (void)::setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&yes), sizeof yes);
+#if defined(SO_NOSIGPIPE)
+        (void)::setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+#endif
+        (void)::connect(socket_, reinterpret_cast<const sockaddr*>(&at), sizeof at);
+        int wrong = 0;
+        socklen_t size = sizeof wrong;
+        return ready(POLLOUT, until) && ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&wrong), &size) == 0 && wrong == 0;
+    }
+
+    int exchange(const std::string& request, Clock::time_point until, std::string* answer, std::size_t most) {
         for (std::size_t sent = 0; sent < request.size();) {
-            const auto now = ::send(socket, request.data() + sent, static_cast<int>(request.size() - sent), kSendFlags);
+            const auto now = ::send(socket_, request.data() + sent, static_cast<int>(request.size() - sent), kSendFlags);
             if (now > 0) sent += static_cast<std::size_t>(now);
             else if (!would_block() || !ready(POLLOUT, until)) return 0;
         }
         std::string in;
-        char block[4096];
+        std::vector<char> block(most > kMostBody ? 256U * 1024U : 4096U);
+        std::size_t head = std::string::npos, size = 0;
+        int code = 0;
         for (;;) {
-            if (const auto head = in.find("\r\n\r\n"); head != std::string::npos) {
-                std::size_t size = 0;
-                int code = 0;
+            if (head == std::string::npos && (head = in.find("\r\n\r\n")) != std::string::npos) {
                 const std::string length = Camera::Impl::head_value(std::string_view{in}.substr(0, head), "content-length");
-                if (std::from_chars(length.data(), length.data() + length.size(), size).ec != std::errc{} || size > kMostBody) return 0;
+                if (std::from_chars(length.data(), length.data() + length.size(), size).ec != std::errc{} || size > most) return 0;
                 if (!in.starts_with("HTTP/1.1 ") || std::from_chars(in.data() + 9, in.data() + 12, code).ec != std::errc{}) return 0;
+            }
+            if (head != std::string::npos) {
                 if (in.size() >= head + 4U + size) {
                     *answer = in.substr(head + 4U, size);
                     return code;
@@ -786,32 +885,154 @@ struct Guest::Impl final {
                 return 0;
             }
             if (!ready(POLLIN, until)) return 0;
-            const auto got = ::recv(socket, block, sizeof block, 0);
-            if (got > 0) in.append(block, static_cast<std::size_t>(got));
+            const auto got = ::recv(socket_, block.data(), static_cast<int>(block.size()), 0);
+            if (got > 0) in.append(block.data(), static_cast<std::size_t>(got));
             else if (got == 0 || !would_block()) return 0;
         }
     }
 
+    const std::atomic<bool>& leave_;
+    Socket socket_{kNone};
+};
+
+constexpr float kMetre = 100.0F;  // of the scene's units
+constexpr std::array<float, 6> kScales{0.5F, 1.0F, 2.0F, 5.0F, 10.0F, 25.0F};
+constexpr float kLens = 1.15F;    // one press of a lens button
+constexpr int kLensWider = 100, kLensLonger = 101, kScale = 102;  // the tools that are not the other side's
+
+float turned(float from, float to) noexcept { return std::remainder(to - from, 2.0F * 3.14159265F); }
+
+}  // namespace
+
+struct Guest::Impl final {
+    std::mutex lock;
+    std::thread worker, painter;
+    std::atomic<bool> leave{};
+    State state{State::off};
+    std::string line;
+    Invitation to;
+    std::string path;            // of the session, once there is one
+    Limits limits;
+    bool hand{}, in_hand{}, own{};
+    std::shared_ptr<shared_scene::Sync> scene;  // the drawing thread keeps its own hold of it
+    Clock::time_point heard{};
+    // Looking through the other side's camera:
+    std::optional<shared_scene::Pose> pose;
+    std::string buttons;
+    std::vector<std::uint8_t> picture, photo;
+    std::int64_t number{}, photo_wanted{};
+    bool old_host{}, plays{}, records{};
+    std::size_t scale{1};
+    struct Reading final { float heading{}, elevation{}; };
+    std::optional<Reading> reading;
+    std::vector<touch::Finger> fingers;
+
+    ~Impl() { halt(); }
+    void halt() {
+        leave = true;
+        if (worker.joinable()) worker.join();
+        if (painter.joinable()) painter.join();
+        leave = false;
+    }
+    void end(std::string why) {  // under lock
+        state = State::ended;
+        line = std::move(why);
+        scene.reset();
+        pose.reset();
+        picture.clear();
+    }
+
+    // Under lock: the camera as it stands, to be moved; null while there is none.
+    shared_scene::Pose* held() {
+        if (state != State::connected || !scene || own) return nullptr;
+        if (const auto theirs = scene->take_camera()) pose = theirs;
+        return pose ? &*pose : nullptr;
+    }
+    void put() { if (scene && pose) scene->put_camera(*pose); }
+
+    // The pictures, on a connection of their own: a slow one holds up no move.
+    void paint() {
+        Wire wire{leave};
+        std::string answer;
+        std::int64_t last = 0, photo_last = 0;
+        while (!leave) {
+            std::string at;
+            {
+                const std::scoped_lock guard(lock);
+                if (state == State::connected && !own && !old_host) at = path;
+            }
+            const auto begun = Clock::now();
+            bool fresh = false;
+            if (!at.empty()) {
+                const int code = wire.ask(to, at, std::string{kPicture} + std::to_string(last) + " 1280", &answer, kMostPicture);
+                std::string_view text{answer};
+                const auto row = text.find('\n');
+                auto head = text.substr(0, row);
+                const auto now = number_of(&head), flags = number_of(&head), photos = number_of(&head);
+                if (code == 400) {
+                    const std::scoped_lock guard(lock);
+                    old_host = true;
+                } else if (code == 200 && row != std::string_view::npos && now && flags && photos) {
+                    const auto bytes = text.substr(row + 1U);
+                    fresh = !bytes.empty();
+                    bool wants_photo = false;
+                    {
+                        const std::scoped_lock guard(lock);
+                        records = (*flags & 1) != 0;
+                        plays = (*flags & 2) != 0;
+                        if (fresh) {
+                            picture.assign(bytes.begin(), bytes.end());
+                            number = last = *now;
+                        }
+                        wants_photo = photo_wanted > 0;
+                    }
+                    if (*photos > photo_last && wire.ask(to, at, std::string{kPicture} + std::string{kPhotoWord} + " " + std::to_string(photo_last), &answer, kMostPicture) == 200) {
+                        photo_last = *photos;
+                        const auto cut = answer.find('\n');
+                        const std::scoped_lock guard(lock);
+                        if (wants_photo && cut != std::string::npos && cut + 1U < answer.size()) {
+                            --photo_wanted;
+                            photo.assign(answer.begin() + static_cast<std::ptrdiff_t>(cut) + 1, answer.end());
+                        }
+                    }
+                }
+            }
+            const auto next = begun + (at.empty() ? std::chrono::milliseconds{100} : fresh ? std::chrono::milliseconds{4} : std::chrono::milliseconds{12});
+            while (!leave && Clock::now() < next)
+                std::this_thread::sleep_for(std::min<Clock::duration>(next - Clock::now(), std::chrono::milliseconds{20}));
+        }
+    }
+    static std::optional<std::int64_t> number_of(std::string_view* text) noexcept { return phone::number(text); }
+
     void run() {
-        std::string answer, path = to.path;
-        if (path.starts_with("/k/")) {
-            const int code = ask(path + "/join", kReader, &answer);
+        Wire wire{leave};
+        std::string answer, way = to.path;
+        if (way.starts_with("/k/")) {
+            const int code = wire.ask(to, way + "/join", kReader, &answer);
             const std::scoped_lock guard(lock);
             if (code != 200 || answer.size() != 32U) {
-                shut();
                 return end(code == 0 ? "The other device cannot be reached. Both have to be in the same Wi-Fi, without a VPN."
                                      : "This code is no longer valid. Show a new one there and scan it.");
             }
-            path = "/s/" + answer;
+            way = "/s/" + answer;
+        }
+        {
+            const std::scoped_lock guard(lock);
+            path = way;
         }
         while (!leave) {
             const auto begun = Clock::now();
-            std::string body{kReader};
+            std::string body{kReader}, pressed;
             {
                 const std::scoped_lock guard(lock);
-                if (scene) body += scene->say();
+                if (scene) {
+                    pressed = std::exchange(buttons, {});
+                    for (const char c : pressed) (body += kButton) += {c, '\n'};
+                    if (!own) (void)held();
+                    body += own ? scene->say() : scene->say_camera();
+                }
             }
-            const int code = ask(path, body, &answer);
+            const int code = wire.ask(to, way, body, &answer);
             bool on = false;
             {
                 const std::scoped_lock guard(lock);
@@ -831,7 +1052,7 @@ struct Guest::Impl final {
                     if (word == "on") {
                         if (!scene) scene = std::make_shared<shared_scene::Sync>(false);
                         state = State::connected;
-                        line = "One scene with the device at " + to.host + ".";
+                        line = (own ? "One scene with the device at " : "You look through the camera of the device at ") + to.host + ".";
                         (void)scene->hear(std::string_view{answer}.substr(std::min(answer.size(), word.size() + 1U)));
                         on = true;
                     } else {
@@ -844,8 +1065,7 @@ struct Guest::Impl final {
             while (!leave && Clock::now() < next)
                 std::this_thread::sleep_for(std::min<Clock::duration>(next - Clock::now(), std::chrono::milliseconds{20}));
         }
-        if (leave) (void)ask(path, std::string{kReader} + "end", &answer);
-        shut();
+        if (leave) (void)wire.ask(to, way, std::string{kReader} + "end", &answer);
     }
 };
 
@@ -858,8 +1078,16 @@ bool Guest::join(std::string_view link, bool hand, const Limits& limits, bool an
     const std::scoped_lock guard(me.lock);
     me.limits = limits;
     me.hand = hand;
-    me.in_hand = false;
+    me.in_hand = me.own = me.old_host = me.plays = me.records = false;
     me.scene.reset();
+    me.pose.reset();
+    me.reading.reset();
+    me.fingers.clear();
+    me.buttons.clear();
+    me.path.clear();
+    me.picture.clear();
+    me.photo.clear();
+    me.number = me.photo_wanted = 0;
     if (!read_invitation(link, &me.to, anywhere)) {
         me.end("This is no code of a Reader in a local network.");
         return false;
@@ -868,6 +1096,7 @@ bool Guest::join(std::string_view link, bool hand, const Limits& limits, bool an
     me.line = "Connecting to " + me.to.host + "\xE2\x80\xA6";
     me.heard = Clock::now();
     me.worker = std::thread([&me] { try { me.run(); } catch (...) { const std::scoped_lock held(me.lock); me.end("The connection failed."); } });
+    me.painter = std::thread([&me] { try { me.paint(); } catch (...) { const std::scoped_lock held(me.lock); me.end("The connection failed."); } });
     return true;
 }
 
@@ -886,6 +1115,8 @@ void Guest::press(int id) {
     const std::scoped_lock guard(impl_->lock);
     if (id == static_cast<int>(Button::hand)) impl_->in_hand = true;
     if (id == static_cast<int>(Button::fingers)) impl_->in_hand = false;
+    if (id == static_cast<int>(Button::own)) impl_->own = true;
+    if (id == static_cast<int>(Button::through)) impl_->own = false;
 }
 
 Status Guest::status() {
@@ -900,18 +1131,132 @@ actions::Menu Guest::menu() {
     const auto add = [&out](Button id, const char* label) { out.items.push_back({static_cast<int>(id), label, {}}); };
     if (now.state == State::connected || now.state == State::silent) {
         const std::scoped_lock guard(impl_->lock);
-        if (impl_->scene && !impl_->scene->waits_for().empty())
-            out.message += "\nThe other device shows " + impl_->scene->waits_for() + ". Open it here, too: files are not sent.";
-        out.message += "\nWhat you pick, play or stop here happens there, too, and the other way round.";
+        if (impl_->own) {
+            if (impl_->scene && !impl_->scene->waits_for().empty())
+                out.message += "\nThe other device shows " + impl_->scene->waits_for() + ". Open it here, too, or look at its picture: files are not sent.";
+            out.message += "\nWhat you pick, play or stop here happens there, too, and the other way round.";
+        } else {
+            out.message += impl_->old_host ? "\nThe Reader there is too old to send its picture: 2.0.4 or newer does."
+                                           : "\nNo file is needed here: this screen shows the picture drawn there.";
+        }
         if (impl_->hand) {
             if (impl_->in_hand) add(Button::fingers, "Fingers: move the camera on the glass");
             else add(Button::hand, "In my hand: walk and turn the phone");
         }
+        if (impl_->own) add(Button::through, "Show the other device's picture (no file needed)");
+        else add(Button::own, "Draw the scene here, from my own copy of the file");
         add(Button::end, "End the session");
     } else if (now.state != State::ended && now.state != State::off) {
         add(Button::end, "Cancel");
     }
     return out;
+}
+
+bool Guest::looks_through() {
+    const std::scoped_lock guard(impl_->lock);
+    return (impl_->state == State::connected || impl_->state == State::silent) && !impl_->own;
+}
+
+std::vector<std::uint8_t> Guest::picture(std::int64_t* number) {
+    const std::scoped_lock guard(impl_->lock);
+    if (number == nullptr || *number == impl_->number) return {};
+    *number = impl_->number;
+    return impl_->picture;
+}
+
+std::vector<std::uint8_t> Guest::photo() {
+    const std::scoped_lock guard(impl_->lock);
+    return std::exchange(impl_->photo, {});
+}
+
+void Guest::turn(float heading, float elevation, float roll) {
+    if (!std::isfinite(heading) || !std::isfinite(elevation) || !std::isfinite(roll)) return;
+    Impl& me = *impl_;
+    const std::scoped_lock guard(me.lock);
+    const auto was = std::exchange(me.reading, Impl::Reading{heading, elevation});
+    auto* pose = me.held();
+    if (pose == nullptr || !was) return;
+    // Turning right lowers the yaw. Straight up or down a heading means nothing.
+    if (std::abs(elevation) < 1.3F) pose->yaw = turned(0.0F, pose->yaw - turned(was->heading, heading));
+    pose->pitch = std::clamp(pose->pitch + elevation - was->elevation, -1.55F, 1.55F);
+    pose->roll = turned(0.0F, roll);
+    me.put();
+}
+
+void Guest::rest() {
+    const std::scoped_lock guard(impl_->lock);
+    impl_->reading.reset();
+}
+
+void Guest::step(float forward, float right, float up) {
+    if (!std::isfinite(forward) || !std::isfinite(right) || !std::isfinite(up)) return;
+    Impl& me = *impl_;
+    const std::scoped_lock guard(me.lock);
+    auto* pose = me.held();
+    if (pose == nullptr) return;
+    const float units = kMetre * kScales[me.scale];
+    pose->eye = fly_move(pose->eye, pose->yaw, 0.0F, forward * units, right * units, up * units);
+    me.put();
+}
+
+void Guest::touch(std::span<const touch::Finger> fingers, float width, float height) {
+    Impl& me = *impl_;
+    const std::scoped_lock guard(me.lock);
+    const auto was = std::exchange(me.fingers, {fingers.begin(), fingers.end()});
+    const float side = std::min(width, height);
+    auto* pose = me.held();
+    if (pose == nullptr || !(side > 0.0F) || was.empty() || !std::ranges::equal(was, fingers, {}, &touch::Finger::id, &touch::Finger::id)) return;
+    const auto middle = [](std::span<const touch::Finger> all) {
+        std::pair<float, float> out{};
+        for (const auto& f : all) { out.first += f.x / static_cast<float>(all.size()); out.second += f.y / static_cast<float>(all.size()); }
+        return out;
+    };
+    const auto from = middle(was), now = middle(fingers);
+    const float dx = (now.first - from.first) / side, dy = (now.second - from.second) / side;
+    if (fingers.size() == 1U) {
+        // What is under the finger stays under it, as far as the lens sees.
+        const float angle = 2.0F * std::atan(lens_of(pose->zoom));
+        pose->yaw = turned(0.0F, pose->yaw + dx * angle);
+        pose->pitch = std::clamp(pose->pitch + dy * angle, -1.55F, 1.55F);
+    } else {
+        const auto spread = [&](std::span<const touch::Finger> all) { return std::hypot(all[0].x - all[1].x, all[0].y - all[1].y) / side; };
+        const float units = 3.0F * kMetre * kScales[me.scale];
+        const float ahead = (spread(fingers) - spread(was)) * units;
+        pose->eye = fly_move(pose->eye, pose->yaw, pose->pitch, ahead, -dx * units, dy * units);
+    }
+    me.put();
+}
+
+actions::Menu Guest::tools() {
+    actions::Menu out;
+    const std::scoped_lock guard(impl_->lock);
+    const auto add = [&out](int id, std::string label, const char* icon) { out.items.push_back({id, std::move(label), icon}); };
+    add('b', "The motion before", "\xE2\x8F\xAE");
+    add('p', impl_->plays ? "Stop" : "Play", impl_->plays ? "\xE2\x8F\xB8" : "\xE2\x96\xB6");
+    add('n', "The next motion", "\xE2\x8F\xAD");
+    add('f', "Take a photo, saved on this device", "\xF0\x9F\x93\xB7");
+    add('v', impl_->records ? "Stop the recording" : "Record a film on the other device", impl_->records ? "\xE2\x8F\xB9" : "\xE2\x8F\xBA");
+    add(kLensWider, "A wider lens", "\xE2\x88\x92");
+    add(kLensLonger, "A longer lens", "+");
+    char scale[24];
+    std::snprintf(scale, sizeof scale, "%g\xC3\x97", static_cast<double>(kScales[impl_->scale]));
+    add(kScale, "How far a metre walked moves the camera", scale);
+    return out;
+}
+
+void Guest::tool(int id) {
+    Impl& me = *impl_;
+    const std::scoped_lock guard(me.lock);
+    if (id == kScale) me.scale = (me.scale + 1U) % kScales.size();
+    if (id == kLensWider || id == kLensLonger) {
+        if (auto* pose = me.held()) {
+            pose->zoom = std::clamp(pose->zoom * (id == kLensLonger ? kLens : 1.0F / kLens), 0.15F, 32.0F);
+            me.put();
+        }
+    }
+    if (me.state != State::connected || id <= 0 || id > 127 || kButtons.find(static_cast<char>(id)) == std::string_view::npos || me.buttons.size() >= 16U) return;
+    if (id == 'f') ++me.photo_wanted;
+    me.buttons += static_cast<char>(id);
 }
 
 Guest& guest() {
@@ -1064,10 +1409,68 @@ void press_now(int id) {
     else shared().press(id);
 }
 
+namespace {
+
+struct Drawn final {
+    const Session* session{};
+    float input[9]{}, frame{};
+    int width{}, height{}, look{};
+    std::uint32_t flags{};
+    friend bool operator==(const Drawn&, const Drawn&) = default;
+};
+Drawn g_drawn;
+
+ViewControls controls_now(const Here& here) {
+    const auto camera = dmcresource::camera::current();
+    ViewControls out{here.view->orbit.pan_x, here.view->orbit.pan_y, here.view->orbit.room_yaw, here.view->follow, here.view->dolly};
+    out.fly = camera.fly;
+    out.eye = camera.eye;
+    out.has_pivot = camera.has_pivot;
+    out.pivot = camera.pivot;
+    return out;
+}
+
+void pose_now(const Here& here) {
+    if (playback::bound(*here.clock)) (void)motion::apply_motion_frame(here.session, here.clock->frame);
+}
+
+// The view as it is now, for the phone's screen.
+void draw_for(const Here& here, double seconds, double* last, Camera& host) {
+    const int side = host.wants_picture(seconds);
+    if (side == 0 || here.width <= 0 || here.height <= 0) return;
+    Drawn now{here.session, {}, playback::bound(*here.clock) ? here.clock->frame : 0.0F, here.width, here.height, here.look, here.render_flags};
+    input_of(here, spider::camera::camera_roll(), now.input);
+    // Nothing moved: now and then all the same, for what changes by itself.
+    if (now == g_drawn && seconds - *last < (room_animated(here.session) ? 0.0 : 0.5)) return;
+    g_drawn = now;
+    *last = seconds;
+    const float scale = std::min(1.0F, static_cast<float>(side) / static_cast<float>(std::max(here.width, here.height)));
+    const auto part = [scale](int whole) { return std::max(64, static_cast<int>(static_cast<float>(whole) * scale) & ~1); };
+    auto controls = controls_now(here);
+    controls.roll = spider::camera::camera_roll();
+    pose_now(here);
+    auto image = render_session(here.session, part(here.width), part(here.height), here.view->orbit.yaw, here.view->orbit.pitch,
+                                spider::camera::zoom_now(here.view->orbit.zoom), here.render_flags, controls);
+    host.show(std::move(image.pixels), image.width, image.height);
+}
+
+void photo_for(const Here& here, Camera& host, Changed* out) {
+    pose_now(here);
+    const auto image = spider::camera::render_capture(here.session, spider::camera::Kind::Photo, here.width, here.height, here.view->orbit.yaw,
+                                                      here.view->orbit.pitch, here.view->orbit.zoom, here.render_flags, controls_now(here));
+    host.show_photo(image.pixels, image.width, image.height);
+    out->say = "The phone took a photo.";
+}
+
+}  // namespace
+
 Changed sync(double seconds, Here& here, Camera& host, Guest& guest) {
     Changed out;
     if (here.view == nullptr || here.clock == nullptr) return out;
+    // Looking through the other device's camera: nothing here takes part.
+    if (guest.looks_through()) return out;
     const SessionLock session_lock{session_mutex()};
+    bool shares = false;
     for (const bool mine : {false, true}) {
         std::mutex& lock = mine ? host.impl_->lock : guest.impl_->lock;
         std::shared_ptr<shared_scene::Sync> scene;
@@ -1077,14 +1480,20 @@ Changed sync(double seconds, Here& here, Camera& host, Guest& guest) {
         }
         if (!scene) continue;
         share(*scene, lock, mine, seconds, here, &out);
-        return out;
+        if (!mine) return out;
+        shares = true;
+        break;
     }
     // The hand let go: the horizon is level again.
-    if (std::exchange(g_rolled, false)) spider::camera::share_roll(0.0F);
+    if (!shares && std::exchange(g_rolled, false)) spider::camera::share_roll(0.0F);
     if (here.session == nullptr) return out;
-    out.view = host.tick(seconds, here.room_shown, here.host, here.view);
+    if (!shares) out.view = host.tick(seconds, here.room_shown, here.host, here.view);
     for (const char c : host.presses()) {
-        if (c == 'p' && playback::bound(*here.clock)) {
+        if (c == 'f') {
+            photo_for(here, host, &out);
+        } else if (c == 'v') {
+            out.record = true;
+        } else if (c == 'p' && playback::bound(*here.clock)) {
             if (here.clock->playing) playback::stop(here.clock);
             else (void)playback::start(here.clock);
             out.clock = true;
@@ -1092,7 +1501,122 @@ Changed sync(double seconds, Here& here, Camera& host, Guest& guest) {
             step_motion(here, c == 'n' ? 1 : -1, &out);
         }
     }
+    host.tell(here.clock->playing, here.recording);
+    draw_for(here, seconds, &host.impl_->drawn, host);
     return out;
+}
+
+// ---- A program with a scene of its own ---------------------------------------
+
+float lens_of(float zoom) noexcept { return std::tan(0.5F) / std::clamp(zoom, 0.05F, 64.0F); }
+float zoom_of(float half_tangent) noexcept { return std::clamp(std::tan(0.5F) / std::max(half_tangent, 1.0e-4F), 0.05F, 64.0F); }
+
+unsigned sync_scene(double seconds, Scene& scene, Camera& host) {
+    unsigned out = 0U;
+    auto& me = *host.impl_;
+    std::shared_ptr<shared_scene::Sync> shared;
+    bool on = false;
+    {
+        const std::scoped_lock guard(me.lock);
+        me.look_at_the_clock();
+        on = me.state == State::connected;
+        shared = me.scene;
+    }
+    if (!on) {
+        me.turning.reset();
+        return out;
+    }
+    if (shared) {
+        shared_scene::Here here;
+        here.shown.file = scene.name.empty() ? "scene" : scene.name;
+        here.camera = shared_scene::Pose{scene.eye, scene.yaw, scene.pitch, scene.zoom, 0.0F, scene.roll};
+        const auto input = [&scene](float (&to)[9]) {
+            const float all[9]{scene.eye.x, scene.eye.y, scene.eye.z, scene.yaw, scene.pitch, scene.roll, scene.zoom, 0.0F, 0.0F};
+            std::copy(std::begin(all), std::end(all), std::begin(to));
+        };
+        input(here.input);
+        const std::scoped_lock guard(me.lock);
+        if (const auto change = shared->step(seconds, here); change.camera) {
+            scene.eye = change.camera->eye;
+            scene.yaw = change.camera->yaw;
+            scene.pitch = change.camera->pitch;
+            scene.zoom = change.camera->zoom;
+            scene.roll = change.camera->roll;
+            input(here.input);
+            shared->settled(here.input);
+            out |= kCamera;
+        }
+    } else {
+        const auto far = [](float a, float b) { return std::abs(a - b) > 1.0e-3F * std::max(1.0F, std::abs(b)); };
+        const auto moved = [&](const shared_scene::Pose& p) {
+            return far(scene.eye.x, p.eye.x) || far(scene.eye.y, p.eye.y) || far(scene.eye.z, p.eye.z) || far(scene.yaw, p.yaw) ||
+                   far(scene.pitch, p.pitch) || far(scene.zoom, p.zoom);
+        };
+        if (!me.turning || moved(me.turning->put)) {
+            // The program's own user moved it: the fingers turn about what it looks at now.
+            Camera::Impl::Turning fresh;
+            fresh.distance = std::max(scene.reach, 1.0F);
+            const auto basis = camera_basis(scene.yaw, scene.pitch);
+            fresh.pivot = {scene.eye.x + basis.forward.x * fresh.distance, scene.eye.y + basis.forward.y * fresh.distance,
+                           scene.eye.z + basis.forward.z * fresh.distance};
+            fresh.view.orbit = {scene.yaw, scene.pitch, scene.zoom, 0.0F, 0.0F, 0.0F};
+            fresh.view.dolly = 0.0F;
+            fresh.put = {scene.eye, scene.yaw, scene.pitch, scene.zoom, 0.0F, scene.roll};
+            me.turning = fresh;
+        }
+        auto& t = *me.turning;
+        if (host.tick(seconds, false, {}, &t.view)) {
+            const auto& o = t.view.orbit;
+            const auto basis = camera_basis(o.yaw, o.pitch);
+            // The framing the view's own fingers work in (view_renderer.cpp).
+            const float radius = t.distance * std::sin(0.5F) / 1.3F, back = -t.distance * (1.0F - t.view.dolly);
+            const float across = o.pan_x * radius, rise = o.pan_y * radius;
+            scene.eye = {t.pivot.x + basis.forward.x * back + basis.right.x * across + basis.up.x * rise,
+                         t.pivot.y + basis.forward.y * back + basis.right.y * across + basis.up.y * rise,
+                         t.pivot.z + basis.forward.z * back + basis.right.z * across + basis.up.z * rise};
+            scene.yaw = o.yaw;
+            scene.pitch = o.pitch;
+            scene.zoom = o.zoom;
+            t.put = {scene.eye, scene.yaw, scene.pitch, scene.zoom, 0.0F, scene.roll};
+            out |= kCamera;
+        }
+    }
+    for (const char c : host.presses())
+        out |= c == 'p' ? kPlay : c == 'n' ? kNext : c == 'b' ? kBefore : c == 'f' ? kPhoto : c == 'v' ? kRecord : 0U;
+    host.tell(scene.playing, scene.recording);
+    return out;
+}
+
+void matrix_of(const Scene& scene, float scale, std::span<float, 16> out) noexcept {
+    const auto basis = camera_basis(scene.yaw, scene.pitch);
+    const float c = std::cos(scene.roll), s = std::sin(scene.roll), metres = scale / kMetre;
+    const auto& r = basis.right;
+    const auto& u = basis.up;
+    // As the renderer rolls the picture (roll_camera).
+    const Vec3 right{r.x * c - u.x * s, r.y * c - u.y * s, r.z * c - u.z * s}, up{r.x * s + u.x * c, r.y * s + u.y * c, r.z * s + u.z * c};
+    const Vec3 back{-basis.forward.x, -basis.forward.y, -basis.forward.z}, eye{scene.eye.x * metres, scene.eye.y * metres, scene.eye.z * metres};
+    std::size_t at = 0;
+    for (const Vec3& v : {right, up, back, eye})
+        for (const float value : {v.x, -v.z, v.y, at == 12U ? 1.0F : 0.0F}) out[at++] = value;
+}
+
+void place_of(std::span<const float, 16> m, float scale, Scene* scene) noexcept {
+    const auto column = [&m](std::size_t i) { return Vec3{m[i], m[i + 2U], -m[i + 1U]}; };
+    const auto unit = [](Vec3 v) {
+        const float length = std::max(std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z), 1.0e-9F);
+        return Vec3{v.x / length, v.y / length, v.z / length};
+    };
+    const Vec3 right = unit(column(0)), up = unit(column(4)), back = unit(column(8)), eye = column(12);
+    const float units = kMetre / std::max(scale, 1.0e-6F);
+    scene->eye = {eye.x * units, eye.y * units, eye.z * units};
+    scene->pitch = std::clamp(std::asin(std::clamp(-back.y, -1.0F, 1.0F)), -1.55F, 1.55F);
+    // Straight up or down the top of the picture says where it faces.
+    const bool steep = std::abs(back.y) > 0.9998F;
+    const float side = back.y > 0.0F ? 1.0F : -1.0F;
+    scene->yaw = steep ? std::atan2(up.x * side, up.z * side) : std::atan2(-back.x, -back.z);
+    const auto basis = camera_basis(scene->yaw, scene->pitch);
+    scene->roll = std::atan2(-(right.x * basis.up.x + right.y * basis.up.y + right.z * basis.up.z),
+                             right.x * basis.right.x + right.y * basis.right.y + right.z * basis.right.z);
 }
 
 motion::MotionLoadReport load_motion(Session* session, std::size_t index) noexcept {

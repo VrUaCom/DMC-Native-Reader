@@ -25,6 +25,8 @@ struct PhoneCameraPanel: View {
                 ForEach(buttons, id: \.id) { button in
                     Button(button.label) {
                         dmc_phone_press(Int32(button.id))
+                        if button.id == Int(DMC_PHONE_HAND) { model.handHeld = true }
+                        if button.id == Int(DMC_PHONE_FINGERS) { model.handHeld = false }
                         model.followPhone()
                         look(anew: true)
                     }
@@ -79,6 +81,16 @@ extension ViewerModel {
         let over = state == Int(DMC_PHONE_OFF) || state == Int(DMC_PHONE_ENDED)
         // The question comes up wherever the user is.
         if state == Int(DMC_PHONE_ASKING), !phoneShown { phoneShown = true }
+        let through = dmc_phone_looks_through()
+        if through != looksThrough {
+            looksThrough = through
+            if through {
+                // At once in the hand; the window has said all it had to.
+                phoneShown = false
+                handHeld = true
+                dmc_phone_press(Int32(DMC_PHONE_HAND))
+            }
+        }
         // Once more after the end: what the hand left behind is let go.
         syncPhone(over: over)
         if over {
@@ -99,7 +111,7 @@ extension ViewerModel {
     /// The page on another device's code handed this one's Reader the link (iPhone, iPad).
     func joinScene(_ link: String) {
         phoneShown = true
-        _ = dmc_phone_join(link, false)
+        _ = dmc_phone_join(link, true)
         followPhone()
     }
 }

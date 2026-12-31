@@ -114,8 +114,8 @@ struct DMCNativeReaderApp: App {
                     Button("Join") { model.joinScene(url.absoluteString) }
                     Button("Not now", role: .cancel) {}
                 } message: { url in
-                    Text("Its scene is shown here, too, and what you pick or turn here happens there. The name of the file open here "
-                         + "goes to it; files and pictures do not. Do it only with your own device's code: "
+                    Text("This device becomes that scene's camera and shows its picture. No file is needed here, and none is sent. "
+                         + "Do it only with your own device's code: "
                          + url.absoluteString.replacingOccurrences(of: "dmcreader://join/", with: "").prefix { $0 != ":" })
                 }
         }
@@ -289,6 +289,13 @@ struct ContentView: View {
     }
 
     private var main: some View {
+        #if os(iOS)
+        if model.looksThrough { return AnyView(HandCameraScreen(model: model).ignoresSafeArea(edges: .horizontal)) }
+        #endif
+        return AnyView(scene)
+    }
+
+    private var scene: some View {
         ZStack {
             Color.grey(0.09).ignoresSafeArea()
             if model.session == nil {

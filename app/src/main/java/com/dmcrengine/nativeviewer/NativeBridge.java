@@ -250,8 +250,26 @@ public final class NativeBridge {
      * plays onto the clock. said: {a file to find and open, a line}. PHONE_* bits, and (bits >> 8) - 1 the look to show.
      */
     public static native int phoneSync(long handle, double seconds, String file, int look, int width, int height,
-                                       int renderFlags, boolean roomShown, float[] clock, float[] view, String[] said);
-    public static final int PHONE_VIEW = 1, PHONE_FLYING = 2, PHONE_MOTION = 4, PHONE_CLOCK = 8;
+                                       int renderFlags, boolean roomShown, boolean recording, float[] clock, float[] view, String[] said);
+    public static final int PHONE_VIEW = 1, PHONE_FLYING = 2, PHONE_MOTION = 4, PHONE_CLOCK = 8, PHONE_RECORD = 16;
+
+    /** This phone in the hand shows the picture the other device draws and moves its camera; no file is needed here. */
+    public static native boolean phoneLooksThrough();
+    /** The newest picture (JPEG) when newer than number[0], which becomes its number; else null. */
+    public static native byte[] phonePicture(long[] number);
+    /** A photo the button asked for, once, to be saved here (JPEG). */
+    public static native byte[] phonePhoto();
+    /** A sensor's reading: heading to the right, elevation, roll clockwise; radians. */
+    public static native void phoneTurn(float heading, float elevation, float roll);
+    /** The sensors stopped: the next reading is a first one. */
+    public static native void phoneRest();
+    /** Metres walked, as the phone faces. */
+    public static native void phoneStep(float forward, float right, float up);
+    /** Every finger on the glass now, {id, x, y} each; empty: all lifted. */
+    public static native void phoneTouch(float[] fingers, float width, float height);
+    /** The buttons over the picture, and one pressed. */
+    public static native NativeMenu phoneTools();
+    public static native void phoneTool(int id);
 
     /** The model as .glb for Blender (blender.h), or null; said: {its file name, the message}. */
     public static native byte[] blenderModel(long handle, String name, float motionFrame, String[] said);

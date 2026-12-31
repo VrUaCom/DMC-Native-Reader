@@ -72,10 +72,18 @@ public:
     // (nothing was taken).
     [[nodiscard]] std::string say() const;
     bool hear(std::string_view lines);
+    // A device that only looks through the other's camera shows no scene of its
+    // own: instead of step(), the camera the other side has put there since the
+    // last call, and the camera as moved here (it yields while the other side's
+    // user holds it).
+    [[nodiscard]] std::optional<Pose> take_camera();
+    void put_camera(const Pose& pose);
+    [[nodiscard]] std::string say_camera() const;
     // The other side shows a file this one has not opened: its name.
     [[nodiscard]] const std::string& waits_for() const noexcept { return waits_for_; }
 
 private:
+    void say_camera(std::string* out) const;
     struct Count final {
         std::int64_t changes{};
         bool hosts{};       // who made the last one

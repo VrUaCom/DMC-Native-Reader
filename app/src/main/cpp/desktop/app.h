@@ -226,7 +226,8 @@ private:
     void save_text(const std::string& title, const std::string& text);
     void reset_saved();
     void load_camera_choices();
-    void toggle_recording();
+    void toggle_recording(bool ask = true);
+    fs::path free_picture_path(const std::string& name);
     void record_frame();
     void show_card(int marker);
     // The next hitboxes / the body collision, by the core's step.

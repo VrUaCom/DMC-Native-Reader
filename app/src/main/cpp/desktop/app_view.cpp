@@ -290,7 +290,7 @@ bool App::save_raw(const fs::path& path, const fs::path& developed) {
 // no codec needed, and every player and editor reads it. Each drawn frame is
 // one video frame, so a slow computer records slowly but the film plays at
 // its right speed.
-void App::toggle_recording() {
+void App::toggle_recording(bool ask) {
     if (recording_) {
         recording_ = false;
         const bool ok = video_ && video_->finish();
@@ -300,7 +300,8 @@ void App::toggle_recording() {
         return;
     }
     if (!session_ || picture_) return;
-    choose_save(file_safe(title_) + " " + stamp() + ".avi", [this](const fs::path& path) {
+    const std::string name = file_safe(title_) + " " + stamp() + ".avi";
+    const auto begin = [this](const fs::path& path) {
         int width = 0, height = 0;
         frame_size(&width, &height);
         if (!session_ || !dmc_video_frame_size(width, height, &video_width_, &video_height_)) return say("This view cannot be recorded.");
@@ -315,8 +316,11 @@ void App::toggle_recording() {
         film_sound_.reset(dmc_film_sound_new());
         dmc_video_begin();
         recording_ = true;
-        say("Recording " + utf8(path.filename()) + ": Motion JPEG with sound.");
-    });
+        say("Recording " + utf8(path) + ": Motion JPEG with sound.");
+    };
+    if (ask) return choose_save(name, begin);
+    // Asked for from the phone: nobody may be here to answer a window.
+    begin(free_picture_path(name));
 }
 
 void App::record_frame() {
@@ -593,7 +597,7 @@ void App::phone_step() {
     phone_on_ = on;
     // Something inside the archive is this side's own business.
     const std::string file = source_ && !picture_ && stack_.empty() && selected_child_ < 0 ? source_->name : std::string{};
-    const dmc_phone_here here{file.c_str(), variant_, view_rect_.w, view_rect_.h, !room_name_.empty() && room_shown_};
+    const dmc_phone_here here{file.c_str(), variant_, view_rect_.w, view_rect_.h, !room_name_.empty() && room_shown_, recording_};
     const bool played = clock_.playing;
     view_.render_flags = frame_view().render_flags;
     dmc_phone_changed changed = dmc_phone_sync(picture_ ? nullptr : session_.get(), phone_clock_, &here, &clock_, &view_);
@@ -612,6 +616,7 @@ void App::phone_step() {
         frame_dirty_ = true;
     }
     if (changed.say != nullptr) say(changed.say);
+    if (changed.record) toggle_recording(false);
     const int look = changed.look;
     const std::string open = changed.open != nullptr ? changed.open : "";
     dmc_phone_changed_free(&changed);
@@ -1299,25 +1304,26 @@ void App::choose_folder(const std::string& title, std::function<void(const fs::p
     dirty_ = true;
 }
 
+// Without a dialog: the pictures folder, under a name that is free.
+fs::path App::free_picture_path(const std::string& name) {
+    std::error_code error;
+    const fs::path folder = host_.pictures_dir(), wanted = from_utf8(file_safe(name));
+    fs::create_directories(folder, error);
+    fs::path path = folder / wanted;
+    for (int i = 2; fs::exists(path, error) && i < 10'000; ++i) {
+        path = folder / wanted.stem();
+        path += " (" + std::to_string(i) + ")";
+        path += wanted.extension();
+    }
+    return path;
+}
+
 void App::choose_save(const std::string& name, std::function<void(const fs::path&)> done) {
     fs::path path;
     switch (host_.save_file("Save", file_safe(name), &path)) {
         case DialogResult::Chosen: done(path); break;
         case DialogResult::Cancelled: break;
-        case DialogResult::Unavailable: {
-            // No dialog here: the pictures folder, under a name that is free.
-            std::error_code error;
-            const fs::path folder = host_.pictures_dir(), wanted = from_utf8(file_safe(name));
-            fs::create_directories(folder, error);
-            path = folder / wanted;
-            for (int i = 2; fs::exists(path, error) && i < 10'000; ++i) {
-                path = folder / wanted.stem();
-                path += " (" + std::to_string(i) + ")";
-                path += wanted.extension();
-            }
-            done(path);
-            break;
-        }
+        case DialogResult::Unavailable: done(free_picture_path(name)); break;
     }
     dirty_ = true;
 }

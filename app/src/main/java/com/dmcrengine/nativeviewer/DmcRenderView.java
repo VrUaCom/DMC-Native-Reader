@@ -102,6 +102,8 @@ public final class DmcRenderView extends View {
         void showSharedLook(int look);
         /** The core loaded another motion. */
         void onSharedMotion();
+        /** The phone's button: start the recording here, or end it. */
+        void onRecordButton();
         /** The state changed (NativeBridge.phoneState). */
         void onPhoneState(int state);
     }
@@ -141,7 +143,7 @@ public final class DmcRenderView extends View {
         final boolean was = isMotionPlaying();
         final String[] said = {null, null};
         final int changed = NativeBridge.phoneSync(flat ? 0 : session, SystemClock.uptimeMillis() / 1000.0, flat ? "" : sharer.sharedFile(), sharer.sharedLook(),
-                renderWidth(), renderHeight(), renderFlags | settingsFlags, (renderFlags & RENDER_ROOM) != 0, clock, touchView, said);
+                renderWidth(), renderHeight(), renderFlags | settingsFlags, (renderFlags & RENDER_ROOM) != 0, videoWidth > 0, clock, touchView, said);
         if ((changed & NativeBridge.PHONE_FLYING) != 0) {
             // The camera stands at its own eye now, without the sticks.
             if (!flyMode) {
@@ -168,6 +170,7 @@ public final class DmcRenderView extends View {
             renderThrottled(false);
         }
         if (said[1] != null) notice(said[1]);
+        if ((changed & NativeBridge.PHONE_RECORD) != 0) sharer.onRecordButton();
         // Both replace the session: last.
         final int look = (changed >> 8) - 1;
         if (look >= 0) sharer.showSharedLook(look);

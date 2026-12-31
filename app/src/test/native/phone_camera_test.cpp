@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -248,6 +249,10 @@ void test_reader() {
     assert(has(guest.menu(), phone::Button::hand) && !has(guest.menu(), phone::Button::fingers));
     guest.press(static_cast<int>(phone::Button::hand));
     assert(!has(guest.menu(), phone::Button::hand) && has(guest.menu(), phone::Button::fingers));
+    // It looks through the camera there and needs no file, unless its user wants the scene here.
+    assert(guest.looks_through() && has(guest.menu(), phone::Button::own) && !has(guest.menu(), phone::Button::through));
+    guest.press(static_cast<int>(phone::Button::own));
+    assert(!guest.looks_through() && has(guest.menu(), phone::Button::through));
     guest.leave();
     assert(soon([&] { return camera.status().state == phone::State::ended; }));
 
@@ -274,6 +279,125 @@ void test_reader() {
     assert(soon([&] { return guest.status().state == phone::State::ended; }));
 }
 
+bool near(float a, float b, float by = 0.01F) { return std::abs(a - b) <= by * std::max(1.0F, std::abs(b)); }
+
+void test_places() {
+    // Blender's own camera, new in a scene, looks straight down; one on the ground looks along +Y.
+    phone::Scene s;
+    float m[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 1}, back[16];
+    phone::place_of(m, 1.0F, &s);
+    assert(near(s.eye.y, 200.0F) && s.pitch < -1.5F);
+    const float level[16]{1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 3, -4, 1.5F, 1};
+    phone::place_of(level, 1.0F, &s);
+    assert(near(s.eye.x, 300.0F) && near(s.eye.y, 150.0F) && near(s.eye.z, 400.0F) && near(s.pitch, 0.0F) && near(s.roll, 0.0F));
+    phone::matrix_of(s, 1.0F, back);
+    for (int i = 0; i < 16; ++i) assert(near(back[i], level[i]));
+    // Every way it can look comes back the same.
+    for (float yaw = -3.0F; yaw < 3.1F; yaw += 0.37F)
+        for (float pitch = -1.4F; pitch < 1.5F; pitch += 0.31F)
+            for (float roll = -3.0F; roll < 3.1F; roll += 0.43F) {
+                phone::Scene from, to;
+                from.eye = {10.0F, -20.0F, 30.0F};
+                from.yaw = yaw;
+                from.pitch = pitch;
+                from.roll = roll;
+                phone::matrix_of(from, 2.5F, m);
+                phone::place_of(m, 2.5F, &to);
+                phone::matrix_of(to, 2.5F, back);
+                for (int i = 0; i < 16; ++i) assert(near(back[i], m[i], 0.002F));
+            }
+    assert(near(phone::zoom_of(phone::lens_of(1.7F)), 1.7F));
+}
+
+// Another program's scene, and a phone in the hand that has no file.
+void test_hand() {
+    phone::Camera camera;
+    phone::Guest guest;
+    phone::Scene scene;
+    scene.name = "Blender";
+    scene.eye = {0.0F, 150.0F, 0.0F};
+    double time = 1.0;
+    unsigned said = 0U;
+    const auto step = [&] {
+        const unsigned now = phone::sync_scene(time += 0.02, scene, camera);
+        said |= now;
+        if (const int side = camera.wants_picture(time); side > 0) {
+            assert(side == 1280);
+            camera.show(std::vector<std::uint8_t>(96U * 64U * 4U, 200U), 96, 64);
+        }
+    };
+    const std::string path = start(camera);
+    assert(guest.join("dmcreader://join/127.0.0.1:" + std::to_string(g_port) + path, true, {}, true));
+    assert(soon([&] { return camera.status().state == phone::State::asking; }));
+    assert(camera.wants_picture(time) == 0);  // nothing is shown before it is allowed
+    camera.answer(true);
+    std::int64_t number = 0;
+    std::vector<std::uint8_t> picture;
+    assert(soon([&] { step(); picture = guest.picture(&number); return !picture.empty(); }));
+    assert(picture.size() > 100U && picture[0] == 0xFFU && picture[1] == 0xD8U && number > 0);
+    // The first reading only says how it is held; then right and up.
+    said = 0U;
+    guest.turn(1.0F, 0.0F, 0.0F);
+    guest.turn(1.5F, 0.25F, 0.1F);
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }));
+    assert(near(scene.yaw, -0.5F) && near(scene.pitch, 0.25F) && near(scene.roll, 0.1F) && near(scene.eye.y, 150.0F));
+    // Two metres ahead over the ground, as it faces.
+    said = 0U;
+    guest.step(2.0F, 0.0F, 0.0F);
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }));
+    assert(near(scene.eye.x, 200.0F * std::sin(-0.5F)) && near(scene.eye.z, 200.0F * std::cos(-0.5F)) && near(scene.eye.y, 150.0F));
+    // Two fingers apart: ahead, too. One: the camera turns against it.
+    const touch::Finger close[]{{0, 40.0F, 50.0F}, {1, 60.0F, 50.0F}}, wide[]{{0, 20.0F, 50.0F}, {1, 80.0F, 50.0F}}, one[]{{0, 20.0F, 50.0F}}, right[]{{0, 40.0F, 50.0F}};
+    const float z = scene.eye.z;
+    said = 0U;
+    guest.touch(close, 100.0F, 200.0F);
+    guest.touch(wide, 100.0F, 200.0F);
+    guest.touch({}, 100.0F, 200.0F);
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && scene.eye.z > z + 50.0F);
+    const float yaw = scene.yaw;
+    said = 0U;
+    guest.touch(one, 100.0F, 200.0F);
+    guest.touch(right, 100.0F, 200.0F);
+    guest.touch({}, 100.0F, 200.0F);
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && scene.yaw > yaw + 0.1F);
+    // The program's user moves it: the phone goes on from there.
+    scene.eye.x = 5000.0F;
+    for (int i = 0; i < 40; ++i) { step(); std::this_thread::sleep_for(3ms); }
+    said = 0U;
+    guest.step(0.0F, 0.0F, 1.0F);
+    assert(soon([&] { step(); return (said & phone::kCamera) != 0U; }) && near(scene.eye.x, 5000.0F));
+    // The buttons; the photo comes back once.
+    said = 0U;
+    for (const char c : {'p', 'n', 'b', 'v', 'f', 'x'}) guest.tool(c);
+    assert(soon([&] { step(); return (said & 62U) == 62U; }));
+    scene.recording = scene.playing = true;
+    camera.show_photo(std::vector<std::uint8_t>(80U * 80U * 4U, 90U), 80, 80);
+    assert(soon([&] { step(); picture = guest.photo(); return !picture.empty(); }) && picture[0] == 0xFFU && guest.photo().empty());
+    assert(soon([&] { step(); for (const auto& t : guest.tools().items) if (t.id == 'v') return t.label.starts_with("Stop"); return false; }));
+    camera.stop();
+    assert(soon([&] { return guest.status().state == phone::State::ended && !guest.looks_through(); }));
+
+    // The browser's fingers turn it about what it looks at, and its page gets the picture.
+    phone::Scene still;
+    still.reach = 400.0F;
+    const std::string mine = "/s/" + ask("POST", start(camera) + "/join").body;
+    camera.answer(true);
+    (void)phone::sync_scene(time += 0.02, still, camera);
+    assert(ask("POST", mine, "P1\n0 640").body.starts_with("0 0 0\n") && camera.wants_picture(time) == 640);
+    camera.show(std::vector<std::uint8_t>(64U * 64U * 4U, 10U), 64, 64);
+    const auto got = ask("POST", mine, "P1\n0 640").body;
+    assert(got.starts_with("1 0 0\n\xFF\xD8") && ask("POST", mine, "P1\n1 640").body == "1 0 0\n");
+    assert(ask("POST", mine, "P1\nx").code == 400 && ask("POST", "/s/" + std::string(32, 'b'), "P1\n0 640").code == 403);
+    (void)ask("POST", mine, "400 800\n0 1 1000 1 2000 4000\n");
+    for (int i = 1; i < 12; ++i) (void)ask("POST", mine, "400 800\n1 1 " + std::to_string(1000 + i * 16) + " 1 " + std::to_string(2000 + i * 100) + " 4000\n");
+    bool moved = false;
+    for (int i = 0; i < 20; ++i) moved = (phone::sync_scene(time += 0.02, still, camera) & phone::kCamera) != 0U || moved;
+    assert(moved && std::abs(still.yaw) > 0.05F);
+    const float x = still.eye.x + std::sin(still.yaw) * std::cos(still.pitch) * 400.0F, ahead = still.eye.z + std::cos(still.yaw) * std::cos(still.pitch) * 400.0F;
+    assert(std::abs(x) < 4.0F && near(ahead, 400.0F));
+    camera.stop();
+}
+
 void test_addresses() {
     for (const auto& one : phone::local_addresses())
         assert(one.starts_with("192.168.") || one.starts_with("10.") || one.starts_with("172."));
@@ -287,5 +411,7 @@ int main() {
     test_way();
     test_refused_and_late();
     test_reader();
+    test_places();
+    test_hand();
     std::puts("phone camera ok");
 }

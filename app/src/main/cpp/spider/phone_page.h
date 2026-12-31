@@ -17,6 +17,7 @@ body{display:flex;flex-direction:column;-webkit-user-select:none;user-select:non
 #say{padding:max(14px,env(safe-area-inset-top)) 16px 10px;font-weight:600}
 #pad{flex:1;margin:0 12px;border:1px solid #333342;border-radius:14px;background:#121216;touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.7;color:#a6a6b2}
 #pad.on{border-color:#78aaff}
+#pad{position:relative;overflow:hidden}#view{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .row{display:flex;gap:12px;padding:12px 12px 0}
 .row:last-of-type{padding-bottom:max(14px,env(safe-area-inset-bottom))}
 button,a{flex:1;min-height:48px;border:1px solid #333342;border-radius:12px;background:#1a1a22;color:#ebebee;font:inherit}
@@ -29,9 +30,9 @@ a{display:flex;align-items:center;justify-content:center;text-align:center;text-
 <div id="say" role="status">How do you want to move the camera?</div>
 <div id="ask">
 <button id="fingers">With my fingers, here</button><p>This page is a surface for your fingers. Nothing is installed.</p>
-<a class="reader">In my hand, with the Reader app</a><p>One scene on both screens: walk and turn, and the phone is the camera. Needs DMC Native Reader 2.0.3 or newer on this phone.</p>
+<a class="reader">In my hand, with the Reader app</a><p>Walk and turn: this phone or tablet is the camera and shows what it sees. No file is needed here, only DMC Native Reader 2.0.4 or newer.</p>
 </div>
-<div id="pad" class="off"><div>One finger: turn<br>Two fingers: move, pinch to zoom, twist<br>One held, one sliding: come closer</div></div>
+<div id="pad" class="off"><div>One finger: turn<br>Two fingers: move, pinch to zoom, twist<br>One held, one sliding: come closer</div><img id="view" class="off" alt="What the camera sees"></div>
 <div class="row off"><button id="back" aria-label="The motion before">⏮</button><button id="play" aria-label="Play or stop">⏯</button><button id="next" aria-label="The next motion">⏭</button></div>
 <div class="row off"><button id="reset">Reset view</button><a class="reader">In my hand</a><button id="end">End</button></div>
 <script>
@@ -66,6 +67,12 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden&&fingers.si
 document.getElementById("reset").onclick=()=>{queue.push([9,"r"]);send()};
 for(const [id,what] of [["play","p"],["next","n"],["back","b"]])document.getElementById(id).onclick=()=>{queue.push([9,what]);send()};
 document.getElementById("end").onclick=()=>{queue.push([9,"e"]);send()};
+let seen=0,url=null;const view=document.getElementById("view");
+async function look(){let pause=250;if(key&&state==="on"&&!document.hidden){try{const r=await fetch("/s/"+key,{method:"POST",body:"P1\n"+seen+" "+Math.min(1280,Math.round(Math.max(pad.clientWidth,pad.clientHeight)*(window.devicePixelRatio||1)))});
+  if(r.ok){const all=new Uint8Array(await r.arrayBuffer()),end=all.indexOf(10);pause=12;if(end>0&&all.length>end+1){seen=parseInt(new TextDecoder().decode(all.subarray(0,end)))||0;
+   const fresh=URL.createObjectURL(new Blob([all.subarray(end+1)],{type:"image/jpeg"})),old=url;url=fresh;view.src=fresh;view.className="";try{await view.decode()}catch(e){}if(old)URL.revokeObjectURL(old)}}}catch(e){}}
+ setTimeout(look,pause)}
+look();
 setInterval(()=>{if(performance.now()-last>(state==="on"?900:400))send()},200);
 links(code);
 if(key){links("/s/"+key);pad_on();send()}
