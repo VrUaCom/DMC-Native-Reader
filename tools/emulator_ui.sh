@@ -8,6 +8,7 @@ set -uo pipefail
 ARCHIVE="${1:?archive}"; MODEL="${2:?model}"; SHOTS="${3:?pictures dir}"; SERIAL="${4:-emulator-5554}"; ROOM="${5:-}"; LIGHTS="${6:-}"; PLACES="${7:-}"
 ADB="adb -s ${SERIAL}"
 PACKAGE=com.dmcrengine.nativereader
+SMOKE_FILES="${SMOKE_FILES:-files}"  # what emulator_smoke.sh was given
 failures=0
 mkdir -p "$SHOTS"
 
@@ -133,6 +134,18 @@ tap "Level the camera"
 $ADB shell input swipe 1000 2226 50 2226 200; sleep 2; $ADB shell input swipe 1000 2226 50 2226 200; sleep 2
 look camera-end; has "Back to the scene"
 tap "Back to the scene"; look after-camera; has "Wireframe"; has_not "Take a picture"
+
+# An NBZ volume: what is in it, the search, a file from it.
+python3 -c "
+import sys, zipfile
+with zipfile.ZipFile('/tmp/DMC3-0.nbz', 'w', zipfile.ZIP_DEFLATED) as z:
+    z.write(sys.argv[1], 'GData.afs/inside.pac'); z.write(sys.argv[2], 'GData.afs/inside.mod')" "$SMOKE_FILES/$ARCHIVE" "$SMOKE_FILES/$MODEL"
+$ADB push /tmp/DMC3-0.nbz /data/local/tmp/DMC3-0.nbz >/dev/null
+$ADB shell "run-as $PACKAGE cp /data/local/tmp/DMC3-0.nbz files/smoke/DMC3-0.nbz"
+open_file DMC3-0.nbz application/octet-stream
+look volume; has "Find a file"; has "inside.pac"; has "DMC3-0.nbz: GData.afs"
+tap "Words of the file"; $ADB shell input text mod; sleep 3; look volume-search; has "inside.mod"; has_not "inside.pac"
+tap "inside.mod"; sleep 6; look volume-file; has "Wireframe"
 
 # A light file: its lamps in space, the three light buttons, the list of its lights.
 if [ -n "$LIGHTS" ]; then
