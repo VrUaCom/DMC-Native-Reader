@@ -2,6 +2,13 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## Next
+
+- A weapon, motion bank or Devil Trigger body that cannot be read leaves the character as it was; before, it stayed ticked although it was not
+  on the screen, and every later change failed on it too;
+- macOS and iOS: a character opens with the weapons the game starts it with (they were put on and at once taken off the screen);
+- what is put on around a character is decided in one place for every shell (`spider/orb_weaver.h`).
+
 ## 2.1.1 — for testing
 
 - Back out of a file leads to the list it was chosen from (*Find a file* or a group of the library), with the words typed, the place in the

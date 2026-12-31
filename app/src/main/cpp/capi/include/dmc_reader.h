@@ -1320,6 +1320,36 @@ dmc_strings* dmc_library_companions(const dmc_library* library, const char* open
  * "title\tlabel\tfile\tstart\tdt\ton\thandle" lines; an empty handle: not found. */
 dmc_strings* dmc_kit(const dmc_library* library, const char* opened, const char* near_folder, const char* loaded);
 
+/* ---- What is put on around a character (spider/orb_weaver.h) ----------------
+ * Its weapons, motions, a Devil Trigger body and its look. A shell keeps one of
+ * these. dmc_weave_start .. dmc_weave_step only propose a set and answer true
+ * when there is one: open the files of dmc_weave_pacs in their order, assemble
+ * them with dmc_weave_look_now, and answer with dmc_weave_settle when the scene
+ * stands or dmc_weave_refuse (the file that could not be read, or NULL) when it
+ * does not: then what was on before is on still. False: nothing to assemble.
+ * dmc_weave_says is a line for the user about the last step; may be "". */
+typedef struct dmc_weave dmc_weave;
+dmc_weave* dmc_weave_new(void);
+void dmc_weave_free(dmc_weave* weave);
+/* Another character is open (NULL or "": none); nothing is put on. */
+void dmc_weave_open(dmc_weave* weave, const char* name, const char* handle);
+/* The kit out of the game's files, lines as of dmc_kit; the steps below take
+ * from the last one. NULL when the weave or library is NULL. */
+dmc_strings* dmc_weave_offer(dmc_weave* weave, const dmc_library* library, const char* near_folder);
+bool dmc_weave_start(dmc_weave* weave);                    /* what it starts with */
+bool dmc_weave_whole(dmc_weave* weave);                    /* the whole kit, no Devil Trigger */
+bool dmc_weave_toggle(dmc_weave* weave, const char* file); /* one PAC of the kit on or off */
+bool dmc_weave_add(dmc_weave* weave, const char* name, const char* handle); /* by hand; several in a row make one set */
+bool dmc_weave_look(dmc_weave* weave, int look);           /* a row of dmc_variant_names */
+bool dmc_weave_step(dmc_weave* weave, int by);             /* the looks round and round */
+void dmc_weave_settle(dmc_weave* weave);
+void dmc_weave_refuse(dmc_weave* weave, const char* unreadable_file);
+/* "name\thandle" lines, the body first: the proposed set, else what is on. */
+dmc_strings* dmc_weave_pacs(const dmc_weave* weave);
+int dmc_weave_look_now(const dmc_weave* weave);
+char* dmc_weave_title(const dmc_weave* weave);
+char* dmc_weave_says(const dmc_weave* weave);
+
 /* ---- The base rooms (spider/base_rooms.h) ----------------------------------
  * The stage around a model: five the user keeps and switches between. The
  * core decides what is kept, loaded together, left in place or removed for
@@ -1445,11 +1475,12 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * (dmc_library_*); v8 the tool bar (dmc_tool_bar) and the base
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
  * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
- * volumes and the search of a library (dmc_volume_*, dmc_library_search). A version check is necessary but not sufficient
+ * volumes and the search of a library (dmc_volume_*, dmc_library_search); v12 what is put on around a
+ * character (dmc_weave_*). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 11
+#define DMC_API_VERSION 12
 int dmc_api_version(void);
 
 /* ---- Hands before a camera (spider/hands.h) ------------------------------- */

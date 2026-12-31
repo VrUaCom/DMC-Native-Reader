@@ -250,15 +250,11 @@ public final class MainActivity extends Activity {
     private Uri stagePacUri;
     /** The video being recorded from the ⋮ menu, or null. */
     private ViewRecorder recorder;
-    // Selected class inside a shared enemy archive (em000.pac); 0 = first.
-    private int enemyVariant;
+    // What is put on around the character (weapons, a Devil Trigger body, the look): the core's.
+    private long web = NativeBridge.weaveNew();
     // Position buttons under the title (one per enemy class / weapon / dress state).
     private HorizontalScrollView variantScroll;
     private LinearLayout variantBar;
-    // Extra archives (weapons, props) assembled onto the character, in order.
-    private final ArrayList<Uri> addedPacUris = new ArrayList<>();
-    /** The Devil Trigger body shown in the character's place, null: the character itself. */
-    private Uri dtBodyUri;
     private int pendingTextureSlot = -1;
 
     private final ArrayDeque<NavigationEntry> navigation = new ArrayDeque<>();
@@ -1985,31 +1981,25 @@ public final class MainActivity extends Activity {
     /** The PACs the game starts this character with, found in the game folder and added. */
     private void addStartingKit(Uri character) {
         if (!hasGameFiles()) return;
-        final String name = displayName(character);
-        final long opened = session;
+        offerKit(character, kit -> {
+            // Another file opened, or PACs were added by hand meanwhile: the core adds nothing then.
+            if (kit.length > 0) weave(NativeBridge.weaveStart(web));
+        });
+    }
+
+    /** The character's kit out of the game's files, off the UI thread; `then` on it, if the character is still open. */
+    private void offerKit(Uri character, java.util.function.Consumer<String[]> then) {
         new Thread(() -> {
-            final ArrayList<Uri> found = new ArrayList<>();
-            final String[] with = gameCompanions(character, name);
-            for (int i = 0; i + 4 < with.length; i += 5) {
-                if (!"1".equals(with[i + 3]) || with[i + 4].isEmpty()) continue;
-                if ("weapon".equals(with[i]) || "motions".equals(with[i])) found.add(Uri.parse(with[i + 4]));
+            final String[] kit;
+            synchronized (gameIndexLock) {
+                kit = NativeBridge.weaveOffer(web, gameLibrary(), folderOf(character));
             }
-            if (found.isEmpty()) return;
             runOnUiThread(() -> {
-                // Another file opened, or PACs were added by hand meanwhile.
-                if (session != opened || !character.equals(assembledPacUri) || !addedPacUris.isEmpty()) return;
-                addedPacUris.addAll(found);
-                assembleWithAddedPacs(null);
+                if (kit != null && character.equals(assembledPacUri)) then.accept(kit);
             });
         }).start();
     }
 
-    private Uri addedPacNamed(String file) {
-        for (Uri uri : addedPacUris) if (displayName(uri).equalsIgnoreCase(file)) return uri;
-        return null;
-    }
-
-    /** ⋮ → Weapons and motions: each PAC of the kit, a tap puts it on or takes it off. */
     private void showKit() {
         final Uri character = assembledPacUri;
         if (character == null) return;
@@ -2017,42 +2007,19 @@ public final class MainActivity extends Activity {
             notice("Set Settings → Game folder: the character's weapons are found there", Toast.LENGTH_LONG);
             return;
         }
-        final StringBuilder loaded = new StringBuilder(dtBodyUri == null ? "" : displayName(dtBodyUri));
-        for (Uri added : addedPacUris) loaded.append('\n').append(displayName(added));
-        new Thread(() -> {
-            final String[] kit;
-            synchronized (gameIndexLock) {
-                kit = NativeBridge.kit(gameLibrary(), displayName(character), folderOf(character), loaded.toString());
+        offerKit(character, kit -> {
+            final int count = kit.length / 7;
+            if (count == 0) return;
+            final String[] labels = new String[count + 1];
+            for (int i = 0; i < count; ++i) {
+                final int at = i * 7;
+                labels[i] = ("1".equals(kit[at + 5]) ? "✓  " : "     ") + kit[at] + ": " + kit[at + 1]
+                        + (kit[at + 6].isEmpty() ? "  (" + kit[at + 2] + " not found)" : "");
             }
-            runOnUiThread(() -> {
-                if (kit == null || kit.length < 7 || !character.equals(assembledPacUri)) return;
-                final int count = kit.length / 7;
-                final String[] labels = new String[count + 1];
-                for (int i = 0; i < count; ++i) {
-                    final int at = i * 7;
-                    labels[i] = ("1".equals(kit[at + 5]) ? "✓  " : "     ") + kit[at] + ": " + kit[at + 1]
-                            + (kit[at + 6].isEmpty() ? "  (" + kit[at + 2] + " not found)" : "");
-                }
-                labels[count] = "Add the whole kit (no DT)";
-                new PanelBuilder().setTitle("Weapons and motions").setItems(labels, (d, which) -> {
-                    if (which == count) {
-                        for (int at = 0; at + 6 < kit.length; at += 7) {
-                            if ("0".equals(kit[at + 4]) && "0".equals(kit[at + 5]) && !kit[at + 6].isEmpty()) {
-                                addedPacUris.add(Uri.parse(kit[at + 6]));
-                            }
-                        }
-                    } else {
-                        final int at = which * 7;
-                        final boolean on = "1".equals(kit[at + 5]);
-                        if (kit[at + 6].isEmpty()) return;
-                        if ("1".equals(kit[at + 4])) dtBodyUri = on ? null : Uri.parse(kit[at + 6]);
-                        else if (on) addedPacUris.remove(addedPacNamed(kit[at + 2]));
-                        else addedPacUris.add(Uri.parse(kit[at + 6]));
-                    }
-                    assembleWithAddedPacs(null);
-                }).show();
-            });
-        }).start();
+            labels[count] = "Add the whole kit (no DT)";
+            new PanelBuilder().setTitle("Weapons and motions").setItems(labels, (d, which) ->
+                    weave(which == count ? NativeBridge.weaveWhole(web) : NativeBridge.weaveToggle(web, kit[which * 7 + 2]))).show();
+        });
     }
 
     // ---- Textures: a picture of the user's over one, seen on the model.
@@ -2757,10 +2724,7 @@ public final class MainActivity extends Activity {
                 notice("No other positions here", Toast.LENGTH_SHORT);
                 return;
             }
-            final int n = positions.length;
-            enemyVariant = ((enemyVariant + direction) % n + n) % n;
-            assembleWithAddedPacs(null);
-            notice(positions[enemyVariant], Toast.LENGTH_SHORT);
+            weave(NativeBridge.weaveStep(web, direction));
         }
 
         @Override public void onToggleUi() {
@@ -4753,15 +4717,13 @@ public final class MainActivity extends Activity {
         }
         for (int index = 0; index < positions.length; ++index) {
             final int position = index;
-            final boolean active = index == enemyVariant;
+            final boolean active = index == NativeBridge.weaveLookNow(web);
             Button button = makeSquareButton(positions[index], "Show " + positions[index], 13f);
             button.setPadding(dp(10), 0, dp(10), 0);
             button.setActivated(active);
             button.setAlpha(active ? 1.0f : 0.72f);
             button.setOnClickListener(v -> {
-                if (position == enemyVariant) return;
-                enemyVariant = position;
-                assembleWithAddedPacs(null);
+                weave(NativeBridge.weaveLook(web, position));
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, dp(TOOL_SIZE_DP - 8));
@@ -4806,61 +4768,48 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_ADD_PAC);
     }
 
-    // Re-assemble the character PAC together with every added archive. Weapon
-    // PACs (plwp_*.pac) hang from the body joint recorded by the game.
-    private void assembleWithAddedPacs(Uri added) {
-        if (assembledPacUri == null) return;
-        ArrayList<Uri> uris = new ArrayList<>();
-        // A Devil Trigger body stands in the character's place.
-        uris.add(dtBodyUri != null ? dtBodyUri : assembledPacUri);
-        uris.addAll(addedPacUris);
-        if (added != null && !uris.contains(added)) uris.add(added);
+    /** The set the core proposed becomes the scene, or everything stays as it was. */
+    private void weave(boolean proposed) {
+        if (proposed) assembleWeave();
+        final String[] state = NativeBridge.weaveState(web);
+        if (state != null && !state[1].isEmpty()) notice(state[1], Toast.LENGTH_LONG);
+    }
 
-        long[] handles = new long[uris.size()];
-        String[] names = new String[uris.size()];
+    private void assembleWeave() {
+        final String[] state = NativeBridge.weaveState(web);
+        final int count = state == null ? 0 : (state.length - 2) / 2;
+        final long[] handles = new long[count];
+        final String[] names = new String[count];
         long scene = 0;
-        String failure = null;
+        String unreadable = "";
         try {
-            for (int index = 0; index < uris.size(); ++index) {
-                names[index] = displayName(uris.get(index));
-                try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uris.get(index))) {
-                    if (pfd == null) throw new FileNotFoundException("No file descriptor");
-                    handles[index] = NativeBridge.open(pfd.getFd(), names[index]);
+            for (int index = 0; index < count; ++index) {
+                unreadable = names[index] = state[2 + index * 2];
+                try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(Uri.parse(state[3 + index * 2]))) {
+                    if (pfd != null) handles[index] = NativeBridge.open(pfd.getFd(), names[index]);
                 }
-                if (handles[index] == 0) {
-                    failure = names[index] + " is not a readable DMC archive";
-                    break;
-                }
+                if (handles[index] == 0) break;
+                unreadable = "";
             }
-            if (failure == null) {
-                scene = NativeBridge.assemblePacs(handles, names, enemyVariant);
-                if (scene == 0) failure = "Archives could not be assembled";
+            if (unreadable.isEmpty() && count > 0) {
+                scene = NativeBridge.assemblePacs(handles, names, NativeBridge.weaveLookNow(web));
             }
         } catch (Exception error) {
-            failure = "Could not read archives: " + error;
+            appendDiagnostics("assemble", unreadable, 0, "platform transport failure");
         } finally {
             for (long handle : handles) if (handle != 0) NativeBridge.close(handle);
         }
         if (scene == 0) {
-            notice(failure, Toast.LENGTH_LONG);
+            NativeBridge.weaveRefuse(web, unreadable);
             return;
         }
-        final Uri character = assembledPacUri, body = dtBodyUri;
-        final ArrayList<Uri> extras = new ArrayList<>(uris.subList(1, uris.size()));
+        NativeBridge.weaveSettle(web);
+        final Uri character = assembledPacUri;
         renderView.pauseMotion();
         closeAllSessions();
-        resetCompositionState();
+        clearComposition();
         assembledPacUri = character;
-        dtBodyUri = body;
-        addedPacUris.addAll(extras);
-        StringBuilder title = new StringBuilder(displayName(body != null ? body : character));
-        final String[] classes = NativeBridge.archiveVariantNames(displayName(character));
-        if (classes != null && enemyVariant < classes.length) {
-            title.append(" · ").append(classes[enemyVariant]);
-        }
-        for (Uri uri : extras) title.append(" + ").append(displayName(uri));
-        activateSession(scene, title.toString());
-        notice(title + " assembled", Toast.LENGTH_LONG);
+        activateSession(scene, state[0]);
     }
 
     private void browseAssembledPac() {
@@ -5179,7 +5128,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public int sharedLook() {
-            return enemyVariant;
+            return NativeBridge.weaveLookNow(web);
         }
 
         @Override public void openShared(String name) {
@@ -5200,9 +5149,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void showSharedLook(int look) {
-            if (look == enemyVariant || assembledPacUri == null) return;
-            enemyVariant = look;
-            assembleWithAddedPacs(null);
+            if (assembledPacUri != null) weave(NativeBridge.weaveLook(web, look));
         }
 
         @Override public void onSharedMotion() {
@@ -6151,7 +6098,7 @@ public final class MainActivity extends Activity {
             Uri uri = data.getData();
             if (uri == null) return;
             persistUriPermission(uri, data.getFlags(), false);
-            assembleWithAddedPacs(uri);
+            weave(NativeBridge.weaveAdd(web, displayName(uri), uri.toString()));
             return;
         }
 
@@ -6304,6 +6251,11 @@ public final class MainActivity extends Activity {
     }
 
     private void resetCompositionState() {
+        clearComposition();
+        NativeBridge.weaveOpen(web, "", "");
+    }
+
+    private void clearComposition() {
         modelPartUris.clear();
         modelPartPtxUris.clear();
         sharedModelPtxUri = null;
@@ -6311,9 +6263,7 @@ public final class MainActivity extends Activity {
         selectedMotionIndex = -1;
         selectedScriptIndex = -1;
         assembledPacUri = null;
-        dtBodyUri = null;
         stagePacUri = null;
-        addedPacUris.clear();
     }
 
     private void showIdleStatus() {
@@ -6493,8 +6443,10 @@ public final class MainActivity extends Activity {
         }
         if ((Boolean) result[3]) chooseRoomEffects(uri, 0);
 
-        enemyVariant = 0;
-        if (openedAs == NativeBridge.OPENED_AS_ASSEMBLED_PAC) assembledPacUri = uri;
+        if (openedAs == NativeBridge.OPENED_AS_ASSEMBLED_PAC) {
+            assembledPacUri = uri;
+            NativeBridge.weaveOpen(web, fileName, uri.toString());
+        }
         if (openedAs == NativeBridge.OPENED_AS_STAGE) stagePacUri = uri;
         name = openedTitle;
 
@@ -7109,6 +7061,10 @@ public final class MainActivity extends Activity {
         roomWork.execute(() -> {
             NativeBridge.baseRoomsFree(baseRooms);
             baseRooms = 0L;
+            synchronized (gameIndexLock) {
+                NativeBridge.weaveFree(web);
+                web = 0L;
+            }
         });
         roomWork.shutdown();
         super.onDestroy();

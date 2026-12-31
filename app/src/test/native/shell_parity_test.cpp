@@ -173,8 +173,12 @@ constexpr Feature kFeatures[] = {
      "tilt_camera turn_filter tool_bar next_hitboxes toggle_body_collision",
      "tiltCamera turnFilter toolBar nextHitboxes"},
     {"Game folder: what is in it, what belongs together",
-     "kit library_new library_add library_find library_group library_group_title library_companions",
-     "kit libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
+     "library_new library_add library_find library_group library_group_title library_companions",
+     "libraryNew libraryAdd libraryFind libraryGroup libraryGroupTitle libraryCompanions"},
+    {"What is put on around a character",
+     "weave_new weave_open weave_offer weave_start weave_whole weave_toggle weave_add weave_look weave_step weave_settle weave_refuse weave_pacs "
+     "weave_look_now weave_title weave_says",
+     "weaveNew weaveOpen weaveOffer weaveStart weaveWhole weaveToggle weaveAdd weaveLook weaveStep weaveSettle weaveRefuse weaveState weaveLookNow"},
     {"NBZ volumes in place, and the search of every file",
      "volume_cache volume_is volume_fetch volume_home volume_is_inside library_volumes library_search",
      "volumeCache volumeIs volumeFetch volumeHome libraryVolumes librarySearch"},
@@ -182,6 +186,8 @@ constexpr Feature kFeatures[] = {
 
 // Functions a shell need not call, and why.
 const std::map<std::string, std::string_view> kNotForShells{
+    {"kit", "weave_offer gives the same rows and keeps what is on"},
+    {"weave_free", "freeing"},
     {"phone_join", "phones, whose browser hands the link over: Android and iOS"},
     {"phone_changed_free", "freeing"},
     {"hands_step", "bare hands: the VR view, not built yet, and programs that load the core"},

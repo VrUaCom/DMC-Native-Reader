@@ -664,6 +664,13 @@ void game_files(const fs::path& game, const fs::path& root) {
         for (const Row& row : next.panel_rows()) if (row.checked && row.detail == "plwp_sword.pac") { row.run(); break; }
         assert(next.title() != plain_title && next.title().find("plwp_sword") == std::string::npos);
         assert(next.choose("Add the whole kit (no DT)") && next.title().find("plwp_sword") != std::string::npos);
+        // A PAC that cannot be read changes nothing: not the scene, not what can be done next.
+        const std::string full_title = next.title();
+        write(root / "broken.pac", {'n', 'o'});
+        later.answers = {root / "broken.pac"};
+        assert(next.choose("Add a PAC by hand: weapon (plwp_*), motions (pl000_00_*), other\xE2\x80\xA6") && next.title() == full_title);
+        for (const Row& row : next.panel_rows()) if (row.checked && row.detail == "plwp_sword.pac") { row.run(); break; }
+        assert(next.title() != full_title && next.title().find("broken") == std::string::npos);
     }
     // Nothing of the user's was written to.
     for (const auto& [name, bytes] : before) assert(slurp(from_utf8(name)) == bytes);

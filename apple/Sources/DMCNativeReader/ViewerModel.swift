@@ -132,21 +132,21 @@ final class ViewerModel: ObservableObject {
                 self.stack.removeAll()
                 self.sourceFile = (name, data)
                 self.sourceOpenedAs = opened.openedAs
-                self.addedPacs.removeAll()
+                dmc_weave_open(self.weaver.handle, opened.openedAs == .assembledPac ? name : "", url.path)
+                self.worn.removeAll()
                 self.variantIndex = 0
                 self.variants = opened.openedAs == .assembledPac ? ReaderSession.variantNames(name) : []
                 self.sourceURL = url
                 self.listBehind = url == self.chosenFromList || dmc_volume_is_inside(url.path)
-                self.dtBody = nil
                 // The set of the stage opened before does not stay with this file.
                 dmc_room_effects_clear(1)
                 dmc_stage_config_clear(1)
                 dmc_room_sounds_clear(1)
                 self.stageSounds = []
-                self.loadKit(name: name, near: url)
                 self.staged.removeAll()
                 self.stagedMotions.removeAll()
                 self.show(opened)
+                self.loadKit(near: url)
                 // An opened stage brings its own effect bank and configuration from beside it.
                 self.findCommonEffects(near: url)
                 self.findLenderEffects(name: name)
@@ -599,14 +599,13 @@ final class ViewerModel: ObservableObject {
     var sourceFile: (name: String, data: Data)?
     /// What the core made of it: an assembled character, a stage, or the file itself.
     var sourceOpenedAs = OpenedAs.plain
-    /// PACs added to the opened character (weapons, motions), kept for re-assembly.
-    var addedPacs: [(name: String, data: Data)] = []
+    /// What is put on around the character: the core's (dmc_weave_*); here only the files' bytes, by handle.
+    let weaver = Weaver()
+    var worn: [String: Data] = [:]
     /// The opened file on disk (its folder holds the character's other PACs).
     var sourceURL: URL?
-    /// The opened character's kit (dmc_character_kit) and the devil-trigger body in use.
+    /// The opened character's kit, with what is on.
     @Published var kit: [KitItem] = []
-    var dtBody: String?
-    var dtData: Data?
     /// The opened archive's in-game looks (dmc_variant_names) and the one shown.
     @Published var variants: [String] = []
     @Published var variantIndex = 0
@@ -1332,12 +1331,27 @@ struct ChildFile: Identifiable, Hashable {
     var id: Int { index }
 }
 
-/// One PAC of a character's kit (dmc_kit); `url` when it was found.
+/// The core's Orb Weaver: what is put on around the opened character.
+final class Weaver {
+    let handle = dmc_weave_new()
+    deinit { dmc_weave_free(handle) }
+    var says: String { takeString(dmc_weave_says(handle)) ?? "" }
+    var title: String { takeString(dmc_weave_title(handle)) ?? "" }
+    var look: Int { Int(dmc_weave_look_now(handle)) }
+    /// The files to assemble, the body first.
+    var pacs: [(name: String, handle: String)] {
+        ReaderSession.strings(dmc_weave_pacs(handle)).compactMap { line in
+            let f = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            return f.count == 2 ? (f[0], f[1]) : nil
+        }
+    }
+}
+
+/// One PAC of a character's kit (dmc_weave_offer); `url` when it was found.
 struct KitItem: Identifiable, Hashable {
     let title: String  // the group: "Weapons", "Motions by weapon", "Devil Trigger"
     let label: String
     let file: String
-    let start: Bool
     let dt: Bool
     let on: Bool
     let url: URL?

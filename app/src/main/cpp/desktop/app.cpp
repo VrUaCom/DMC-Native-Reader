@@ -164,10 +164,10 @@ void App::open(const fs::path& path) {
     source_ = std::move(*source);
     source_path_ = path;
     opened_as_ = result.opened_as;
-    added_.clear();
-    dt_body_.reset();
-    variant_ = 0;
-    variants_ = result.opened_as == DMC_OPENED_ASSEMBLED_PAC ? take_strings(dmc_variant_names(name.c_str()))
+    const bool character = result.opened_as == DMC_OPENED_ASSEMBLED_PAC;
+    dmc_weave_open(weave_.get(), character ? name.c_str() : "", utf8(path).c_str());
+    worn_.clear();
+    variants_ = character ? take_strings(dmc_variant_names(name.c_str()))
                                                              : std::vector<std::string>{};
     staged_.clear();
     staged_motions_.clear();
@@ -476,83 +476,73 @@ void App::find_stage_archives(const std::string& stage, int slot, bool effects, 
 
 // ---- Character: kit, looks, parts -----------------------------------------------
 
-// The kit's rows and what is on are the core's (dmc_kit).
-std::vector<KitItem> App::kit() const {
-    std::string loaded = dt_body_ ? dt_body_->name : "";
-    for (const SourceFile& file : added_) loaded += "\n" + file.name;
+// The kit's rows, what is on and every step are the core's (dmc_weave_*).
+std::vector<KitItem> App::kit() {
     std::vector<KitItem> out;
     if (!source_ || library_ == nullptr) return out;
-    for (const std::string& line : take_strings(dmc_kit(library_.get(), source_->name.c_str(), utf8(near_folder_).c_str(), loaded.c_str())))
+    for (const std::string& line : take_strings(dmc_weave_offer(weave_.get(), library_.get(), utf8(near_folder_).c_str())))
         if (const auto f = split_tabs(line, 7); f.size() == 7)
-            out.push_back({f[0], f[1], f[2], f[3] == "1", f[4] == "1", f[5] == "1", from_utf8(f[6])});
+            out.push_back({f[0], f[1], f[2], f[4] == "1", f[5] == "1", from_utf8(f[6])});
     return out;
 }
 
 void App::load_kit() {
-    std::vector<fs::path> start;
-    std::string missing;
-    for (const KitItem& item : kit()) {
-        if (!item.start) continue;
-        if (item.path.empty()) missing += (missing.empty() ? "" : ", ") + item.file;
-        else start.push_back(item.path);
-    }
-    if (!start.empty()) add_archives(start);
-    if (!missing.empty()) say("Not beside it: " + missing);
+    if (!kit().empty()) weave(dmc_weave_start(weave_.get()));
 }
 
 void App::add_archives(const std::vector<fs::path>& paths) {
-    if (!source_) return say("Open a character's PAC first.");
-    for (const fs::path& path : paths) {
-        const std::string name = lower(utf8(path.filename()));
-        if (std::any_of(added_.begin(), added_.end(), [&](const SourceFile& f) { return lower(f.name) == name; })) continue;
-        if (auto file = read_source(path)) added_.push_back(std::move(*file));
-        else say("Could not read " + utf8(path.filename()) + ".");
+    bool proposed = false;
+    for (const fs::path& path : paths) proposed = dmc_weave_add(weave_.get(), utf8(path.filename()).c_str(), utf8(path).c_str());
+    weave(proposed);
+}
+
+// The set the core proposed becomes the scene, or everything stays as it was.
+void App::weave(bool proposed) {
+    if (proposed) {
+        std::string unreadable;
+        if (reassemble(&unreadable)) dmc_weave_settle(weave_.get());
+        else dmc_weave_refuse(weave_.get(), unreadable.c_str());
     }
-    reassemble();
+    if (const std::string line = take(dmc_weave_says(weave_.get())); !line.empty()) say(line);
 }
 
-void App::toggle_kit(const KitItem& item) {
-    if (item.path.empty()) return say(item.file + " is not beside the opened file.");
-    if (!item.dt && !item.on) return add_archives({item.path});
-    if (!item.dt) std::erase_if(added_, [&](const SourceFile& f) { return lower(f.name) == lower(item.file); });
-    else if (item.on) dt_body_.reset();
-    else dt_body_ = read_source(item.path);
-    reassemble();
-}
-
-void App::reassemble() {
-    if (!source_) return;
-    // A devil-trigger body takes the body's place.
-    std::vector<const SourceFile*> files{dt_body_ ? &*dt_body_ : &*source_};
-    for (const SourceFile& file : added_) files.push_back(&file);
+bool App::reassemble(std::string* unreadable) {
     std::vector<Session> sessions;
     std::vector<const dmc_session*> handles;
-    std::vector<const char*> names;
-    std::string title;
-    for (const SourceFile* file : files) {
+    std::vector<std::string> names;
+    std::map<std::string, SourceFile> worn;
+    for (const std::string& line : take_strings(dmc_weave_pacs(weave_.get()))) {
+        const auto pac = split_tabs(line, 2);
+        if (pac.size() != 2) return false;
+        const std::string& handle = pac[1];
+        *unreadable = pac[0];
+        const SourceFile* file = source_ && handle == utf8(source_path_) ? &*source_ : nullptr;
+        if (file == nullptr) {
+            if (const auto known = worn_.find(handle); known != worn_.end()) worn.insert(*known);
+            else if (auto read = read_source(from_utf8(handle))) worn.emplace(handle, std::move(*read));
+            else return false;
+            file = &worn.at(handle);
+        }
         Session one = adopt(dmc_open_source(file->name.c_str(), file->bytes.data(), file->bytes.size()));
-        if (!one) return say(file->name + " is not an archive the core reads.");
+        if (!one) return false;
         handles.push_back(one.get());
-        names.push_back(file->name.c_str());
         sessions.push_back(std::move(one));
-        title += (title.empty() ? "" : " + ") + file->name;
+        names.push_back(pac[0]);
     }
-    Session scene = adopt(dmc_assemble(handles.data(), names.data(), handles.size(), static_cast<std::size_t>(variant_)));
-    if (!scene) return say("These archives could not be assembled.");
-    if (static_cast<std::size_t>(variant_) < variants_.size()) title += " \xC2\xB7 " + variants_[static_cast<std::size_t>(variant_)];
+    unreadable->clear();
+    std::vector<const char*> texts;
+    for (const std::string& name : names) texts.push_back(name.c_str());
+    Session scene = adopt(dmc_assemble(handles.data(), texts.data(), handles.size(), static_cast<std::size_t>(dmc_weave_look_now(weave_.get()))));
+    if (!scene) return false;
     const dmc_view kept = view_;
     stack_.clear();
     selected_child_ = -1;
-    show(std::move(scene), title);
+    show(std::move(scene), take(dmc_weave_title(weave_.get())));
     view_.yaw = kept.yaw;
     view_.pitch = kept.pitch;
     view_.zoom = kept.zoom;
-}
-
-void App::select_variant(int index) {
-    if (index < 0 || static_cast<std::size_t>(index) >= variants_.size() || index == variant_) return;
-    variant_ = index;
-    reassemble();
+    worn_ = std::move(worn);
+    return true;
 }
 
 void App::add_mod_parts(const std::vector<fs::path>& paths) {

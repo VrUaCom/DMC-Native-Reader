@@ -75,6 +75,7 @@ EXPECTED_CTESTS = (
     "workspace_graph",
     # Added after v73 (NR-Luna and v2/linux-on-luna).
     "base_rooms",
+    "orb_weaver",
     "bcn_formats",
     "c_api",
     "c_api_payload",

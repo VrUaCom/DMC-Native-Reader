@@ -219,92 +219,72 @@ extension ViewerModel {
         }
     }
 
-    /// The opened character's PAC with more PACs (weapons, variants) as one scene.
+    /// More PACs (weapons, variants) onto the opened character, picked by hand.
     private func addArchives(_ urls: [URL]) {
-        guard sourceFile != nil else { message = "Open a character's PAC first."; return }
-        let fresh = urls.compactMap { url in read(url).map { (url.lastPathComponent, $0) } }
-            .filter { new in !addedPacs.contains { $0.name.caseInsensitiveCompare(new.0) == .orderedSame } }
-        addedPacs += fresh
-        reassemble()
+        weave(urls.reduce(false) { _, url in dmc_weave_add(weaver.handle, url.lastPathComponent, url.path) }, picked: urls)
     }
 
     /// Picks PAC files by hand and adds them to the opened character.
     func choosePacs() { pickFiles { [weak self] in self?.addArchives($0) } }
 
-    /// The opened character's kit from the core; its start entries are added at once.
-    func loadKit(name: String, near url: URL) {
+    /// The opened character's kit from the core; what it starts with is added at once.
+    func loadKit(near url: URL) {
         lookBeside(url)
         refreshKit()
-        let start = kit.filter { $0.start && $0.url != nil }.compactMap(\.url)
-        if !start.isEmpty {
-            addArchives(start)
-            let missing = kit.filter { $0.start && $0.url == nil }.map(\.file)
-            message = "Added with it: " + start.map(\.lastPathComponent).joined(separator: ", ") +
-                (missing.isEmpty ? "" : "\nNot beside it: " + missing.joined(separator: ", "))
-        }
+        if !kit.isEmpty { weave(dmc_weave_start(weaver.handle)) }
     }
 
-    /// The kit's rows and which of them are put on (dmc_kit).
+    /// The kit's rows and which of them are put on.
     func refreshKit() {
-        guard let source = sourceFile else { kit = []; return }
-        let loaded = ([dtBody ?? ""] + addedPacs.map(\.name)).joined(separator: "\n")
-        kit = ReaderSession.strings(dmc_kit(library?.handle, source.name, nearFolder?.path ?? "", loaded)).compactMap { line in
+        kit = ReaderSession.strings(dmc_weave_offer(weaver.handle, library?.handle, nearFolder?.path ?? "")).compactMap { line in
             let f = line.split(separator: "\t", maxSplits: 6, omittingEmptySubsequences: false).map(String.init)
             guard f.count == 7 else { return nil }
-            return KitItem(title: f[0], label: f[1], file: f[2], start: f[3] == "1", dt: f[4] == "1", on: f[5] == "1",
+            return KitItem(title: f[0], label: f[1], file: f[2], dt: f[4] == "1", on: f[5] == "1",
                            url: f[6].isEmpty ? nil : URL(fileURLWithPath: f[6]))
         }
     }
 
-    /// Adds or removes one kit PAC; a devil-trigger body replaces the body (or puts it back).
-    func toggle(_ item: KitItem) {
-        guard let url = item.url else { message = "\(item.file) is not beside the opened file nor in the game folder."; return }
-        if item.dt {
-            dtBody = item.on ? nil : item.file
-            dtData = item.on ? nil : read(url)
-            reassemble()
-        } else if item.on {
-            addedPacs.removeAll { $0.name.caseInsensitiveCompare(item.file) == .orderedSame }
-            reassemble()
-        } else {
-            addArchives([url])
-        }
-    }
+    /// One kit PAC on or off; a devil-trigger body replaces the body (or puts it back).
+    func toggle(_ item: KitItem) { weave(dmc_weave_toggle(weaver.handle, item.file)) }
 
-    /// Every PAC of the kit found beside the opened file (no devil trigger).
-    func addWholeKit() { addArchives(kit.filter { !$0.dt }.compactMap(\.url)) }
+    /// Every PAC of the kit found (no devil trigger).
+    func addWholeKit() { weave(dmc_weave_whole(weaver.handle)) }
 
     /// Shows the in-game look `index` of the opened archive (dmc_variant_names).
-    func selectVariant(_ index: Int) {
-        guard variants.indices.contains(index), index != variantIndex else { return }
-        variantIndex = index
-        reassemble()
+    func selectVariant(_ index: Int) { weave(dmc_weave_look(weaver.handle, Int32(index))) }
+    func stepVariant(_ by: Int) { weave(dmc_weave_step(weaver.handle, Int32(by))) }
+
+    /// The set the core proposed becomes the scene, or everything stays as it was.
+    private func weave(_ proposed: Bool, picked: [URL] = []) {
+        if proposed {
+            if let unreadable = assembleWeave(picked) { dmc_weave_refuse(weaver.handle, unreadable) } else { dmc_weave_settle(weaver.handle) }
+            variantIndex = weaver.look
+            refreshKit()
+        }
+        let line = weaver.says
+        if !line.isEmpty { message = line }
     }
 
-    /// The opened character's PAC, the added PACs and the chosen look as one scene.
-    private func reassemble() {
-        refreshKit()
-        guard let current = sourceFile else { return }
+    /// nil when the scene stands, else the file that could not be read ("": the core refused the set).
+    private func assembleWeave(_ picked: [URL]) -> String? {
         var sources: [ReaderSession] = []
         var names: [String] = []
-        // A devil-trigger body takes the body's place; the character's PAC
-        // still names the archive so its motions and rules apply.
-        let body = dtBody.flatMap { name in dtData.map { (name, $0) } }
-        for (name, data) in [body ?? (current.name, current.data)] + addedPacs.map({ ($0.name, $0.data) }) {
-            guard let source = ReaderSession.openSource(name: name, bytes: data) else {
-                message = "\(name) is not an archive the core reads."
-                return
+        var bytes: [String: Data] = [:]
+        for pac in weaver.pacs {
+            // A file picked by hand is read through its own URL: it carries the permission.
+            let url = picked.first { $0.path == pac.handle } ?? URL(fileURLWithPath: pac.handle)
+            let own = pac.handle == sourceURL?.path ? sourceFile?.data : nil
+            guard let data = own ?? worn[pac.handle] ?? read(url), let source = ReaderSession.openSource(name: pac.name, bytes: data) else {
+                return pac.name
             }
+            if own == nil { bytes[pac.handle] = data }
             sources.append(source)
-            names.append(name)
+            names.append(pac.name)
         }
-        let look = variants.indices.contains(variantIndex) ? " · " + variants[variantIndex] : ""
-        guard let scene = ReaderSession.assemble(sources, names: names, variant: variantIndex,
-                                                 title: names.joined(separator: " + ") + look) else {
-            message = "These archives could not be assembled."
-            return
-        }
+        guard let scene = ReaderSession.assemble(sources, names: names, variant: weaver.look, title: weaver.title) else { return "" }
+        worn = bytes
         show(scene)
+        return nil
     }
 
     /// The opened MOD with more MODs as one composite model (the opened one hosts).

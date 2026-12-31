@@ -232,10 +232,7 @@ extension ViewerModel {
             if scrubWasPlaying { togglePlaying() }
         case Int(DMC_ACT_STEP_MOTION): stepMotionCard(Int(value))
         case Int(DMC_ACT_STEP_VARIANT):
-            guard variants.count > 1 else { message = "No other positions here"; return }
-            let next = (variantIndex + Int(value) + variants.count) % variants.count
-            selectVariant(next)
-            message = variants[next]
+            stepVariant(Int(value))
         case Int(DMC_ACT_TOGGLE_BARS):
             barsHidden.toggle()
             message = barsHidden ? "Full view — swipe down from the top to bring the bars back" : "Bars shown"

@@ -51,6 +51,7 @@
 #include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/orb_weaver.h"
 #include "dmcresource/spider/game_volume.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/view_gpu.h"
@@ -604,15 +605,75 @@ dmc_strings* dmc_library_companions(const dmc_library* library, const char* open
     } catch (...) { return nullptr; }
 }
 
+namespace {
+std::string kit_line(const dmcresource::spider::KitRow& row) {
+    return row.title + "\t" + row.pac.label + "\t" + row.pac.file + "\t" + (row.pac.start ? "1" : "0") + "\t" + (row.dt ? "1" : "0") + "\t" +
+           (row.on ? "1" : "0") + "\t" + row.pac.handle;
+}
+}  // namespace
+
 dmc_strings* dmc_kit(const dmc_library* library, const char* opened, const char* near_folder, const char* loaded) {
     try {
         auto out = std::make_unique<dmc_strings>();
         if (library != nullptr)
             for (const auto& row : library->files.kit(text_or_empty(opened), text_or_empty(near_folder), text_or_empty(loaded)))
-                out->items.push_back(row.title + "\t" + row.pac.label + "\t" + row.pac.file + "\t" + (row.pac.start ? "1" : "0") + "\t" +
-                                     (row.dt ? "1" : "0") + "\t" + (row.on ? "1" : "0") + "\t" + row.pac.handle);
+                out->items.push_back(kit_line(row));
         return out.release();
     } catch (...) { return nullptr; }
+}
+
+struct dmc_weave {
+    dmcresource::spider::OrbWeaver web;
+};
+
+extern "C++" {
+namespace {
+template <class Step>
+bool weave(dmc_weave* weave, Step step) noexcept {
+    try { return weave != nullptr && step(weave->web); } catch (...) { return false; }
+}
+}  // namespace
+}
+
+dmc_weave* dmc_weave_new(void) {
+    try { return new dmc_weave; } catch (...) { return nullptr; }
+}
+void dmc_weave_free(dmc_weave* weave) { delete weave; }
+void dmc_weave_open(dmc_weave* w, const char* name, const char* handle) {
+    (void)weave(w, [&](auto& web) { return web.open(text_or_empty(name), text_or_empty(handle)), true; });
+}
+dmc_strings* dmc_weave_offer(dmc_weave* weave, const dmc_library* library, const char* near_folder) {
+    try {
+        if (weave == nullptr || library == nullptr) return nullptr;
+        auto out = std::make_unique<dmc_strings>();
+        for (const auto& row : weave->web.offer(library->files, text_or_empty(near_folder))) out->items.push_back(kit_line(row));
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+bool dmc_weave_start(dmc_weave* w) { return weave(w, [](auto& web) { return web.start(); }); }
+bool dmc_weave_whole(dmc_weave* w) { return weave(w, [](auto& web) { return web.whole(); }); }
+bool dmc_weave_toggle(dmc_weave* w, const char* file) { return weave(w, [&](auto& web) { return web.toggle(text_or_empty(file)); }); }
+bool dmc_weave_add(dmc_weave* w, const char* name, const char* handle) {
+    return weave(w, [&](auto& web) { return web.add(text_or_empty(name), text_or_empty(handle)); });
+}
+bool dmc_weave_look(dmc_weave* w, int look) { return weave(w, [&](auto& web) { return web.look(look); }); }
+bool dmc_weave_step(dmc_weave* w, int by) { return weave(w, [&](auto& web) { return web.step_look(by); }); }
+void dmc_weave_settle(dmc_weave* w) { (void)weave(w, [](auto& web) { return web.settle(), true; }); }
+void dmc_weave_refuse(dmc_weave* w, const char* file) { (void)weave(w, [&](auto& web) { return web.refuse(text_or_empty(file)), true; }); }
+dmc_strings* dmc_weave_pacs(const dmc_weave* weave) {
+    try {
+        auto out = std::make_unique<dmc_strings>();
+        if (weave != nullptr)
+            for (const auto& pac : weave->web.pacs()) out->items.push_back(pac.name + "\t" + pac.handle);
+        return out.release();
+    } catch (...) { return nullptr; }
+}
+int dmc_weave_look_now(const dmc_weave* weave) { return weave != nullptr ? weave->web.look() : 0; }
+char* dmc_weave_title(const dmc_weave* weave) {
+    try { return copy_string(weave != nullptr ? weave->web.title() : std::string{}); } catch (...) { return nullptr; }
+}
+char* dmc_weave_says(const dmc_weave* weave) {
+    try { return copy_string(weave != nullptr ? weave->web.says() : std::string{}); } catch (...) { return nullptr; }
 }
 
 float dmc_dolly_step(float dolly, float amount, float limit) { return dmcresource::camera::dolly_step(dolly, amount, limit); }

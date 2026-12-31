@@ -53,7 +53,7 @@ struct MotionCard {
 
 struct KitItem {
     std::string title, label, file;
-    bool start{}, dt{}, on{};
+    bool dt{}, on{};
     fs::path path;  // empty: not beside the opened file
 };
 
@@ -178,12 +178,11 @@ private:
     void find_stage_archives(const std::string& stage, int slot, bool effects, bool config, bool sounds);
 
     // Character: kit, looks, parts
-    [[nodiscard]] std::vector<KitItem> kit() const;
+    [[nodiscard]] std::vector<KitItem> kit();
     void load_kit();
+    void weave(bool proposed);
     void add_archives(const std::vector<fs::path>& paths);
-    void toggle_kit(const KitItem& item);
-    void reassemble();
-    void select_variant(int index);
+    bool reassemble(std::string* unreadable);
     void add_mod_parts(const std::vector<fs::path>& paths);
     void run_companion(int id);
     [[nodiscard]] dmc_shell_facts facts() const;
@@ -329,10 +328,11 @@ private:
     std::optional<SourceFile> source_;
     int opened_as_{};  // dmc_opened_as of the file on disk
     fs::path source_path_;
-    std::vector<SourceFile> added_;
-    std::optional<SourceFile> dt_body_;
+    // What is put on around the character: the core's (dmc_weave_*); here only the files' bytes, by handle.
+    struct WeaveFree { void operator()(dmc_weave* weave) const { dmc_weave_free(weave); } };
+    std::unique_ptr<dmc_weave, WeaveFree> weave_{dmc_weave_new()};
+    std::map<std::string, SourceFile> worn_;
     std::vector<std::string> variants_;
-    int variant_{};
     std::vector<std::pair<std::string, std::string>> staged_;
     std::vector<fs::path> staged_motions_;
 

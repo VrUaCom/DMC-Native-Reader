@@ -39,6 +39,19 @@ Examples include texture framing/projection and model + texture companion workfl
 
 Do not introduce a second executor just to satisfy the Spider naming scheme. Use the existing reusable native execution primitive where it already solves the flow.
 
+## Spider Orb Weaver — what is put on around a character
+
+`spider/orb_weaver.h` holds the set of archives around an opened character: weapons, motions, a Devil Trigger body, archives added by
+hand, and the look. It exists because Java, Swift and the desktop shell each kept that list and each changed it before the scene was
+known to stand.
+
+- **Propose, assemble, answer.** `start`, `whole`, `toggle`, `add`, `look` and `step_look` only propose a set. The shell opens
+  `pacs()` in order, assembles them, and answers `settle()` or `refuse(file)`. A refused set leaves the one before it.
+- **The shell keeps** file access and bytes. It never decides what replaces what, what is missing, the title or the message.
+- **It does not** read a file, know an offset or draw anything.
+
+Use the same shape for any other list a menu ticks: a tick is a fact about the screen, so it is set only by `settle()`.
+
 ## Spider Tarantula — future workflow/scripting role
 
 Tarantula is a planned compact C++20 workflow/scripting layer for higher-level tasks that might otherwise be implemented as Python orchestration.
@@ -154,6 +167,7 @@ Use these names only for their defined roles:
 
 - **Black Widow** = application/platform-shell displacement through typed state;
 - **Crusader** = reusable C++ dependency/orchestration simplification;
+- **Orb Weaver** = a set that is proposed, assembled by the shell, then settled or refused;
 - **Tarantula** = higher-level C++20 workflow/scripting layer.
 
 A normal parser, codec, helper or mathematical function remains a normal module when Spider adds no architectural value.

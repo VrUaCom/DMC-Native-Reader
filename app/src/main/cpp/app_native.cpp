@@ -56,6 +56,7 @@
 #include "dmcresource/spider/base_rooms.h"
 #include "dmcresource/spider/film_sound.h"
 #include "dmcresource/spider/game_library.h"
+#include "dmcresource/spider/orb_weaver.h"
 #include "dmcresource/spider/game_volume.h"
 #include "dmcresource/spider/tool_bar.h"
 #include "dmcresource/inspection_format.h"
@@ -2364,19 +2365,103 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_librarySearch(JNIEnv* env, jclass,
     } catch (...) { return nullptr; }
 }
 
-// A character's kit with what is put on, seven strings each: title, label,
-// file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "".
+// What is put on around the opened character (spider/orb_weaver.h). One lives as
+// long as the activity; offer runs on a worker, the rest on the UI thread.
+namespace {
+using dmcresource::spider::OrbWeaver;
+OrbWeaver* web_of(jlong handle) noexcept { return reinterpret_cast<OrbWeaver*>(static_cast<std::intptr_t>(handle)); }
+template <class Step>
+jboolean weave_step(jlong web, Step step) noexcept {
+    try { return web != 0 && step(*web_of(web)) ? JNI_TRUE : JNI_FALSE; } catch (...) { return JNI_FALSE; }
+}
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveNew(JNIEnv*, jclass) {
+    try { return static_cast<jlong>(reinterpret_cast<std::intptr_t>(new OrbWeaver)); } catch (...) { return 0; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveFree(JNIEnv*, jclass, jlong web) { delete web_of(web); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveOpen(JNIEnv* env, jclass, jlong web, jstring name, jstring handle) {
+    (void)weave_step(web, [&](OrbWeaver& w) { return w.open(to_utf8(env, name), to_utf8(env, handle)), true; });
+}
+
+// The kit, seven strings each: title, label, file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "".
 extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_dmcrengine_nativeviewer_NativeBridge_kit(JNIEnv* env, jclass, jlong library, jstring opened, jstring near, jstring loaded) {
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveOffer(JNIEnv* env, jclass, jlong web, jlong library, jstring near) {
     try {
         std::vector<std::string> out;
-        if (library != 0)
-            for (const auto& row : library_of(library)->kit(to_utf8(env, opened), to_utf8(env, near), to_utf8(env, loaded)))
+        if (web != 0 && library != 0)
+            for (const auto& row : web_of(web)->offer(*library_of(library), to_utf8(env, near)))
                 out.insert(out.end(), {row.title, row.pac.label, row.pac.file, row.pac.start ? "1" : "0", row.dt ? "1" : "0",
                                        row.on ? "1" : "0", address(row.pac.handle)});
         return utf_array(env, out);
     } catch (...) { return nullptr; }
 }
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveStart(JNIEnv* env, jclass, jlong web) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.start(); });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveWhole(JNIEnv* env, jclass, jlong web) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.whole(); });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveToggle(JNIEnv* env, jclass, jlong web, jstring file) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.toggle(to_utf8(env, file)); });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveAdd(JNIEnv* env, jclass, jlong web, jstring name, jstring handle) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.add(to_utf8(env, name), to_utf8(env, handle)); });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveLook(JNIEnv* env, jclass, jlong web, jint look) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.look(look); });
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveStep(JNIEnv* env, jclass, jlong web, jint by) {
+    (void)env;
+    return weave_step(web, [&](OrbWeaver& w) { return w.step_look(by); });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveSettle(JNIEnv*, jclass, jlong web) {
+    (void)weave_step(web, [](OrbWeaver& w) { return w.settle(), true; });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveRefuse(JNIEnv* env, jclass, jlong web, jstring unreadable) {
+    (void)weave_step(web, [&](OrbWeaver& w) { return w.refuse(to_utf8(env, unreadable)), true; });
+}
+
+// {title, a line for the user or "", then name and handle of every PAC, the body first}.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveState(JNIEnv* env, jclass, jlong web) {
+    try {
+        if (web == 0) return nullptr;
+        const OrbWeaver& w = *web_of(web);
+        std::vector<std::string> out{w.title(), w.says()};
+        for (const auto& pac : w.pacs()) out.insert(out.end(), {pac.name, address(pac.handle)});
+        return utf_array(env, out);
+    } catch (...) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_weaveLookNow(JNIEnv*, jclass, jlong web) { return web != 0 ? web_of(web)->look() : 0; }
 
 // A character's PACs, four strings each: kind ("weapon", "motions", "dt"),
 // file name, label, "1" when the character starts with it.

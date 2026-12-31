@@ -393,9 +393,27 @@ public final class NativeBridge {
     public static native String[] libraryGroup(long library, int group);
     /** What comes with `opened`, five strings each: role, file, label, "1" = with the file, handle or "". */
     public static native String[] libraryCompanions(long library, String opened, String near);
-    /** A character's kit with what is put on (`loaded`: file names, one a line), seven strings each: title,
-     *  label, file, "1" = starts with it, "1" = devil trigger, "1" = on, handle or "". */
-    public static native String[] kit(long library, String opened, String near, String loaded);
+    // What is put on around the opened character (spider/orb_weaver.h). weaveStart .. weaveStep propose a set;
+    // true: open the files of weaveState, assemble them with weaveLookNow, then weaveSettle or weaveRefuse.
+    public static native long weaveNew();
+    public static native void weaveFree(long web);
+    /** Another character is open ("": none); nothing is put on. */
+    public static native void weaveOpen(long web, String name, String handle);
+    /** The kit, seven strings each: title, label, file, "1" = starts with it, "1" = devil trigger, "1" = on,
+     *  handle or "". Walks the library: off the UI thread. */
+    public static native String[] weaveOffer(long web, long library, String near);
+    public static native boolean weaveStart(long web);
+    public static native boolean weaveWhole(long web);
+    public static native boolean weaveToggle(long web, String file);
+    public static native boolean weaveAdd(long web, String name, String handle);
+    public static native boolean weaveLook(long web, int look);
+    public static native boolean weaveStep(long web, int by);
+    public static native void weaveSettle(long web);
+    /** The set could not be assembled; `unreadable`: the file that could not be read, or "". */
+    public static native void weaveRefuse(long web, String unreadable);
+    /** {title, a line for the user or "", then name and handle of every PAC, the body first}. */
+    public static native String[] weaveState(long web);
+    public static native int weaveLookNow(long web);
     /** A character's PACs, four strings each: kind (weapon, motions, dt), file, label, "1" = starts with it. */
     public static native String[] characterKit(String archive);
     /** The model's textures, two strings each: size, and the picture shown over it ("" = none). */

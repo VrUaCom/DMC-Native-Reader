@@ -597,7 +597,7 @@ void App::phone_step() {
     phone_on_ = on;
     // Something inside the archive is this side's own business.
     const std::string file = source_ && !picture_ && stack_.empty() && selected_child_ < 0 ? source_->name : std::string{};
-    const dmc_phone_here here{file.c_str(), variant_, view_rect_.w, view_rect_.h, !room_name_.empty() && room_shown_, recording_};
+    const dmc_phone_here here{file.c_str(), dmc_weave_look_now(weave_.get()), view_rect_.w, view_rect_.h, !room_name_.empty() && room_shown_, recording_};
     const bool played = clock_.playing;
     view_.render_flags = frame_view().render_flags;
     dmc_phone_changed changed = dmc_phone_sync(picture_ ? nullptr : session_.get(), phone_clock_, &here, &clock_, &view_);
@@ -621,7 +621,7 @@ void App::phone_step() {
     const std::string open = changed.open != nullptr ? changed.open : "";
     dmc_phone_changed_free(&changed);
     // Both replace the session: last.
-    if (look >= 0) select_variant(look);
+    if (look >= 0) weave(dmc_weave_look(weave_.get(), look));
     if (!open.empty()) open_shared(open);
 }
 
@@ -873,26 +873,22 @@ std::vector<Row> App::model_rows() {
         show_panel("Look", [this] {
             std::vector<Row> out;
             for (std::size_t i = 0; i < variants_.size(); ++i) {
-                Row row = action(variants_[i], [this, i] { select_variant(static_cast<int>(i)); });
-                row.checked = variant_ == static_cast<int>(i);
+                Row row = action(variants_[i], [this, i] { weave(dmc_weave_look(weave_.get(), static_cast<int>(i))); });
+                row.checked = dmc_weave_look_now(weave_.get()) == static_cast<int>(i);
                 out.push_back(std::move(row));
             }
             return out;
         });
-    }, variants_[static_cast<std::size_t>(variant_)]));
+    }, variants_[static_cast<std::size_t>(dmc_weave_look_now(weave_.get()))]));
     if (const auto pacs = kit(); !pacs.empty()) {
         std::string group;
         for (const KitItem& item : pacs) {
             if (item.title != group) rows.push_back(heading(group = item.title));
-            Row row = action(item.label, [this, item] { toggle_kit(item); }, item.path.empty() ? "not beside it" : item.file, !item.path.empty());
+            Row row = action(item.label, [this, file = item.file] { weave(dmc_weave_toggle(weave_.get(), file.c_str())); }, item.path.empty() ? "not beside it" : item.file, !item.path.empty());
             row.checked = item.on;
             rows.push_back(std::move(row));
         }
-        rows.push_back(action("Add the whole kit (no DT)", [this] {
-            std::vector<fs::path> paths;
-            for (const KitItem& item : kit()) if (!item.dt && !item.path.empty()) paths.push_back(item.path);
-            add_archives(paths);
-        }));
+        rows.push_back(action("Add the whole kit (no DT)", [this] { weave(dmc_weave_whole(weave_.get())); }));
     }
     const dmc_shell_facts shell = facts();
     if (dmc_companion* menu = dmc_companion_menu(session_.get(), &shell)) {
@@ -2019,7 +2015,7 @@ void App::key_down(int key, bool control) {
         case '[': step(-1.0F); break;
         case ']': step(1.0F); break;
         case 'm': if (!cards_.empty()) play_card(static_cast<std::size_t>(active_card_ + 1) % cards_.size(), -1); break;
-        case 'c': if (variants_.size() > 1) select_variant((variant_ + 1) % static_cast<int>(variants_.size())); break;
+        case 'c': if (variants_.size() > 1) weave(dmc_weave_step(weave_.get(), 1)); break;
         case 'f': if (scene) toggle_fly(); break;
         case 'n': next_spot(); break;
         case 'v': if (scene) toggle_viewfinder(); break;
