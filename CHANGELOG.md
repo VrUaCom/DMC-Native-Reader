@@ -4,6 +4,12 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Next
 
+- **macOS, iPhone and iPad: motions play smoothly again.** When a frame went to the window through a picture, every frame
+  rebuilt the whole window, all motion buttons included (Dante has over 150). On GitHub's Mac with Apple silicon and a
+  made-up archive of 150 motions: 6.5 frames a second before, 44 now; straight on the screen 35 before, 48 now. Each build
+  for macOS now checks that playing does not rebuild the window (`apple/mac-check.sh`).
+- **Windows and Linux: a playing motion draws the view and its line, not the rest of the window.** Dante at 1600 x 1000
+  without a graphics chip: 17.6 ms a frame before, 14.3 now; with the Textures panel open 25 before, 17 now.
 - **File check** says what is in a file and not only that it was read: objects, meshes, vertices, bones and size of a model, every motion's length, pictures of
   a texture set, the shapes of a shadow; what all of it comes to; and under *Worth a look* what the bytes themselves prove: a picture without smaller copies,
   a texture number that no set beside the model has, a shadow that is not closed. A model, picture or shadow that cannot be read makes the check fail

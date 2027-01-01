@@ -10,7 +10,13 @@ import QuartzCore
 @MainActor
 final class ViewerModel: ObservableObject {
     @Published private(set) var session: ReaderSession?
-    @Published private(set) var image: CGImage?
+    /// What changes with every frame, for the few views that draw it: the
+    /// window (its menus, lists and motion cards) is not rebuilt with it.
+    let frameShown = ShownFrame()
+    private(set) var image: CGImage? {
+        get { frameShown.image }
+        set { frameShown.image = newValue }
+    }
     /// The last frame went straight onto the view's Metal layer (no picture).
     @Published private(set) var shownDirectly = false
     /// The view's Metal layer (PresentSurface) frames may go straight to.
@@ -90,7 +96,10 @@ final class ViewerModel: ObservableObject {
     private var playTimer: Timer?
     /// A cutscene's sound and the subtitle shown now (both the core's).
     private let cutsceneAudio = CutsceneAudio()
-    @Published private(set) var subtitle: Subtitle?
+    private var subtitle: Subtitle? {
+        get { frameShown.subtitle }
+        set { frameShown.subtitle = newValue }
+    }
     private var lastTick = Date()
     /// The companion menu of the open session, written by the core.
     @Published private(set) var actions: [MenuRow] = []
@@ -197,7 +206,10 @@ final class ViewerModel: ObservableObject {
     func setInfoPreview(_ info: Bool) {
         guard let session, session.hasDualPreview, session.setInfoPreview(info) else { return }
         infoPreviewShown = session.infoPreviewActive
-        if let picture = session.picture() { image = Self.cgImage(picture) }
+        if let picture = session.picture() {
+            objectWillChange.send()
+            image = Self.cgImage(picture)
+        }
     }
 
     func goBack() {
@@ -1002,7 +1014,10 @@ final class ViewerModel: ObservableObject {
 
     let cameraRows = ReaderCore.cameraSettings()
     @Published var cameraChoices: [Int] = []
-    @Published private(set) var viewfinder: Viewfinder?
+    private var viewfinder: Viewfinder? {
+        get { frameShown.viewfinder }
+        set { frameShown.viewfinder = newValue }
+    }
     @Published private(set) var dials: [(key: Int, title: String, value: String)] = []
     /// The frame size the viewfinder was laid out for (pixels).
     private(set) var finderFrameSize = CGSize(width: 1, height: 1)
@@ -1048,7 +1063,7 @@ final class ViewerModel: ObservableObject {
         }
         let (width, height) = frameSize()
         finderFrameSize = CGSize(width: width, height: height)
-        // Only real changes are published (each one rebuilds the window).
+        // Only real changes are published.
         let finder = session.viewfinder(width: width, height: height, zoom: camera.zoom, recording: recording, seconds: 0)
         if finder != viewfinder { viewfinder = finder }
         let next = ReaderCore.cameraDials()
@@ -1213,12 +1228,17 @@ final class ViewerModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.drawing = false
+                #if os(macOS)
+                if frame != nil { PlayCheck.frames += 1 }
+                #endif
                 if request == self.generation, self.session === session {
                     // Published values change only when they differ: an
                     // equal assignment still rebuilds the views.
                     if shown {
                         if !self.shownDirectly { self.shownDirectly = true }
                     } else if let picture {
+                        // The first picture takes the place of the thumbnails or the wait.
+                        if self.image == nil { self.objectWillChange.send() }
                         self.image = picture
                         if self.shownDirectly { self.shownDirectly = false }
                     }

@@ -533,6 +533,22 @@ void game_files(const fs::path& game, const fs::path& root) {
     for (int i = 0; i < 6; ++i) app.tick(0.05F);
     assert(app.view().motion_frame != at);
     draw("pl000-motion");
+    {   // A step of the motion draws the view and its line only; the window is as if drawn whole.
+        const auto all = [&] { const Canvas& c = app.canvas(); return std::vector<std::uint32_t>(c.data(), c.data() + c.width() * c.height()); };
+        for (const char* panel : {"Info", "Textures", "Model"}) {
+            app.press(panel);
+            app.tick(0.05F);
+            app.tick(0.05F);
+            const auto stepped = all();
+            app.mouse_moved(-1, -1);
+            app.tick(0.0F);
+            app.mouse_moved(-1, -1);  // everything is asked for, at the same moment
+            app.tick(0.0F);
+            assert(all() == stepped);
+            app.press(panel);
+        }
+        app.tick(0.0F);
+    }
     app.key_down(kKeySpace, false);
     assert(!app.playing());
     app.key_down('h', false);

@@ -1742,7 +1742,15 @@ void App::draw_tools() {
     canvas_.unclip();
 }
 
-void App::draw() {
+void App::draw(bool whole) {
+    if (!whole) {
+        // The motion went on: the view and the line under it, not the rest of the window.
+        draw_view();
+        draw_strip();
+        draw_message();
+        host_.present(canvas_.data(), canvas_.width(), canvas_.height());
+        return;
+    }
     build_tools();  // another file or the viewfinder: other buttons
     if (tool_rows_ != tool_rows_laid_) layout();
     // The view first: a slow frame must not leave half a window.
@@ -1774,17 +1782,20 @@ void App::draw() {
         if (!room_name_.empty()) line += (line.empty() ? "" : "   ") + std::string{"room "} + room_name_ + (room_shown_ ? "" : " (hidden)");
         canvas_.text(status.x + 8, status.y + 6, line, kText, status.w - 16);
     }
-    if (!message_.empty()) {
-        const auto lines = wrap(message_, static_cast<std::size_t>(std::max(20, (view_rect_.w - 48) / kGlyphWidth)));
-        const int count = std::min<int>(static_cast<int>(lines.size()), 8);
-        int wide = 0;
-        for (int i = 0; i < count; ++i) wide = std::max(wide, text_width(lines[static_cast<std::size_t>(i)]));
-        const Rect box{view_rect_.x + 12, view_rect_.y + view_rect_.h - count * 16 - 24, wide + 20, count * 16 + 12};
-        canvas_.fill(box, 0x181824);
-        canvas_.outline(box, kEdge);
-        for (int i = 0; i < count; ++i) canvas_.text(box.x + 10, box.y + 7 + i * 16, lines[static_cast<std::size_t>(i)], kText);
-    }
+    draw_message();
     host_.present(canvas_.data(), canvas_.width(), canvas_.height());
+}
+
+void App::draw_message() {
+    if (message_.empty()) return;
+    const auto lines = wrap(message_, static_cast<std::size_t>(std::max(20, (view_rect_.w - 48) / kGlyphWidth)));
+    const int count = std::min<int>(static_cast<int>(lines.size()), 8);
+    int wide = 0;
+    for (int i = 0; i < count; ++i) wide = std::max(wide, text_width(lines[static_cast<std::size_t>(i)]));
+    const Rect box{view_rect_.x + 12, view_rect_.y + view_rect_.h - count * 16 - 24, wide + 20, count * 16 + 12};
+    canvas_.fill(box, 0x181824);
+    canvas_.outline(box, kEdge);
+    for (int i = 0; i < count; ++i) canvas_.text(box.x + 10, box.y + 7 + i * 16, lines[static_cast<std::size_t>(i)], kText);
 }
 
 // ---- Input ------------------------------------------------------------------------
@@ -2057,6 +2068,8 @@ bool App::choose(std::string_view label) {
 
 bool App::tick(float seconds) {
     seconds = std::clamp(seconds, 0.0F, 0.1F);
+    const bool asked = frame_dirty_;  // from outside: something was changed, not only played
+    bool stepped = false;
     if (message_left_ > 0.0F && (message_left_ -= seconds) <= 0.0F) {
         message_.clear();
         dirty_ = true;
@@ -2078,7 +2091,7 @@ bool App::tick(float seconds) {
     }
     if (spinning_ && session_) {
         spinning_ = dmc_spin_step(&view_, &spin_, seconds);
-        frame_dirty_ = true;
+        frame_dirty_ = stepped = true;
     }
     if (flying_ && session_ && !held_.empty()) {
         constexpr float reach = 120.0F;
@@ -2087,7 +2100,7 @@ bool App::tick(float seconds) {
         const dmc_fly_step step = dmc_fly_tick(session_.get(), view_.yaw, view_.pitch, mx != 0.0F || my != 0.0F, mx, my, lx != 0.0F || ly != 0.0F, lx, ly, 1.0F, seconds);
         view_.yaw = step.yaw;
         view_.pitch = step.pitch;
-        frame_dirty_ = true;
+        frame_dirty_ = stepped = true;
     }
     if (sound_on() != sound_drawn_) {  // it ended, or began
         sound_drawn_ = sound_on();
@@ -2099,9 +2112,9 @@ bool App::tick(float seconds) {
         view_.motion_frame = clock_.frame;
         if ((step & DMC_PLAYBACK_SOUND_AGAIN) != 0) play_cutscene_sound();
         if ((step & DMC_PLAYBACK_ENDED) != 0) stop_motion();
-        frame_dirty_ = true;
+        frame_dirty_ = stepped = true;
     } else if (session_ && !picture_ && !room_name_.empty() && room_shown_ && (applied_.render_flags & render_flag(RenderFlag::RoomAnimate)) != 0U && dmc_room_animated(session_.get())) {
-        frame_dirty_ = true;
+        frame_dirty_ = stepped = true;
     }
     look_around(seconds);
     phone_clock_ += seconds;
@@ -2114,8 +2127,9 @@ bool App::tick(float seconds) {
         dirty_ = true;
     }
     if (!dirty_ && !frame_dirty_) return false;
+    const bool whole = dirty_ || asked || !stepped;
     dirty_ = false;
-    draw();
+    draw(whole);
     frame_dirty_ = false;
     return true;
 }

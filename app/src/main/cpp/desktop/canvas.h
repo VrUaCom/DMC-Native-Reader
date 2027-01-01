@@ -172,12 +172,17 @@ public:
         if (r.w <= 0 || r.h <= 0 || source_width <= 0 || source_height <= 0 || rgba == nullptr) return;
         const int x0 = std::max(r.x, clip_.x), x1 = std::min(r.x + r.w, clip_.x + clip_.w);
         const int y0 = std::max(r.y, clip_.y), y1 = std::min(r.y + r.h, clip_.y + clip_.h);
+        if (x1 <= x0) return;
+        // Which source pixel each column takes: the same on every row.
+        columns_.resize(static_cast<std::size_t>(x1 - x0));
+        for (int x = x0; x < x1; ++x)
+            columns_[static_cast<std::size_t>(x - x0)] = static_cast<std::uint32_t>(static_cast<std::int64_t>(x - r.x) * source_width / r.w * 4);
         for (int y = y0; y < y1; ++y) {
             const auto sy = static_cast<std::int64_t>(y - r.y) * source_height / r.h;
             const std::uint8_t* from = rgba + sy * source_width * 4;
             std::uint32_t* to = row(y);
             for (int x = x0; x < x1; ++x) {
-                const std::uint8_t* p = from + static_cast<std::int64_t>(x - r.x) * source_width / r.w * 4;
+                const std::uint8_t* p = from + columns_[static_cast<std::size_t>(x - x0)];
                 if (!blend || p[3] == 255U) {
                     to[x] = (std::uint32_t{p[0]} << 16U) | (std::uint32_t{p[1]} << 8U) | p[2];
                 } else {
@@ -216,7 +221,7 @@ private:
 
     int width_{}, height_{};
     Rect clip_{};
-    std::vector<std::uint32_t> pixels_;
+    std::vector<std::uint32_t> pixels_, columns_;
 };
 
 }  // namespace dmc_desktop

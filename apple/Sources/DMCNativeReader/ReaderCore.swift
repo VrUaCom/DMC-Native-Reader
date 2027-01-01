@@ -258,9 +258,12 @@ final class ReaderSession: @unchecked Sendable {
         view.room_yaw = camera.roomYaw
         view.motion_frame = motionFrame
         view.window = window.map { Unmanaged.passUnretained($0).toOpaque() }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let status = pixels.withUnsafeMutableBufferPointer { buffer in
-            dmc_render(handle, Int32(width), Int32(height), &view, buffer.baseAddress, buffer.count)
+        // Not cleared first: a frame shown straight on the screen never touches it.
+        var status: Int32 = 0
+        let count = width * height * 4
+        let pixels = [UInt8](unsafeUninitializedCapacity: count) { buffer, filled in
+            status = dmc_render(handle, Int32(width), Int32(height), &view, buffer.baseAddress, count)
+            filled = status != 0 && status & Int32(DMC_RENDER_SHOWN) == 0 ? count : 0
         }
         if status == 0 { return nil }
         if status & Int32(DMC_RENDER_SHOWN) != 0 { return .shown }

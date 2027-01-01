@@ -287,7 +287,9 @@ private:
 
     // Drawing
     void layout();
-    void draw();
+    // `whole`: everything; else the view, its motion line and the message over it.
+    void draw(bool whole);
+    void draw_message();
     void draw_view();
     void draw_overlays();
     void draw_panel();

@@ -29,7 +29,10 @@ struct MotionSlider: View {
                     .frame(minWidth: 70, idealWidth: 160, maxWidth: 220)
                 Button { seek(position.frame.rounded() + 1) } label: { Image(systemName: "forward.frame.fill") }
                     .help("One frame on")
-                Text("\(Int(position.frame.rounded())) / \(Int(position.end.rounded()))")
+                // As wide as its longest text: the strip is not laid out again with every digit.
+                Text("\(Int(position.end.rounded())) / \(Int(position.end.rounded()))")
+                    .hidden()
+                    .overlay(alignment: .trailing) { Text("\(Int(position.frame.rounded())) / \(Int(position.end.rounded()))") }
                     .font(.system(.caption, design: .monospaced))
                     .fixedSize()
             }

@@ -265,6 +265,8 @@ jobs:
         run: |
           apple/build-mac.sh
           ditto -c -k --keepParent "apple/.build/DMC Native Reader.app" DMC-Native-Reader-macos.zip
+      - name: Playing a motion does not rebuild the window
+        run: apple/mac-check.sh
       - uses: actions/upload-artifact@v4
         with:
           name: DMC-Native-Reader-${{ matrix.os }}-dev

@@ -215,9 +215,10 @@ struct ContentView: View {
 
     var body: some View {
         #if os(macOS)
+        let _ = (PlayCheck.windows += 1)
         window
             .frame(minWidth: 640, minHeight: 480)
-            .onAppear { FlyKeys.install(model: model); model.loadCameraChoices() }
+            .onAppear { FlyKeys.install(model: model); model.loadCameraChoices(); PlayCheck.startIfAsked(model) }
         #else
         NavigationStack {
             window
@@ -474,101 +475,12 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .help(model.playing ? "Pause" : "Play")
             .disabled(!model.hasMotion)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(model.motionCards) { card in
-                        if card.separatorBefore { Divider().frame(height: 22) }
-                        motionCardButton(card)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
+            MotionCards(model: model, cards: model.motionCards, active: model.activeCard).equatable()
             MotionSlider(position: model.motionPosition) { model.seekMotion(to: $0) }
         }
         .padding(.horizontal, 10)
         .frame(height: 44)
         .background(Self.stripBackground)
-    }
-
-    @ViewBuilder
-    private func motionCardButton(_ card: MotionCard) -> some View {
-        let label = Text(card.stem.isEmpty ? card.name : card.stem)
-            .font(.system(.caption, design: .monospaced))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .foregroundStyle(Color.white)
-            .background(model.activeCard == card.id ? Color.accentColor.opacity(0.75) : Self.buttonGrey,
-                        in: RoundedRectangle(cornerRadius: 6))
-        if card.scripts.isEmpty {
-            Button { model.play(card: card) } label: { label }
-                .buttonStyle(.plain)
-                .help(card.description)
-                .disabled(card.libraryIndex < 0 && card.stagedIndex < 0)
-        } else {
-            Menu {
-                Section(card.name) {
-                    Button("▶ Play the motion as it is") { model.play(card: card) }
-                }
-                Section("With its MotionScript (effects, sounds, events)") {
-                    ForEach(card.scripts, id: \.self) { script in
-                        // The core's square label ("▶\nS3") is for Android's
-                        // small squares; a menu row says it in words.
-                        Button(script.slot >= 0 ? "▶ Through MotionScript slot \(script.slot)"
-                                                : "▶ Through MotionScript \(script.scriptIndex)") {
-                            model.play(card: card, script: script)
-                        }
-                        .help(script.description)
-                    }
-                }
-            } label: { label }
-                // A plain-styled button menu draws the label as it is, so
-                // script cards are grey like the others (borderless drops it).
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(card.description)
-        }
-    }
-
-    /// The viewfinder the core lays out in frame pixels, scaled to the view.
-    private func viewfinderView(_ finder: Viewfinder, in size: CGSize) -> some View {
-        let sx = size.width / max(1, model.finderFrameSize.width)
-        let sy = size.height / max(1, model.finderFrameSize.height)
-        return ZStack(alignment: .topLeading) {
-            Path { path in
-                path.addRect(CGRect(x: finder.frame.minX * sx, y: finder.frame.minY * sy,
-                                    width: finder.frame.width * sx, height: finder.frame.height * sy))
-                for line in finder.lines {
-                    path.move(to: CGPoint(x: line.minX * sx, y: line.minY * sy))
-                    path.addLine(to: CGPoint(x: line.maxX * sx, y: line.maxY * sy))
-                }
-            }
-            .stroke(Color.white.opacity(0.8), lineWidth: 1)
-            if !finder.status.isEmpty {
-                Text(finder.status)
-                    .font(.system(.caption, design: .monospaced))
-                    .padding(4)
-                    .background(.black.opacity(0.5))
-                    .position(x: size.width / 2, y: max(12, finder.frame.minY * sy - 12))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// A cutscene subtitle where and how the core lays it out (fractions of the view).
-    private func subtitleView(_ s: Subtitle, in size: CGSize) -> some View {
-        let color = { (c: (UInt8, UInt8, UInt8)) in Color(red: Double(c.0) / 255, green: Double(c.1) / 255, blue: Double(c.2) / 255) }
-        return Text(s.text)
-            .font(.system(size: max(10, CGFloat(s.size) * size.height), weight: .semibold))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(color(s.front))
-            .shadow(color: color(s.back), radius: 1.5)
-            .shadow(color: color(s.back), radius: 1.5)
-            .opacity(Double(s.alpha))
-            .frame(width: size.width * 0.9)
-            .position(x: CGFloat(s.centreX) * size.width, y: CGFloat(s.top) * size.height + CGFloat(s.size) * size.height)
-            .allowsHitTesting(false)
     }
 
     private var viewport: some View {
@@ -589,11 +501,8 @@ struct ContentView: View {
                         .interpolation(rect.width >= CGFloat(image.width) ? .none : .high)
                         .frame(width: max(1, rect.width), height: max(1, rect.height))
                         .position(x: rect.midX, y: rect.midY)
-                } else if let image = model.image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
+                } else if model.image != nil {
+                    FramePicture(frame: model.frameShown)
                 } else if model.drawsNothing && !model.thumbnails.isEmpty {
                     thumbnailGrid
                 } else if !model.drawsNothing {
@@ -613,14 +522,12 @@ struct ContentView: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let subtitle = model.subtitle, !subtitle.text.isEmpty {
-                    subtitleView(subtitle, in: geometry.size)
-                }
+                SubtitleView(frame: model.frameShown, size: geometry.size)
             }
             #if os(iOS)
             .overlay(alignment: .bottom) { if model.flying { FlySticks(model: model) } }
             #endif
-            .overlay { if let finder = model.viewfinder { viewfinderView(finder, in: geometry.size) } }
+            .overlay { FinderView(frame: model.frameShown, model: model, size: geometry.size) }
             #if os(iOS)
             // The gestures are the core's (Touch.swift); the dials stay above them.
             .overlay { if model.isPicture || (model.has3D && !model.flying) { TouchSurface(model: model) } }
