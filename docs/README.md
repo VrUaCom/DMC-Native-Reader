@@ -33,7 +33,8 @@ Historical evidence remains authoritative for the build/revision it originally d
 
 ## Current releases
 
-1.1.0 for Android, Windows, Linux, macOS and iOS: `releases/*-1.1.0.md`. The accepted Android baseline is
+2.2.0 for Windows, Linux, macOS, iOS and the Blender add-on: `releases/*-v2.2.0.md`; for Android:
+`releases/android-v162-2.2.0.md`. The accepted Android baseline is
 [v68 / 1.0.41](releases/android-v68-1.0.41.md).
 
 ## Naming policy

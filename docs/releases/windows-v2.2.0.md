@@ -1,8 +1,5 @@
 # DMC Native Reader for Windows — v2.2.0
 
-<!-- prerelease -->
-**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
-
 Windows 10 (1809) or newer, x64.
 
 - **`…-setup.exe`**: installs for your account, no administrator needed; adds itself to "Open with" for `.pac`, `.mod`, `.scm`,

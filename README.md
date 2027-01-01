@@ -60,8 +60,8 @@ The table is generated from public GitHub release metadata. A tag may contain mo
 | ![The photo camera](docs/guide/pictures/camera.png) | **Pictures and video.** A photo camera with a viewfinder, RAW and video with sound. |
 | ![A phone as the camera](docs/guide/pictures/phone-camera.png) | **A phone as the camera, Blender.** Scan a code and move the view with your fingers; open a copy of the model, with its skeleton and motion, in Blender. |
 
-It reads and never writes to the files you open; what it does not know it says. Some of this is newer than the public
-packages: the [guide](docs/guide/README.md) marks it.
+It reads and never writes to the files you open; what it does not know it says. What was added after 2.2.0, the current
+release, is under *Next* in the [changelog](CHANGELOG.md).
 
 ## DMC3 file formats and viewing capabilities
 
@@ -127,15 +127,17 @@ Do **not** use “Devil May Cry 3 HD Collection” as a product title.
 
 ## Platforms
 
-| Platform | Release notes of 1.1.0 |
+| Platform | Release notes of 2.2.0 |
 | --- | --- |
-| Android 8+ (arm64) | [v152 / 1.1.0](docs/releases/android-v152-1.1.0.md) |
-| Windows 10+ (x64) | [1.1.0](docs/releases/windows-v1.1.0.md) |
-| Linux (x86_64) | [1.1.0](docs/releases/linux-v1.1.0.md) |
-| macOS 13+ | [1.1.0](docs/releases/macos-v1.1.0.md) |
-| iOS 16+ (unsigned) | [1.1.0](docs/releases/ios-unsigned-v1.1.0.md) |
+| Android 8+ (arm64) | [v162 / 2.2.0](docs/releases/android-v162-2.2.0.md) |
+| Windows 10+ (x64) | [2.2.0](docs/releases/windows-v2.2.0.md) |
+| Linux (x86_64) | [2.2.0](docs/releases/linux-v2.2.0.md) |
+| macOS 13+ | [2.2.0](docs/releases/macos-v2.2.0.md) |
+| iOS 16+ (unsigned) | [2.2.0](docs/releases/ios-unsigned-v2.2.0.md) |
+| Blender add-on | [2.2.0](docs/releases/blender-v2.2.0.md) |
 
-Each was built, installed and started on GitHub's machines. None is accepted on a physical device yet, and 1.1.0 is not v2.0.
+2.2.0 is the current release. Each package was built on GitHub's machines; what was checked for it, and what was not, is at
+the end of its release notes. None is accepted on a physical device yet.
 The accepted Android baseline stays [v68 / 1.0.41](docs/releases/android-v68-1.0.41.md).
 
 ## Related project

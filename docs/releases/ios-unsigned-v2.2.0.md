@@ -1,8 +1,5 @@
 # DMC Native Reader for iOS and iPadOS — v2.2.0 (unsigned)
 
-<!-- prerelease -->
-**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
-
 iOS 16 or newer. **The `.ipa` carries no signature and does not install by itself**: sign it with your own Apple ID, for
 example with AltStore, SideStore or Sideloadly. With a free Apple ID it has to be signed again every 7 days.
 

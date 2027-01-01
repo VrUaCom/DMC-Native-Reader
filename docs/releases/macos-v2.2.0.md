@@ -1,8 +1,5 @@
 # DMC Native Reader for macOS — v2.2.0
 
-<!-- prerelease -->
-**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
-
 macOS 13 or newer.
 
 - **`…-Apple-silicon.dmg`** for M1 and later, **`…-Intel.dmg`** for Intel Macs.

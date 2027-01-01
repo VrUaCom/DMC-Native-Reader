@@ -27,7 +27,7 @@ This changelog distinguishes accepted `main` history from development candidates
   empty room setups are named now.
 - **Phone as camera**: a new session right after another one shows its picture at once, and turns about its own scene, not the one before.
 
-## 2.2.0 — for testing
+## 2.2.0
 
 - Android v162: the APK carries the licence texts of its third-party components and the terms (`assets/licenses`); the program is that of v161;
 - **A phone in a headset** (Android, *⋮ → In a headset…*): the scene through two lenses, a picture for each eye, the head as the camera, and with ARCore
