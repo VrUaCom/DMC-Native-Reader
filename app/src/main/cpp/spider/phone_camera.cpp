@@ -601,6 +601,8 @@ bool Camera::start(int which, const Limits& limits, const std::string& only) {
     me.image.reset();
     me.photo.reset();
     me.image_number = me.taken_number = me.photo_number = me.jpeg_number = 0;
+    me.shown = {};  // the one before showed its last picture a moment ago
+    me.turning.reset();
     me.asked = {};
     me.session_key.clear();
     me.code_key = new_key();

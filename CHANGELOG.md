@@ -10,6 +10,7 @@ This changelog distinguishes accepted `main` history from development candidates
   a texture set, the shapes of a shadow; what all of it comes to; and under *Worth a look* what the bytes themselves prove: a picture without smaller copies,
   a texture number that no set beside the model has, a shadow that is not closed. A model, picture or shadow that cannot be read makes the check fail
   and is named by its slot. *Compare* names the same facts.
+- **Phone as camera**: a new session right after another one shows its picture at once, and turns about its own scene, not the one before.
 
 ## 2.2.0 — for testing
 
