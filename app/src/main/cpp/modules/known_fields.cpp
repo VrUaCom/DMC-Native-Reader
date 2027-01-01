@@ -29,105 +29,6 @@ template <typename... Args>
 
 constexpr auto kSeen = EvidenceLevel::DataConfirmed;
 
-constexpr Field kPlayer[] = {
-    {0x000, As::Float, "Knock-down 1: speed up", "a frame"},
-    {0x004, As::Float, "Knock-down 1: fall", "a frame, each frame"},
-    {0x008, As::Float, "Knock-down 1: speed back", "a frame"},
-    {0x00C, As::Float, "Knock-down 2: speed up", "a frame"},
-    {0x010, As::Float, "Knock-down 2: fall", "a frame, each frame"},
-    {0x014, As::Float, "Knock-down 2: speed back", "a frame"},
-    {0x018, As::Float, "Knock-down 3: speed up", "a frame"},
-    {0x01C, As::Float, "Knock-down 3: fall", "a frame, each frame"},
-    {0x020, As::Float, "Knock-down 3: speed back", "a frame"},
-    {0x024, As::Float, "Knock-down 4: speed up", "a frame"},
-    {0x028, As::Float, "Knock-down 4: fall", "a frame, each frame"},
-    {0x02C, As::Float, "Knock-down 4: speed back", "a frame"},
-    {0x030, As::Float, "Thrown up: speed up", "a frame"},
-    {0x034, As::Float, "Thrown up: fall", "a frame, each frame"},
-    {0x038, As::Float, "Speed back kept on landing", "times"},
-    {0x084, As::Float, "Close roll: distance", "units"},
-    {0x088, As::Float, "Close roll: style points", ""},
-    {0x08C, As::Float, "Close roll: repeat window", "frames"},
-    {0x090, As::Float, "Close roll: style holds for", "frames"},
-    {0x0C0, As::Float, "Turn to the target", "degrees a frame"},
-    {0x110, As::Float, "Jump direction sector (lock-on)", "degrees"},
-    {0x114, As::Float, "Least height for most air moves", "units"},
-    {0x118, As::Float, "Ledge check: ahead", "units"},
-    {0x11C, As::Float, "Ledge check: least drop", "units"},
-    {0x12C, As::Float, "Sky Stars in one jump", ""},
-    {0x138, As::Float, "Devil Trigger for a dodge (1)", "of 1000 a bar"},
-    {0x13C, As::Float, "Devil Trigger for a dodge (2)", "of 1000 a bar"},
-    {0x158, As::Float, "Devil Trigger for a close roll", "of 1000 a bar"},
-    {0x16C, As::Float, "Cannot be hurt after an item", "frames"},
-    {0x170, As::Float, "Quicksilver costs", "Devil Trigger a frame"},
-    {0x174, As::Float, "Doppelganger costs", "Devil Trigger a frame"},
-    {0x178, As::Float, "Devil Trigger costs", "a frame"},
-    {0x17C, As::Float, "Health lost in player mode 1", "a frame", kSeen},
-    {0x1F0, As::Float, "Wait between Devil Trigger changes", "frames"},
-    {0x1F4, As::Float, "Cannot be hurt after a perfect block", "frames"},
-    {0x20C, As::Float, "Speed back kept on landing (2)", "times"},
-    {0x210, As::Float, "Speed back kept on landing (3)", "times"},
-    {0x214, As::Float, "Speed back kept on landing (4)", "times"},
-    {0x234, As::Float, "Release, variant 191: gauge times", ""},
-    {0x238, As::Float, "Release, variant 191: plus", ""},
-    {0x23C, As::Float, "Release, variant 191: all times", ""},
-    {0x240, As::Float, "Release, variant 192: gauge times", ""},
-    {0x244, As::Float, "Release, variant 192: plus", ""},
-    {0x248, As::Float, "Release, variant 192: all times", ""},
-    {0x24C, As::Float, "Release: gauge times", ""},
-    {0x250, As::Float, "Release: plus", ""},
-    {0x254, As::Float, "Release: all times", ""},
-    {0x2B0, As::Float, "Hold to fill the first charge", "frames"},
-    {0x2B4, As::Float, "Hold for each further bar", "frames"},
-    {0x2B8, As::Float, "Glide: fastest fall", "a frame"},
-    {0x2BC, As::Float, "Glide: braking", "a frame, each frame"},
-    {0x2C0, As::Float, "Cannot be hurt after coming back", "frames"},
-    {0x2C4, As::Float, "Most air shots kept when a move starts", ""},
-    {0x2C8, As::Float, "Release, variant 191: speed of the move", "times"},
-    {0x2E0, As::Float, "Glide: fastest forward", "a frame"},
-    {0x2E4, As::Float, "Second ledge check: ahead", "units"},
-    {0x2E8, As::Float, "Second ledge check: least drop", "units"},
-    {0x2EC, As::Float, "Cannot be hurt when Quicksilver starts", "frames"},
-    {0x2F8, As::Float, "Least height for air move class 5", "units"},
-    {0x2FC, As::Float, "Least height for air move class 6", "units"},
-    {0x32C, As::Float, "Least height for air move class 11", "units"},
-};
-
-constexpr Field kDante[] = {
-    {0x018, As::Float, "Stinger: turns to the target for", "frames more"},
-    {0x01C, As::Float, "Stinger 1: rush lasts", "frames"},
-    {0x020, As::Float, "Stinger 1: rush length", "units"},
-    {0x024, As::Float, "Stinger: stops when pushed back more than", "units a frame"},
-    {0x028, As::Float, "Stinger 2: rush lasts", "frames"},
-    {0x02C, As::Float, "Stinger 2: rush length", "units"},
-    {0x034, As::Float, "Stinger: stops this near the target", "units"},
-    {0x068, As::Float, "Helm Breaker: turns to the target for", "frames"},
-    {0x06C, As::Float, "Helm Breaker: middle version from height", "units"},
-    {0x070, As::Float, "Helm Breaker: high version from height", "units"},
-    {0x164, As::Float, "Artemis: charge step", "frames"},
-    {0x168, As::Float, "Artemis: charge step in Gunslinger", "frames"},
-    {0x2CC, As::Float, "Ebony & Ivory: series ends after", "frames without a shot"},
-    {0x2D0, As::Float, "Ebony & Ivory: strong shots after (level 1)", "shots"},
-    {0x2D4, As::Float, "Ebony & Ivory: strong shots after (level 2)", "shots"},
-    {0x2D8, As::Float, "Ebony & Ivory: strong shots after (level 3)", "shots"},
-    {0x2E0, As::Float, "Shotgun: series ends after", "frames without a shot"},
-    {0x2E4, As::Float, "Shotgun: strong shots after (level 1)", "shots"},
-    {0x2E8, As::Float, "Shotgun: strong shots after (level 2)", "shots"},
-    {0x2EC, As::Float, "Shotgun: strong shots after (level 3)", "shots"},
-    {0x358, As::Float, "Jet Stream: turns to the target for", "frames"},
-    {0x360, As::Float, "Jet Stream: stops when pushed back more than", "units a frame"},
-    {0x364, As::Float, "Jet Stream: strikes this near the target", "units"},
-    {0x56C, As::Float, "Acid Rain: series starts within", "frames"},
-    {0x570, As::Float, "Acid Rain: lasts at most", "frames"},
-    {0x574, As::Float, "Acid Rain: series grows every", "frames"},
-    {0x578, As::Float, "Acid Rain: first volley after", "frames"},
-    {0x57C, As::Float, "Acid Rain: between volleys", "frames"},
-    {0x580, As::Float, "Sniper: button not looked at for", "frames"},
-    {0x584, As::Float, "Spiral: aims at a target within", "degrees"},
-    {0x5A4, As::Float, "Kalina Ann: aims at a target within", "degrees"},
-};
-constexpr std::size_t kDanteSize = 448U * 4U, kVergilSize = 168U * 4U;
-
 // Flicker of thin lines taken away by mixing in the picture before.
 constexpr Field kSmoothing[] = {
     {0x00, As::Whole, "Shift of the copy (1)", "small steps"},
@@ -219,11 +120,35 @@ constexpr Field kGrain[] = {
     {0x18, As::Colour, "First colour (mixing from 2)", ""},
     {0x1C, As::Colour, "Second colour (mixing from 2)", ""},
 };
+// 0x1403196A0 draws it: noise of four sizes, coloured from the first colour to
+// the second, drawn twice as two sheets that come nearer one after the other.
 constexpr Field kMist[] = {
+    {0x00, As::Whole, "Mixing (0 over, others add)", ""},
+    {0x04, As::Whole, "Layers of noise (the HD game always takes 4)", "", kSeen},
+    {0x08, As::Float, "Fineness sideways", ""},
+    {0x0C, As::Float, "Fineness up and down", ""},
+    {0x10, As::Float, "Shift with the camera", "times"},
+    {0x14, As::Float, "A sheet grows on its way by", "times"},
+    {0x18, As::Whole, "Wind blows to", "degrees"},
+    {0x1C, As::Float, "Wind speed", ""},
+    {0x20, As::Whole, "Start of the random noise", ""},
     {0x28, As::Colour, "First colour", ""},
     {0x2C, As::Colour, "Second colour", ""},
     {0x30, As::Byte, "Strength of the first", ""},
     {0x31, As::Byte, "Strength of the second", ""},
+};
+
+// 0x140318610: a line is drawn where two neighbours have different numbers.
+constexpr Field kEdges[] = {
+    {0x00, As::Whole, "Colour of the lines (0: black, others: as given)", ""},
+    {0x04, As::Colour, "Colour and strength", ""},
+    {0x08, As::Whole, "Line width sideways (the HD game: always one pixel)", "", kSeen},
+    {0x0C, As::Whole, "Line width up and down (the HD game: always one pixel)", "", kSeen},
+    {0x10, As::Objects, "Number by object id (equal: no line)", ""},
+};
+// 0x140318520: of the four values the HD game's drawing takes one.
+constexpr Field kDrawing[] = {
+    {0x08, As::Whole, "On (only 1 draws it)", ""},
 };
 
 }  // namespace
@@ -269,16 +194,6 @@ void add(InspectionNode& node, std::span<const std::uint8_t> bytes, std::span<co
     }
 }
 
-std::span<const Field> player_settings() noexcept { return kPlayer; }
-
-std::span<const Field> move_settings(std::span<const std::uint8_t> bytes) noexcept {
-    if (bytes.size() < kDanteSize) return {};
-    // In an archive Vergil's 168 numbers are followed by zeros.
-    const auto rest = bytes.subspan(kVergilSize, kDanteSize - kVergilSize);
-    if (std::ranges::all_of(rest, [](std::uint8_t v) { return v == 0U; })) return {};
-    return kDante;
-}
-
 ScreenEffect screen_effect(std::uint32_t kind) noexcept {
     switch (kind) {
     case 1U: return {"Line smoothing", "thin lines stop flickering", 0x15U, kSmoothing};
@@ -286,7 +201,7 @@ ScreenEffect screen_effect(std::uint32_t kind) noexcept {
     case 3U: return {"Depth of field", "only what is near the focus is sharp", 0x25U, kFocusBlur};
     case 4U: return {"Gradient fog", "fog that grows with the distance", 0x17U, kGradientFog};
     case 5U: return {"Recolouring", "the dark and the light take a colour each", 0x8FU, kRecolour};
-    case 6U: return {"Screen effect 6", "no stage of the game uses it", 0x39U, {}};
+    case 6U: return {"Screen effect 6", "no stage of the game uses it, and the HD game draws nothing for it", 0x39U, {}};
     case 7U: return {"Star glare", "rays from bright points", 0xA1U, kStars};
     case 8U: return {"Glow", "bright parts shine over their edges", 0x91U, kGlow};
     case 9U: return {"Glow (second kind)", "bright parts shine over their edges", 0x91U, kGlow};
@@ -294,8 +209,8 @@ ScreenEffect screen_effect(std::uint32_t kind) noexcept {
     case 11U: return {"Heat haze", "the distance shimmers", 0x29U, kHaze};
     case 12U: return {"Film grain", "fine noise over the picture", 0x21U, kGrain};
     case 13U: return {"Drifting mist", "mist made of noise in two colours", 0x33U, kMist};
-    case 14U: return {"Edges", "lines where one thing ends before another", 0x91U, {}};
-    case 15U: return {"Screen effect 15", "one stage of the game uses it", 0x11U, {}};
+    case 14U: return {"Edges", "lines where one thing ends before another", 0x91U, kEdges};
+    case 15U: return {"Line drawing", "the picture becomes dark outlines on white", 0x11U, kDrawing};
     default: return {};
     }
 }

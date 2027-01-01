@@ -122,8 +122,13 @@ void add_rows(InspectionNode& root, std::string_view title, std::span<const std:
     return out;
 }
 
-void add_settings(InspectionNode& root, std::span<const std::uint8_t> b, std::span<const known_fields::Field> fields) {
+void add_settings(InspectionNode& root, std::span<const std::uint8_t> b, std::span<const known_fields::Field> fields,
+                  std::size_t numbers) {
     if (fields.empty()) return;
+    if (numbers > fields.size())
+        property(root, "Not used", "the game reads " + std::to_string(fields.size()) + " of the " + std::to_string(numbers) +
+                     " numbers; no code was found that reads the other " + std::to_string(numbers - fields.size()),
+                 EvidenceLevel::ExeConfirmed);
     InspectionNode node;
     node.id = "settings";
     node.title = "What is known";
@@ -463,7 +468,7 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                      EvidenceLevel::ExeConfirmed);
             property(root, "Numbers", std::to_string(rows * 4U) + " from the first byte; the file has no tag (\"ff&A\" is the number 10.4)",
                      EvidenceLevel::ExeConfirmed);
-            add_settings(root, data, known_fields::player_settings());
+            add_settings(root, data, known_fields::player_settings(), known_fields::kPlayerSettings);
             add_rows(root, "All numbers, four a row", data, 0U, 16U, rows);
             out.image_preview = views::render_number_table(number_table(data, rows, "PLAYER SETTINGS  ", "FALLS, DODGES, DEVIL TRIGGER AND HEIGHTS; THE NAMED ONES ARE IN INFO"));
             out.detail = "ff&A | player settings, " + std::to_string(rows * 4U) + " numbers";
@@ -513,7 +518,9 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                      "handlers and the objects it owns (timers, speeds, ranges; 0x1401FEFF0, 0x1401D85D0 ...). "
                      "Gameplay only: nothing drawn depends on it.",
                      EvidenceLevel::ExeConfirmed);
-            add_settings(root, data, known_fields::move_settings(data));
+            const auto moves = known_fields::move_settings(data);
+            if (!moves.owner.empty()) property(root, "Moves of", std::string{moves.owner}, EvidenceLevel::ExeConfirmed);
+            add_settings(root, data, moves.fields, moves.numbers);
             add_rows(root, "Values (four per row: floats, a few ints)", data, 0U, 16U, size / 16U);
             out.image_preview = views::render_number_table(
                 number_table(data, size / 16U, "PLAYER TUNING  ", "TIMERS, SPEEDS AND RANGES OF THE PLAYER'S ACTIONS, FOUR A ROW"));

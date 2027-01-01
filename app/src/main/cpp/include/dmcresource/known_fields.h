@@ -39,13 +39,19 @@ void add(InspectionNode& node, std::span<const std::uint8_t> bytes, std::span<co
 // 224 numbers from the first byte on. The file has no tag: what used to be
 // taken for one, "ff&A", is its first number, 10.4, as the speed upwards of
 // the first knock-down. The same bytes for every character and costume.
+// A number without a field is one that nothing in the game reads.
 inline constexpr std::size_t kPlayerSettings = 224U;
 [[nodiscard]] std::span<const Field> player_settings() noexcept;
 
 // ---- the settings of the moves (player archive slot 11) -------------------
-// Dante's has 448 numbers. Vergil's is his own, 168 numbers, with nothing
-// named yet: an empty list.
-[[nodiscard]] std::span<const Field> move_settings(std::span<const std::uint8_t> bytes) noexcept;
+// Dante's has 448 numbers, Vergil's is his own with 168; the same place means
+// different things in the two. Empty for a file that is neither.
+struct MoveSettings final {
+    std::string_view owner;
+    std::size_t numbers{};
+    std::span<const Field> fields;
+};
+[[nodiscard]] MoveSettings move_settings(std::span<const std::uint8_t> bytes) noexcept;
 
 // ---- screen effects (the sections of SEF) ---------------------------------
 // The game copies each kind's values field by field (0x14031F050).

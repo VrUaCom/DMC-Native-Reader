@@ -150,12 +150,23 @@ int main() {
         assert(info.find("10.4 a frame  (+0x0)") != std::string::npos);
         assert(info.find("Turn to the target") != std::string::npos);
     }
-    // The settings of the moves: Dante's have names, Vergil's 168 none.
+    // The settings of the moves: Dante's 448 and Vergil's 168 are two lists.
     std::vector<std::uint8_t> moves(448U * 4U);
     std::fill_n(moves.begin(), 168U * 4U, std::uint8_t{1U});
-    assert(known_fields::move_settings(moves).empty() && known_fields::move_settings({moves.data(), 672U}).empty());
+    assert(known_fields::move_settings(moves).owner == "Vergil" && known_fields::move_settings({moves.data(), 672U}).owner == "Vergil");
+    assert(known_fields::move_settings({moves.data(), 668U}).fields.empty());
+    const auto vergil = known_fields::move_settings(moves);
     moves[0x700U - 1U] = 1U;
-    assert(!known_fields::move_settings(moves).empty());
+    assert(known_fields::move_settings(moves).owner == "Dante");
+    const auto name_at = [](std::span<const known_fields::Field> fields, std::size_t at) {
+        for (const auto& field : fields) if (field.at == at) return field.name;
+        return std::string_view{};
+    };
+    // The step of Artemis is a setting of the player, not of the moves.
+    assert(name_at(known_fields::player_settings(), 0x164U) == "Artemis: charge step");
+    assert(name_at(known_fields::move_settings(moves).fields, 0x164U).empty());
+    assert(name_at(known_fields::move_settings(moves).fields, 0x130U).starts_with("Ebony & Ivory"));
+    assert(name_at(vergil.fields, 0x130U).starts_with("Judgement Cut"));
     // Every named place is inside its file, in order, and named once.
     const auto in_order = [](std::span<const known_fields::Field> fields, std::size_t end) {
         for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -164,7 +175,8 @@ int main() {
         }
         return true;
     };
-    assert(in_order(known_fields::player_settings(), 224U * 4U) && in_order(known_fields::move_settings(moves), moves.size()));
+    assert(in_order(known_fields::player_settings(), 224U * 4U) && in_order(known_fields::move_settings(moves).fields, moves.size()) &&
+           in_order(vergil.fields, 672U));
     for (std::uint32_t kind = 1U; kind <= 15U; ++kind) {
         const auto effect = known_fields::screen_effect(kind);
         assert(!effect.name.empty() && effect.least > 0x10U && in_order(effect.fields, effect.least - 1U));

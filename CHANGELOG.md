@@ -16,7 +16,10 @@ This changelog distinguishes accepted `main` history from development candidates
   - event zones (EVE): what a zone does, its fog, message, orbs or secret mission; entrances (POS) with their camera angle;
   - sounds by number (dbsT), the sound memory map, the parts a cutscene shows and hides (HID);
   - collision (HITS): whom a surface lets through;
-  - player settings: 61 of 224 shared numbers and 31 of Dante's 448 have names. `ff&A` was never a tag: it is the first of these numbers, 10.4.
+  - player settings: every number the game reads has a name: 197 of the 224 shared ones, 376 of Dante's 448 and, in a list of his own, 142 of Vergil's 168
+    (rushes, turns, charges, shots, bats, summoned swords, blocks, tricks). For the others no code was found that reads them, and the Reader says so.
+    `ff&A` was never a tag: it is the first of these numbers, 10.4;
+  - the rare screen effects: mist (wind, fineness, shift with the camera), edges, line drawing.
 - **The game's camera in a base room** follows the game's rule: the priority decides which camera, a rail camera looks at the player, and the view changes with
   the distance. Before: the smallest zone won, and a rail camera looked at its rail.
 - No file in an archive is left without a kind in the 342 files of the volume at hand: effect records of cutscenes, an attack list of Cerberus and two
