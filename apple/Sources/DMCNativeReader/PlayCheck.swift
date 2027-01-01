@@ -20,7 +20,7 @@ enum PlayCheck {
         }
         model.open(url: URL(fileURLWithPath: path))
         after(4) {
-            guard let card = model.motionCards.first else { finish("no motion", 1) }
+            guard let card = model.motionCards.first else { finish("no motion yet", 3) }
             model.play(card: card)
             after(2) {
                 let frames = Self.frames, windows = Self.windows, cpu = clock(), start = Date()
