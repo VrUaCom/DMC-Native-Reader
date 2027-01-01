@@ -34,6 +34,8 @@ public final class CompanionMenu {
     public static final int PREFLIGHT = 34;
     public static final int PHONE_CAMERA = 36;
     public static final int BLENDER = 37;
+    /** This phone in a headset with lenses. */
+    public static final int HEADSET = 39;
     /** Every action of the archive's scripts. */
     public static final int ACTIONS = 38;
     public static final int CUTSCENE_CAMERA = 22;

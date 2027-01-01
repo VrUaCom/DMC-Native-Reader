@@ -176,6 +176,7 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     if (has(widow::StateFlag::CanRender)) {
         add(menu.rows, Companion::Blender, "Open in Blender\xE2\x80\xA6");
         add(menu.rows, Companion::PhoneCamera, "Phone as camera\xE2\x80\xA6");
+        if (facts.headset) add(menu.rows, Companion::Headset, "In a headset\xE2\x80\xA6");
     }
     // One browser for the archive the scene came from.
     if (facts.files_button) {

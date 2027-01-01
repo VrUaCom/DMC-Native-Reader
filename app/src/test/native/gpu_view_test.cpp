@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "dmcresource/camera_post.h"
+#include "dmcresource/spider/headset.h"
 #include "dmcresource/view_gpu.h"
 #if defined(__APPLE__)
 extern "C" void dmc_install_metal_view_backend();
@@ -319,6 +320,38 @@ int main(int argc, char** argv) {
                 ++bad;
                 for (std::size_t i = 0; i < made.size(); ++i) std::printf("%02x%s", made[i], (i + 1U) % (kColumns * 3U) == 0U ? "\n" : "");
             }
+        }
+    }
+    {
+        // A headset's screen out of two eyes' pictures: the chip's against the CPU's.
+        namespace headset = spider::headset;
+        Scene left, right;
+        right.frame.fade = {200, 30, 60, 0.5F};
+        RgbaImage eyes[2];
+        bool drawn = backend->draw(left.frame, eyes[0]) && backend->draw(right.frame, eyes[1]);
+        auto warp = headset::bend({480, 240, 4.0F, 4.0F}, {60.0F, 40.0F, 0.0F, 0.34F, 0.55F, 0.9F}, 4096);
+        warp.turn = headset::between({0.3F, 0.1F, 0.0F}, {0.27F, 0.13F, 0.05F});
+        auto other = warp;
+        other.eye = 1;
+        left.frame.warp = &warp;
+        right.frame.warp = &other;
+        RgbaImage none, screen;
+        drawn = drawn && backend->draw(left.frame, none) && backend->draw(right.frame, screen);
+        if (!warp.kept || !other.kept) {
+            std::cout << "headset: this backend leaves it to the CPU\n";
+        } else {
+            const auto wanted = headset::through_lenses(warp, eyes[0], eyes[1], warp.turn);
+            long total = 0;
+            int off = 0;
+            drawn = drawn && screen.pixels.size() == wanted.pixels.size();
+            for (std::size_t i = 0; drawn && i < wanted.pixels.size(); ++i) {
+                const int d = std::abs(int{screen.pixels[i]} - int{wanted.pixels[i]});
+                total += d;
+                off += d > 24 ? 1 : 0;
+            }
+            const double mean = static_cast<double>(total) / static_cast<double>(wanted.pixels.size());
+            std::cout << "headset: mean difference " << mean << ", " << off << " of " << wanted.pixels.size() << " far off\n";
+            if (!drawn || mean > 0.6 || off > static_cast<int>(wanted.pixels.size() / 200U)) ++bad;
         }
     }
     const auto stats = gpu_shader_stats();

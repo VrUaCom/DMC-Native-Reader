@@ -8,6 +8,7 @@
 #include "dmcresource/spider/picture_run.h"
 #include "dmcresource/spider/about.h"
 #include "dmcresource/spider/blender.h"
+#include "dmcresource/spider/headset.h"
 #include "dmcresource/spider/phone_camera.h"
 #include "dmcresource/spider/playback.h"
 #include "dmcresource/spider/touch.h"
@@ -744,6 +745,70 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_renderToBuffer(
         profile::frame_done();
         return status;
     } catch (...) { return 0; }
+}
+
+// The phone in a headset (spider/headset.h).
+extern "C" JNIEXPORT jobject JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetChoices(JNIEnv* env, jclass) {
+    try { return menu_object(env, dmcresource::spider::headset::worn().choices()); } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetPress(JNIEnv*, jclass, jint id) {
+    dmcresource::spider::headset::worn().press(id);
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetText(JNIEnv* env, jclass) {
+    try { return new_utf(env, dmcresource::spider::headset::worn().text().c_str()); } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetRestore(JNIEnv* env, jclass, jstring text) {
+    if (text == nullptr) return;
+    if (const char* chars = env->GetStringUTFChars(text, nullptr)) {
+        dmcresource::spider::headset::worn().restore(chars);
+        env->ReleaseStringUTFChars(text, chars);
+    }
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetEnter(JNIEnv*, jclass, jlong handle, jint width, jint height, jfloat yaw, jfloat zoom,
+                                                           jint render_flags, jfloat pan_x, jfloat pan_y, jfloat room_yaw, jboolean follow,
+                                                           jfloat dolly) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        return dmcresource::spider::headset::worn().enter(from_handle(handle), width, height, yaw, zoom, static_cast<std::uint32_t>(render_flags),
+                                                          view_controls(pan_x, pan_y, room_yaw, follow, dolly)) ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetLeave(JNIEnv*, jclass) { dmcresource::spider::headset::worn().leave(); }
+// The sensors', from their own threads: no session, no session lock.
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetTurn(JNIEnv*, jclass, jfloat heading, jfloat elevation, jfloat roll) {
+    dmcresource::spider::headset::worn().turn(heading, elevation, roll);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetWalk(JNIEnv*, jclass, jfloat forward, jfloat right, jfloat up) {
+    dmcresource::spider::headset::worn().walk(forward, right, up);
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetTap(JNIEnv*, jclass, jint kind) {
+    using Headset = dmcresource::spider::headset::Headset;
+    return kind < 0 || kind > 2 ? 0 : static_cast<jint>(dmcresource::spider::headset::worn().tap(static_cast<Headset::Tap>(kind)));
+}
+// A frame for a screen of that size and pixels a millimetre, the motion at
+// motion_frame (NaN: as it is): true when it is on the window already.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_headsetFrame(JNIEnv*, jclass, jlong handle, jint width, jint height, jfloat per_mm_x,
+                                                           jfloat per_mm_y, jint render_flags, jfloat motion_frame) {
+    const SessionLock jni_lock{session_mutex()};
+    Session* session = from_handle(handle);
+    if (session == nullptr) return JNI_FALSE;
+    try {
+        if (std::isfinite(motion_frame)) (void)dmcresource::motion::apply_motion_frame(session, motion_frame);
+        const auto image = dmcresource::spider::headset::worn().render(session, {width, height, per_mm_x, per_mm_y},
+                                                                       static_cast<std::uint32_t>(render_flags), true);
+        dmcresource::frame_profile::frame_done();
+        return image.width > 0 && image.pixels.empty() ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
 }
 
 // The photo and video camera (core spider/camera.h). Settings: one row per
@@ -2575,6 +2640,7 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_companionMenu(
                                   .room_shown = room_shown == JNI_TRUE,
                                   .recording = recording == JNI_TRUE,
                                   .stage_sounds = true,
+                                  .headset = true,
                                   .files_button = true});
         jclass type = env->FindClass("com/dmcrengine/nativeviewer/CompanionMenu");
         if (type == nullptr) return nullptr;

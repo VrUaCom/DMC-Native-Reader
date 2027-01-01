@@ -126,6 +126,25 @@ struct GpuCapabilities final {
     float max_anisotropy{};  // 0: no anisotropic filtering
 };
 
+// One of a headset's two pictures (spider/headset.h). The backend keeps the
+// left eye's (0); with the right one's it makes the screen out of both, bent
+// for the lenses, and shows or returns that instead of the frame.
+struct EyeWarp final {
+    int eye{};
+    int width{}, height{};              // the screen
+    int eye_width{}, eye_height{};
+    float focal{};                      // of an eye's picture, pixels
+    std::array<float, 2> reach{};       // the tangents at its sides
+    std::array<float, 2> centre_x{};    // the lenses' middles on the screen, pixels
+    float centre_y{};
+    std::array<float, 2> tan_per_pixel{};
+    float k1{}, k2{};
+    float edge{};                       // the tangent where a lens ends
+    std::array<float, 9> turn{};        // rows; from the head now to the camera's
+    std::function<std::array<float, 9>()> late;  // `turn`, read as the screen is made
+    mutable bool kept{};                // the backend did its part
+};
+
 struct GpuViewFrame final {
     GpuViewOptions options{};
     int width{};
@@ -180,6 +199,8 @@ struct GpuViewFrame final {
     // The photo camera's development (null: the frame as drawn). The
     // backend sets post->applied when it developed the frame.
     const CameraPost* post{};
+
+    const EyeWarp* warp{};
 
     // A cutscene's fade over the drawn scene (rgb 0..255, amount 0..1),
     // laid before the development.

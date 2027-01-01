@@ -17,6 +17,8 @@
 
 namespace dmcresource {
 
+struct EyeWarp;
+
 enum class RenderFlag : std::uint32_t {
     Wireframe = 1U << 0U,
     Hierarchy = 1U << 1U,
@@ -141,6 +143,8 @@ struct ViewState {
     std::vector<float>* depth_out{};
     // The photo camera's development for a GPU frame (null: none).
     const CameraPost* post{};
+    // An eye of a headset (view_gpu.h); null: an ordinary view.
+    const EyeWarp* warp{};
     // A cutscene's fade over the drawn scene, before the photo camera
     // develops it: the colour (0..255) and how much of it covers the
     // picture (0: none).

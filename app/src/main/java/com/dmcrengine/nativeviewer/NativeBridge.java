@@ -240,6 +240,24 @@ public final class NativeBridge {
     public static native int phoneState();
     /** What to say now, and the buttons to send back. */
     public static native NativeMenu phoneMenu();
+
+    // This phone in a headset (spider/headset.h): the choices before it goes in, one text to store,
+    // the sensors from any thread, and frames that go straight to the window.
+    public static native NativeMenu headsetChoices();
+    public static native void headsetPress(int id);
+    public static native String headsetText();
+    public static native void headsetRestore(String text);
+    public static native boolean headsetEnter(long handle, int width, int height, float yaw, float zoom, int renderFlags,
+            float panX, float panY, float roomYaw, boolean follow, float dolly);
+    public static native void headsetLeave();
+    public static native void headsetTurn(float heading, float elevation, float roll);
+    public static native void headsetWalk(float forward, float right, float up);
+    /** kind: HEADSET_TAP_*; what to do: 0 nothing, HEADSET_PLAY, HEADSET_NEXT_MOTION. */
+    public static native int headsetTap(int kind);
+    public static final int HEADSET_TAP_ONCE = 0, HEADSET_TAP_TWICE = 1, HEADSET_TAP_HELD = 2;
+    public static final int HEADSET_PLAY = 1, HEADSET_NEXT_MOTION = 2;
+    public static native boolean headsetFrame(long handle, int width, int height, float perMmX, float perMmY, int renderFlags, float motionFrame);
+
     public static native void phonePress(int id);
     /** The code to scan, a square of ARGB pixels; null when there is none to show. */
     public static native int[] phoneCode(int pixelsPerModule);

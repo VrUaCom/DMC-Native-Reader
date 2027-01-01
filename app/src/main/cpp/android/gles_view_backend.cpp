@@ -378,6 +378,35 @@ void main() {
 }
 )";
 
+// A headset's screen out of both eyes' pictures: headset.cpp's seen_at().
+constexpr const char* kWarpFragment = R"(#version 300 es
+precision highp float;
+uniform sampler2D u_left;
+uniform sampler2D u_right;
+uniform vec4 u_screen;   // its size; what is drawn on, times this; 1: rows go up
+uniform float u_up;
+uniform vec3 u_centre;   // x of both lenses, y
+uniform vec2 u_tan;
+uniform vec3 u_lens;     // k1, k2, edge
+uniform vec2 u_reach;
+uniform mat3 u_turn;
+out vec4 o;
+void main() {
+    vec2 p = gl_FragCoord.xy * u_screen.zw;
+    if (u_up > 0.5) p.y = u_screen.y - p.y;
+    bool left = p.x < u_screen.x * 0.5;
+    vec2 d = (p - vec2(left ? u_centre.x : u_centre.y, u_centre.z)) * u_tan;
+    float r2 = dot(d, d);
+    d *= 1.0 + u_lens.x * r2 + u_lens.y * r2 * r2;
+    vec3 v = vec3(d.x, -d.y, 1.0) * u_turn;
+    vec2 at = vec2(0.5) + vec2(0.5, -0.5) * v.xy / (max(v.z, 1.0e-3) * u_reach);
+    // Both are read: a texture read in a branch has no derivative to go by.
+    vec3 a = textureLod(u_left, at, 0.0).rgb, b = textureLod(u_right, at, 0.0).rgb;
+    bool dark = dot(d, d) > u_lens.z * u_lens.z || v.z <= 1.0e-3 || any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)));
+    o = vec4(dark ? vec3(0.0) : left ? a : b, 1.0);
+}
+)";
+
 constexpr const char* kSharpenFragment = R"(#version 300 es
 precision highp float;
 uniform sampler2D u_src;
@@ -947,6 +976,105 @@ private:
 
     // The frame's colour and depth as textures, two more to pass between
     // passes, and the auto focus's 16 x 16.
+    // ---- a headset's two eyes ----
+    void destroy_eyes() {
+        for (std::size_t i = 0U; i < 2U; ++i) {
+            if (eye_fbo_[i] != 0U) glDeleteFramebuffers(1, &eye_fbo_[i]);
+            if (eye_tex_[i] != 0U) glDeleteTextures(1, &eye_tex_[i]);
+            eye_fbo_[i] = eye_tex_[i] = 0U;
+        }
+        eye_width_ = eye_height_ = 0;
+        left_kept_ = false;
+    }
+    bool ensure_eyes(int width, int height) {
+        if (!warp_tried_) {
+            warp_tried_ = true;
+            warp_program_ = link(kFullVertex, kWarpFragment);
+            glGenVertexArrays(1, &warp_vao_);
+        }
+        if (warp_program_ == 0U) return false;
+        if (width == eye_width_ && height == eye_height_) return true;
+        destroy_eyes();
+        for (std::size_t i = 0U; i < 2U; ++i) {
+            eye_tex_[i] = make_texture(GL_RGBA8, width, height, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+            eye_fbo_[i] = make_fbo(eye_tex_[i], 0U);
+        }
+        if (eye_fbo_[0] == 0U || eye_fbo_[1] == 0U || glGetError() != GL_NO_ERROR) {
+            destroy_eyes();
+            return false;
+        }
+        eye_width_ = width;
+        eye_height_ = height;
+        return true;
+    }
+    // Onto the bound framebuffer; `up`: a window, whose rows go up.
+    void draw_warp(const dmcresource::EyeWarp& warp, int width, int height, bool up) {
+        glViewport(0, 0, width, height);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glUseProgram(warp_program_);
+        const auto at = [this](const char* name) { return glGetUniformLocation(warp_program_, name); };
+        bind_unit(1U, eye_tex_[0]);
+        bind_unit(2U, eye_tex_[1]);
+        glUniform1i(at("u_left"), 1);
+        glUniform1i(at("u_right"), 2);
+        glUniform4f(at("u_screen"), static_cast<float>(warp.width), static_cast<float>(warp.height),
+                    static_cast<float>(warp.width) / static_cast<float>(width), static_cast<float>(warp.height) / static_cast<float>(height));
+        glUniform1f(at("u_up"), up ? 1.0F : 0.0F);
+        glUniform3f(at("u_centre"), warp.centre_x[0], warp.centre_x[1], warp.centre_y);
+        glUniform2f(at("u_tan"), warp.tan_per_pixel[0], warp.tan_per_pixel[1]);
+        glUniform3f(at("u_lens"), warp.k1, warp.k2, warp.edge);
+        glUniform2f(at("u_reach"), warp.reach[0], warp.reach[1]);
+        glBindVertexArray(warp_vao_);
+        // The last thing asked: where the head is now. Its rows are the
+        // shader's columns, which a vector on the left multiplies.
+        const auto turn = warp.late ? warp.late() : warp.turn;
+        glUniformMatrix3fv(at("u_turn"), 1, GL_FALSE, turn.data());
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(0U);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    // The eye's finished picture in `fbo` is kept; with the right one the
+    // screen is made, shown or read back.
+    bool take_eye(const GpuViewFrame& frame, GLuint fbo, bool show, RgbaImage& image) {
+        const auto& warp = *frame.warp;
+        const int w = frame.width, h = frame.height;
+        if (!ensure_eyes(w, h)) return false;
+        const std::size_t eye = warp.eye == 0 ? 0U : 1U;
+        if (eye == 1U && !left_kept_) return false;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, eye_fbo_[eye]);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        left_kept_ = eye == 0U;
+        bool done = glGetError() == GL_NO_ERROR;
+        if (eye == 1U && done) {
+            if (show && present(0U, w, h, &warp)) {
+                frame.presented = true;
+            } else {
+                const GLuint screen = make_texture(GL_RGBA8, warp.width, warp.height, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
+                GLuint target = make_fbo(screen, 0U);
+                done = target != 0U;
+                if (done) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, target);
+                    draw_warp(warp, warp.width, warp.height, false);
+                    done = read_back(target, warp.width, warp.height, image);
+                    glDeleteFramebuffers(1, &target);
+                }
+                glDeleteTextures(1, &screen);
+            }
+        }
+        warp.kept = done;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0U);
+        trim_textures();
+        return done;
+    }
+
     bool ensure_post_targets(int width, int height) {
         if (width == post_width_ && height == post_height_ && post_fbo_ != 0U) return true;
         destroy_post_targets();
@@ -1566,6 +1694,7 @@ private:
             read_fbo = resolve_fbo_;
         }
         draw_overlay(frame, read_fbo);
+        if (frame.warp != nullptr) return take_eye(frame, read_fbo, show, image);
         // A development that did not run is the CPU's to do: it needs the pixels.
         const bool undeveloped = frame.post != nullptr && frame.post->enabled;
         if (show && !undeveloped && present(read_fbo, frame.width, frame.height)) {
@@ -1699,7 +1828,7 @@ private:
 
     // The frame in `fbo` (single-sampled, GL row 0 = image row 0) onto the
     // window, scaled to it and turned upright, then shown.
-    bool present(GLuint fbo, int width, int height) {
+    bool present(GLuint fbo, int width, int height, const dmcresource::EyeWarp* warp = nullptr) {
         if (eglMakeCurrent(display_, window_surface_, window_surface_, context_) != EGL_TRUE) {
             make_current();
             window_failed_ = true;
@@ -1710,7 +1839,11 @@ private:
         eglQuerySurface(display_, window_surface_, EGL_WIDTH, &window_width);
         eglQuerySurface(display_, window_surface_, EGL_HEIGHT, &window_height);
         bool ok = window_width > 0 && window_height > 0;
-        if (ok) {
+        if (ok && warp != nullptr) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0U);
+            draw_warp(*warp, window_width, window_height, true);
+            ok = glGetError() == GL_NO_ERROR;
+        } else if (ok) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0U);
             glDisable(GL_SCISSOR_TEST);
@@ -1719,8 +1852,10 @@ private:
             glBlitFramebuffer(0, 0, width, height, 0, window_height, window_width, 0, GL_COLOR_BUFFER_BIT,
                               same ? GL_NEAREST : GL_LINEAR);
             ok = glGetError() == GL_NO_ERROR;
+        }
+        if (ok) {
 #ifndef __ANDROID__
-            if (ok) {
+            {
                 auto* stand_in = static_cast<PresentStandIn*>(window_);
                 stand_in->pixels.resize(static_cast<std::size_t>(window_width) * window_height * 4U);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, 0U);
@@ -1761,6 +1896,10 @@ private:
     bool window_config_{false};
     void* window_{};
     bool window_failed_{false};
+    std::array<GLuint, 2> eye_tex_{}, eye_fbo_{};
+    int eye_width_{}, eye_height_{};
+    bool left_kept_{}, warp_tried_{};
+    GLuint warp_program_{}, warp_vao_{};
     EGLSurface window_surface_{EGL_NO_SURFACE};
     // The photo camera's passes and targets (made on first use).
     bool post_tried_{false};

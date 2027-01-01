@@ -519,6 +519,8 @@ struct ViewControls final {
     // The frame may go straight to the view's window (view_renderer.h);
     // only the view's own frames ask, never a capture.
     bool present{};
+    // An eye of a headset (view_gpu.h).
+    const EyeWarp* warp{};
 };
 
 // World position of the camera of that view (the start of a fly camera).

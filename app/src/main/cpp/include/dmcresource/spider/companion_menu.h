@@ -67,6 +67,8 @@ enum class Companion : int {
     PhoneCamera = 36,
     // rows: what is open, in Blender (blender.h)
     Blender = 37,
+    // rows: a phone in a headset with lenses (headset.h)
+    Headset = 39,
     // rows: every action of the archive's scripts (stage_actions.h action_menu)
     Actions = 38,
 };
@@ -80,6 +82,7 @@ struct ShellFacts final {
     bool room_shown{};
     bool recording{};              // a video of the view is being recorded
     bool stage_sounds{};           // the shell can pick a stage's sound bank (snd_rNNN.pac)
+    bool headset{};                // the shell is on a phone that can be worn (headset.h)
     bool files_button{};           // the shell has a button for the archive's files (☰): no menu row
 };
 

@@ -2516,7 +2516,8 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     view.dolly = std::isfinite(controls.dolly)
         ? std::clamp(controls.dolly, kDollyMin, session_dolly_limit(&session)) : 0.0F;
     // A cutscene's camera drives the view until the user takes it.
-    if (const auto director = demo::director_view(session)) {
+    // A worn one is never turned by it.
+    if (const auto director = controls.warp == nullptr ? demo::director_view(session) : std::nullopt) {
         view.yaw_radians = director->yaw;
         view.pitch_radians = std::clamp(director->pitch, -1.55f, 1.55f);
         view.zoom = std::clamp(director->zoom, 0.15f, 8.0f);
@@ -2539,6 +2540,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     view.post = controls.post;
     view.roll_radians = std::isfinite(controls.roll) ? controls.roll : 0.0F;
     view.present = controls.present;
+    view.warp = controls.warp;
     if (const auto fade = demo::fade_at(session); fade.amount > 0.0F) {
         view.fade = {static_cast<float>(fade.r), static_cast<float>(fade.g), static_cast<float>(fade.b),
                      std::min(fade.amount, 1.0F)};

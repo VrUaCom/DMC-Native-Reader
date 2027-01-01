@@ -2563,6 +2563,7 @@ GpuViewFrame build_gpu_frame(const Mesh& mesh, int width, int height, const View
     GpuViewFrame out;
     out.options = gpu_view_options();
     out.post = view.post;
+    out.warp = view.warp;
     out.width = width;
     out.height = height;
     const auto& bg = kBackgrounds[view.background & 3U];
@@ -2932,6 +2933,11 @@ RgbaImage render_view(const Mesh& mesh, int width, int height,
             image.pixels.clear();
             g_gpu_frames.fetch_add(1U);
             g_presented_frames.fetch_add(1U);
+            return image;
+        }
+        if (drawn && view.warp != nullptr && view.warp->kept) {
+            // The left eye stays with the chip; with the right one came the screen.
+            g_gpu_frames.fetch_add(1U);
             return image;
         }
         if (drawn) {

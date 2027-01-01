@@ -76,6 +76,7 @@ EXPECTED_CTESTS = (
     # Added after v73 (NR-Luna and v2/linux-on-luna).
     "base_rooms",
     "orb_weaver",
+    "headset",
     "bcn_formats",
     "c_api",
     "c_api_payload",

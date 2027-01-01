@@ -240,6 +240,8 @@ public final class MainActivity extends Activity {
     private ArWalker arWalker;
     private boolean activityResumed;
     private static final int REQUEST_CAMERA_FOR_WALK = 4710;
+    private static final int REQUEST_CAMERA_FOR_HEADSET = 4711;
+    private static final String PREF_HEADSET = "headset";
     private static final String PREF_AR_NOTICE = "ar_notice_shown";
     private String cameraDialOpen;  // the open dial's indexes, or null
     // Archive the root scene was assembled from (re-opened on demand so the
@@ -817,10 +819,10 @@ public final class MainActivity extends Activity {
         viewportFrame = viewport;
         // Under the view: the window the GPU shows its frames on; the view
         // draws its picture over it only for frames that went through one.
-        final android.view.SurfaceView presentSurface = new android.view.SurfaceView(this);
+        presentSurface = new android.view.SurfaceView(this);
         presentSurface.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
             @Override public void surfaceCreated(android.view.SurfaceHolder holder) {
-                NativeBridge.setPresentSurface(holder.getSurface());
+                if (headsetWindow == null) NativeBridge.setPresentSurface(holder.getSurface());
                 if (renderView != null) renderView.renderNow();
             }
 
@@ -829,7 +831,7 @@ public final class MainActivity extends Activity {
             }
 
             @Override public void surfaceDestroyed(android.view.SurfaceHolder holder) {
-                NativeBridge.setPresentSurface(null);
+                if (headsetWindow == null) NativeBridge.setPresentSurface(null);
                 if (renderView != null) renderView.presentSurfaceGone();
             }
         });
@@ -3150,7 +3152,8 @@ public final class MainActivity extends Activity {
 
     /** A pinned orientation, else the current one held while the phone aims the camera, else the sensor's. */
     private void updateScreenOrientation() {
-        final int want = pinnedOrientation >= 0 ? pinnedOrientation
+        final int want = headsetWindow != null ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                : pinnedOrientation >= 0 ? pinnedOrientation
                 : NativeBridge.cameraHoldsOrientation() || (handView != null && handCamera) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         if (getRequestedOrientation() != want) setRequestedOrientation(want);
@@ -3557,6 +3560,12 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_CAMERA_FOR_HEADSET) {
+            final boolean given = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!given) notice("Without the camera the headset follows the head's turns only", Toast.LENGTH_LONG);
+            putOnHeadset(given);
+            return;
+        }
         if (requestCode != REQUEST_CAMERA_FOR_WALK) return;
         if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             updateWalk(true);
@@ -3586,44 +3595,19 @@ public final class MainActivity extends Activity {
     // camera's heading, elevation and roll for the core, with the screen's
     // own rotation taken out.
     private final android.hardware.SensorEventListener gyroListener = new android.hardware.SensorEventListener() {
-        private final float[] rotation = new float[9];
-        private final float[] screen = new float[9];
+        private final PhoneTurn turn = new PhoneTurn();
 
         @Override public void onSensorChanged(android.hardware.SensorEvent event) {
-            android.hardware.SensorManager.getRotationMatrixFromVector(rotation, event.values);
-            int x = android.hardware.SensorManager.AXIS_X;
-            int y = android.hardware.SensorManager.AXIS_Y;
-            switch (getWindowManager().getDefaultDisplay().getRotation()) {
-                case android.view.Surface.ROTATION_90:
-                    x = android.hardware.SensorManager.AXIS_Y;
-                    y = android.hardware.SensorManager.AXIS_MINUS_X;
-                    break;
-                case android.view.Surface.ROTATION_180:
-                    x = android.hardware.SensorManager.AXIS_MINUS_X;
-                    y = android.hardware.SensorManager.AXIS_MINUS_Y;
-                    break;
-                case android.view.Surface.ROTATION_270:
-                    x = android.hardware.SensorManager.AXIS_MINUS_Y;
-                    y = android.hardware.SensorManager.AXIS_X;
-                    break;
-                default:
-                    break;
-            }
-            android.hardware.SensorManager.remapCoordinateSystem(rotation, x, y, screen);
-            // The screen's right, up and out of it, in the world (z is up).
-            final float rightZ = screen[6], upZ = screen[7];
-            final float forwardX = -screen[2], forwardY = -screen[5], forwardZ = -screen[8];
-            final float heading = (float) Math.atan2(forwardX, forwardY);
-            final float elevation = (float) Math.asin(Math.max(-1.0f, Math.min(1.0f, forwardZ)));
-            final float roll = (float) Math.atan2(-rightZ, upZ);
+            turn.read(event.values, getWindowManager().getDefaultDisplay().getRotation());
+            final float heading = turn.heading, elevation = turn.elevation, roll = turn.roll;
             if (handView != null) {
                 NativeBridge.phoneTurn(heading, elevation, roll);
                 return;
             }
-            final float[] turn = NativeBridge.gyroTurn(heading, elevation, roll);
+            final float[] by = NativeBridge.gyroTurn(heading, elevation, roll);
             // The phone's turns wait while a cutscene's cuts drive the view.
             if (session != 0 && NativeBridge.cameraFollowsCuts(session)) return;
-            if (turn != null && turn.length == 2) renderView.turnBy(turn[0], turn[1]);
+            if (by != null && by.length == 2) renderView.turnBy(by[0], by[1]);
         }
 
         @Override public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) { }
@@ -4475,6 +4459,7 @@ public final class MainActivity extends Activity {
             case CompanionMenu.STAGE_OTHER: chooseStagedAssets(REQUEST_STAGE_OTHER, true); break;
             case CompanionMenu.DIAGNOSTICS: showDiagnosticsDialog(); break;
             case CompanionMenu.PHONE_CAMERA: showPhoneCamera(); break;
+            case CompanionMenu.HEADSET: showHeadset(); break;
             case CompanionMenu.BLENDER: handToBlender(); break;
             case CompanionMenu.PREFLIGHT:
                 showPanel("File check", panelText(NativeBridge.preflight(session), 12f), null, null, null);
@@ -5312,6 +5297,88 @@ public final class MainActivity extends Activity {
             });
             box.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
+    }
+
+    // ---- This phone in a headset with lenses (spider/headset.h) ----
+
+    private android.view.SurfaceView presentSurface;
+    private HeadsetWindow headsetWindow;
+
+    /** What the headset is and how the scene is seen; every press takes the next value and is kept. */
+    private void showHeadset() {
+        NativeBridge.headsetRestore(prefs().getString(PREF_HEADSET, ""));
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(12));
+        final NativeMenu menu = NativeBridge.headsetChoices();
+        if (menu == null) return;
+        final TextView message = new TextView(this);
+        message.setText(menu.message);
+        message.setTextColor(Color.WHITE);
+        message.setTextSize(15f);
+        message.setPadding(0, dp(4), 0, dp(12));
+        box.addView(message);
+        for (int i = 0; i < menu.ids.length && i < menu.labels.length; ++i) {
+            final int id = menu.ids[i], row = i;
+            final Button button = new Button(this);
+            button.setText(menu.labels[i]);
+            button.setAllCaps(false);
+            button.setOnClickListener(v -> {
+                NativeBridge.headsetPress(id);
+                prefs().edit().putString(PREF_HEADSET, NativeBridge.headsetText()).apply();
+                final NativeMenu now = NativeBridge.headsetChoices();
+                if (now != null && row < now.labels.length) button.setText(now.labels[row]);
+            });
+            box.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        new PanelBuilder().setTitle(menu.title).setView(box)
+                .setPositiveButton("Put it in", (d, w) -> putOnHeadset(false))
+                .setNeutralButton("With steps (ARCore)", (d, w) -> agreeToWalk(() -> {
+                    final String unavailable = ArWalker.unavailable(this);
+                    if (unavailable != null) notice(unavailable, Toast.LENGTH_LONG);
+                    else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) putOnHeadset(true);
+                    else requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQUEST_CAMERA_FOR_HEADSET);
+                }))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void putOnHeadset(boolean walks) {
+        if (headsetWindow != null || isFinishing()) return;
+        if (recorder != null) {
+            notice("Stop the recording first", Toast.LENGTH_SHORT);
+            return;
+        }
+        if (!renderView.wear()) {
+            notice("There is no scene to stand in here", Toast.LENGTH_LONG);
+            return;
+        }
+        if (arWalker != null) arWalker.stop();
+        stopGyro();
+        headsetWindow = new HeadsetWindow(this, renderView, walks, new HeadsetWindow.Listener() {
+            @Override public void onPlayOrPause() {
+                if (renderView.isMotionPlaying()) renderView.pauseMotion(); else renderView.resumeMotion();
+            }
+
+            @Override public void onNextMotion() {
+                gestureListener.onStepMotion(1);
+            }
+
+            @Override public void onLeft(String why) {
+                headsetWindow = null;
+                final android.view.Surface own = presentSurface.getHolder().getSurface();
+                NativeBridge.setPresentSurface(own != null && own.isValid() ? own : null);
+                renderView.takeOff();
+                updateScreenOrientation();
+                if (activityResumed && cameraPanel != null) {
+                    updateGyro();
+                    updateWalk(false);
+                }
+                if (why != null) notice(why, Toast.LENGTH_LONG);
+            }
+        });
+        updateScreenOrientation();
+        headsetWindow.show();
     }
 
     /** The model and the motion that is on, as a .glb that Blender on a computer opens. */
@@ -6848,6 +6915,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        if (headsetWindow != null) headsetWindow.dismiss();
         if (arWalker != null) arWalker.stop();
         stopGyro();
         stopRecording();

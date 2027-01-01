@@ -286,7 +286,7 @@ public final class DmcRenderView extends View {
                 requestFrame(motionFrame());
                 return;
             }
-            if (now - lastRequestMs >= motionMinFrameMs) {
+            if (now - lastRequestMs >= (worn ? Math.min(11, motionMinFrameMs) : motionMinFrameMs)) {
                 requestFrame(motionFrame());  // posed on the render thread
                 vibrate(NativeBridge.demoVibration(session, motionFrame()), now);
             }
@@ -1236,6 +1236,46 @@ public final class DmcRenderView extends View {
         renderNow();
     }
 
+    // ---- this phone in a headset (HeadsetWindow draws) ----
+
+    private boolean worn;
+    private final java.util.concurrent.atomic.AtomicInteger wornMotion =
+            new java.util.concurrent.atomic.AtomicInteger(Float.floatToIntBits(Float.NaN));
+
+    /** The head goes where this view's camera stands; false: nothing here to stand in. */
+    public boolean wear() {
+        if (session == 0 || staticImagePreview || isUvLayoutVisible() || videoWidth > 0) return false;
+        claimCamera();
+        if (!NativeBridge.headsetEnter(session, renderWidth(), renderHeight(), yaw, zoom, wornFlags(), panX, panY, roomYaw, follow, dolly)) return false;
+        synchronized (renderLock) {
+            pendingRequest = null;
+        }
+        wornMotion.set(Float.floatToIntBits(Float.NaN));
+        worn = true;
+        return true;
+    }
+
+    public void takeOff() {
+        if (!worn) return;
+        worn = false;
+        NativeBridge.headsetLeave();
+        renderNow();
+    }
+
+    /** What a frame in the headset is drawn with. */
+    int wornFlags() {
+        return renderFlags | settingsFlags;
+    }
+
+    long wornSession() {
+        return session;
+    }
+
+    /** Where the motion went since the last frame, NaN when it did not; from the drawing thread. */
+    float takeWornMotion() {
+        return Float.intBitsToFloat(wornMotion.getAndSet(Float.floatToIntBits(Float.NaN)));
+    }
+
     /** Ask the render thread for a frame; motionFrame NaN keeps the pose. */
     private void requestFrame(float motionFrame) {
         if (session == 0 || getWidth() <= 0 || getHeight() <= 0 || staticImagePreview) return;
@@ -1271,6 +1311,11 @@ public final class DmcRenderView extends View {
         }
         request.motionFrame = motionFrame;
         lastRequestMs = SystemClock.uptimeMillis();
+        if (worn) {
+            // The headset's own thread draws; it takes the motion's place from here.
+            if (!Float.isNaN(motionFrame)) wornMotion.set(Float.floatToIntBits(motionFrame));
+            return;
+        }
         synchronized (renderLock) {
             // A pending pose must not be lost when a camera-only request replaces it.
             if (Float.isNaN(motionFrame) && pendingRequest != null && !Float.isNaN(pendingRequest.motionFrame)) {
