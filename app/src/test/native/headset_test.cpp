@@ -137,7 +137,7 @@ int main() {
     // ---- two pictures of one scene ----
     const auto picture = head.render(&model, screen, 0U, false);
     assert(picture.width == screen.width && picture.height == screen.height);
-    const auto worn_as = bend(screen, {64.0F, 39.0F, 35.0F, 0.34F, 0.55F, 1.0F}, 800);  // the second Cardboard
+    const auto worn_as = bend(screen, {63.9F, 39.3F, 35.0F, 0.33582564F, 0.55348791F, 1.0F}, 800);  // the second Cardboard
     const float l = column(picture, 0, 600) + 0.5F - worn_as.centre_x[0], r = column(picture, 600, 1200) + 600.5F - worn_as.centre_x[1];
     // The board is 4 m ahead: the left eye has it to the right of its middle, the right eye to the left, alike.
     std::cout << "the board: " << l << " and " << r << " pixels from the lenses' middles\n";

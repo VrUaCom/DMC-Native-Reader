@@ -19,11 +19,12 @@ constexpr float kPi = 3.14159265358979F;
 constexpr std::array<float, 9> kSame{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F};
 
 struct Made final { const char* name; Lenses lenses; };
-// Google's two Cardboards, as their open viewer profiles give them; the last
-// is for a headset that holds the phone by its middle.
+// The second Cardboard as Google gives it to makers (support.google.com/cardboard/manufacturers,
+// 6321873). The first's numbers are not checked against a document; the last is a guess for
+// a headset that holds the phone by its middle: the two distances are the user's to adjust.
 constexpr Made kMade[]{
     {"Cardboard, 2014", {60.0F, 42.0F, 35.0F, 0.441F, 0.156F, 40.0F * kPi / 180.0F}},
-    {"Cardboard 2, 2015", {64.0F, 39.0F, 35.0F, 0.34F, 0.55F, 60.0F * kPi / 180.0F}},
+    {"Cardboard 2, 2015", {63.9F, 39.3F, 35.0F, 0.33582564F, 0.55348791F, 60.0F * kPi / 180.0F}},
     {"Holds the phone by its middle", {63.0F, 42.0F, 0.0F, 0.34F, 0.55F, 50.0F * kPi / 180.0F}},
 };
 constexpr float kApart[]{-4.0F, -2.0F, 0.0F, 2.0F, 4.0F};  // mm more between the lenses
