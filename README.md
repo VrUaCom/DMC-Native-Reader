@@ -30,11 +30,11 @@ Choose a package for your operating system. Public artifacts, accepted source ba
 <!-- BEGIN GENERATED PUBLIC RELEASES -->
 | Platform | Most recently published package-bearing tag | Files | Release boundary |
 | --- | --- | ---: | --- |
-| Android | [android-v162-2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v162-2.2.0) | 1 | GitHub prerelease; check notes |
-| Windows | [windows-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v2.2.0) | 1 | GitHub prerelease; check notes |
-| Linux | [linux-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v2.2.0) | 2 | GitHub prerelease; check notes |
+| Android | [android-v162-2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/android-v162-2.2.0) | 1 | Public release; check notes and validation |
+| Windows | [windows-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/windows-v2.2.0) | 1 | Public release; check notes and validation |
+| Linux | [linux-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/linux-v2.2.0) | 2 | Public release; check notes and validation |
 | iOS | [ios-unsigned-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/ios-unsigned-v2.2.0) | 1 | Unsigned; signing required |
-| macOS | [macos-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/macos-v2.2.0) | 2 | GitHub prerelease; check notes |
+| macOS | [macos-v2.2.0](https://github.com/VrUaCom/DMC-Native-Reader/releases/tag/macos-v2.2.0) | 2 | Public release; check notes and validation |
 <!-- END GENERATED PUBLIC RELEASES -->
 
 The table is generated from public GitHub release metadata. A tag may contain more than one package; select the exact asset and review its release notes. This is not a stable-release or physical-device acceptance registry.
