@@ -1,7 +1,6 @@
 # DMC Native Reader for Blender — v2.2.0
 
-<!-- prerelease -->
-**A version for testing.** The add-on itself is as in 2.0.4; its core is the one of Reader 2.2.0.
+The add-on itself is as in 2.0.4; its core is the one of Reader 2.2.0.
 
 Blender 3.6 or newer on Windows (x64), macOS 13 or newer (Apple silicon and Intel) and Linux (x64).
 

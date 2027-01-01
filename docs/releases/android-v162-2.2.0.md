@@ -1,8 +1,5 @@
 # DMC Native Reader for Android — v162 (2.2.0)
 
-<!-- prerelease -->
-**A version for testing.** 1.1.0 stays the current one until this has been checked on real devices.
-
 - **Package:** `com.dmcrengine.nativereader`, **ABI:** `arm64-v8a`, Android 8 or newer
 - **versionCode:** `162`, **versionName:** `2.2.0`
 - **Signing:** the repository's stable test signature, so it installs over earlier builds from this page. This is not a

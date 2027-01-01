@@ -1,18 +1,18 @@
 # DMC Native Reader — Status
 
-Last updated: **2026-12-30**.
+Last updated: **2027-01-01**.
 
 ## Product target
 
 DMC Native Reader currently targets resource data from **Devil May Cry 3: Special Edition** as distributed in **Devil May Cry HD Collection**.
 
-## Now (2026-12-30)
+## Now (2027-01-01)
 
 - `main` holds one C++ core and the shells for Android, Windows, Linux, macOS and iOS.
-- Published packages: **1.1.0** for all five (`docs/releases/*-1.1.0.md`). `main` has since gained the plain descriptions,
-  the 2D / 3D plan, the places of a stage, "Belongs with", the [guide](guide/README.md), a phone as the camera and Blender.
-- `main` builds as **2.0.4**, published for testing: [what is accepted and what is not](v2/ACCEPTANCE.md). 1.1.0 stays the current release.
-- Built and tested on GitHub's machines. Not accepted on physical devices yet; this is not v2.0.
+- Current release: **2.2.0** for Windows, Linux, macOS, iOS (unsigned), Android (v162) and the Blender add-on
+  (`docs/releases/`). What `main` has gained since is under *Next* in the [changelog](../CHANGELOG.md).
+- Built and tested on GitHub's machines. Not accepted on physical devices yet:
+  [what is accepted and what is not](v2/ACCEPTANCE.md).
 
 The sections below are the history of the earlier Android line.
 

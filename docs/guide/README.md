@@ -8,7 +8,7 @@ file, see it in 3D, read in plain words what it is. It opens files and never cha
 The pictures show the Linux window with **sample files of our own** (a toy robot and a small yard). No game file or
 picture of one is in this repository. Phones, tablets, Mac and Windows have the same tools; where they stand is said below.
 
-**\*** in the text: newer than 1.1.0. It is in the test versions 2.x, marked *Pre-release* on the downloads page; this guide describes 2.1.0.
+**\*** in the text: newer than 1.1.0. It is in 2.2.0, the current release.
 
 ## 1. Install and open
 
