@@ -182,6 +182,13 @@ void add_parts(InspectionNode& node, const effect_bank::Record& record) {
 
 }  // namespace
 
+std::vector<std::span<const Field>> effect_record_fields(char kind, std::span<const std::uint8_t> bytes) {
+    if (bytes.size() < 2U) return {};
+    if (kind == 'G') return {kGenerator};
+    if (kind == 'E') return {kEffect, bytes[1U] == 5U ? std::span<const Field>{kModel} : std::span<const Field>{kPicture}};
+    return {};
+}
+
 void add_effect_record(InspectionNode& node, const effect_bank::Record& record) {
     if (record.bytes.size() < 2U) return;
     std::string zero;

@@ -65,6 +65,10 @@ you can see whether a file is whole or has been changed.
 differ and in what: vertices, bones, the size and format of each texture, the length of a motion; what was added, removed or moved; and what in the
 second cannot be read. Neither file is changed.
 
+**Bytes and file map**\* (the same menu) shows the bytes of the file and says what each of them is: the vertex count of a mesh, a key of a motion, the
+height of a zone. A part with a *›* has parts of its own. The field at the top finds a place (`0x1A0`), bytes (`4D 4F 44`), a number (`1.5f`, `300i`,
+`300w`) or text. What nobody has explained yet is called *Not explained*. Nothing can be changed here.
+
 **Belongs with**\* (the same menu, with a file from an archive open) leads to the files it works with: from a model to its textures, shadow,
 cloth, hit shapes, motions and actions, and from each of them back.
 

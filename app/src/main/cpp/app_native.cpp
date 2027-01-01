@@ -36,6 +36,7 @@
 
 #include "dmcresource/collision_debug.h"
 #include "dmcresource/environment_collision.h"
+#include "dmcresource/file_map.h"
 #include "dmcresource/flat_view.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/session_lock.h"
@@ -2860,6 +2861,37 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_compareWith(JNIEnv* env, jclass, j
         if (!mapped.valid()) return nullptr;
         return utf(env, dmcresource::preflight::compare_with(from_handle(handle), to_utf8(env, filename), {mapped.data(), mapped.size()}));
     } catch (...) { return nullptr; }
+}
+
+// The bytes of the open file and what each of them is (file_map.h page_words, find_words).
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_bytesPage(JNIEnv* env, jclass, jlong handle, jlong at, jint part, jint rows, jint per_row) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto words = dmcresource::file_map::page_words(from_handle(handle), static_cast<std::uint64_t>(std::max<jlong>(at, 0)), part, rows, per_row);
+        jobjectArray out = env->NewObjectArray(static_cast<jsize>(words.size()), env->FindClass("java/lang/String"), nullptr);
+        for (std::size_t i = 0; out != nullptr && i < words.size(); ++i) {
+            jstring text = utf(env, words[i]);
+            env->SetObjectArrayElement(out, static_cast<jsize>(i), text);
+            env->DeleteLocalRef(text);
+        }
+        return out;
+    } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_bytesFind(JNIEnv* env, jclass, jlong handle, jstring wanted, jlong from) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        const auto words = dmcresource::file_map::find_words(from_handle(handle), to_utf8(env, wanted), static_cast<std::uint64_t>(std::max<jlong>(from, 0)));
+        jobjectArray out = env->NewObjectArray(static_cast<jsize>(words.size()), env->FindClass("java/lang/String"), nullptr);
+        for (std::size_t i = 0; out != nullptr && i < words.size(); ++i) env->SetObjectArrayElement(out, static_cast<jsize>(i), utf(env, words[i]));
+        return out;
+    } catch (...) { return nullptr; }
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_fileMap(JNIEnv* env, jclass, jlong handle) {
+    const SessionLock jni_lock{session_mutex()};
+    try { return utf(env, dmcresource::file_map::session_text(from_handle(handle))); } catch (...) { return nullptr; }
 }
 
 // The file check (preflight.h), as text.

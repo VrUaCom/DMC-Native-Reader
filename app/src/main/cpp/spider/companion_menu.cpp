@@ -7,6 +7,7 @@
 
 #include "dmcresource/camera_control.h"
 #include "dmcresource/demo_session.h"
+#include "dmcresource/file_map.h"
 #include "dmcresource/spider/black_widow.h"
 #include "dmcresource/game_lights.h"
 #include "dmcresource/stage_config.h"
@@ -173,6 +174,7 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
     if (open) add(menu.rows, Companion::Preflight, "File check\xE2\x80\xA6");
     if (open && !session->receipts.empty()) add(menu.rows, Companion::Compare, "Compare with another file\xE2\x80\xA6");
+    if (open && !file_map::bytes_of(*session).empty()) add(menu.rows, Companion::Bytes, "Bytes and file map\xE2\x80\xA6");
     if (!file_links::related(session).empty()) add(menu.rows, Companion::BelongsWith, "Belongs with\xE2\x80\xA6");
     if (has(widow::StateFlag::CanRender)) {
         add(menu.rows, Companion::Blender, "Open in Blender\xE2\x80\xA6");

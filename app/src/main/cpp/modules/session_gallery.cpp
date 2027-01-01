@@ -374,10 +374,42 @@ namespace {
 std::unique_ptr<Session> open_child_alone(const Session* parent, int index);
 }
 
+// A child's payload as the core holds it: the child's own retained bytes,
+// else its validated span inside the parent's span source (the same check
+// dmc_child_meta makes). Empty when the core keeps neither.
+Session::SpanSource session_child_bytes(const Session& parent, std::size_t index) {
+    Session::SpanSource out;
+    if (parent.uv_gallery || index >= parent.children.size()) return out;
+    const auto& child = parent.children[index];
+    if (!child.source_bytes.empty()) {
+        auto own = std::make_shared<const std::vector<std::uint8_t>>(child.source_bytes);
+        out = {own, 0U, own->size()};
+        return out;
+    }
+    if (!parent.span_source.available() || child.source_span.size == 0U) return out;
+    const auto& root = parent.child_source_root.has_value() ? parent.child_source_root
+                                                            : parent.inspection.root.source_span;
+    const std::uint64_t base = root.has_value() ? root->offset : 0U;
+    const std::uint64_t limit = parent.span_source.size;
+    if (base > limit || child.source_span.offset > limit - base ||
+        child.source_span.size > limit - base - child.source_span.offset) {
+        return out;
+    }
+    if (root.has_value() && root->size > 0U &&
+        (child.source_span.offset > root->size || child.source_span.size > root->size - child.source_span.offset)) {
+        return out;
+    }
+    out.bytes = parent.span_source.bytes;
+    out.offset = parent.span_source.offset + static_cast<std::size_t>(base + child.source_span.offset);
+    out.size = static_cast<std::size_t>(child.source_span.size);
+    return out;
+}
+
 // Every file opened from its archive leads to those it belongs with.
 std::unique_ptr<Session> open_session_child(const Session* parent, int index) {
     auto child = open_child_alone(parent, index);
     if (child != nullptr && !parent->uv_gallery) file_links::join(*parent, index, child.get());
+    if (child != nullptr && !child->span_source.available()) child->span_source = session_child_bytes(*parent, static_cast<std::size_t>(index));
     return child;
 }
 

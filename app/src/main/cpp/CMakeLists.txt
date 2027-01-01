@@ -175,6 +175,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/video.cpp
     modules/messages.cpp
     modules/known_fields.cpp
+    modules/file_map.cpp
     modules/player_fields.cpp
     modules/effect_fields.cpp
     modules/script_words.cpp
@@ -684,6 +685,7 @@ endif()
 if(NOT ANDROID)
     add_executable(dmc_native_reader_cli
         dmc_cli.cpp
+        mcp_server.cpp
     )
     target_link_libraries(dmc_native_reader_cli PRIVATE
         dmc_reader_capi
@@ -704,7 +706,7 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
         em028_corpus_contract effect_visualization gdata_legacy mod_spatial_adapter module_registry
         png_export_session ptx_model_texture ptx_runtime_compat ptx_transaction render_scene scm_authority
         spider_event_execution spider_model_execution uv_gallery session_inspection tm2_legacy workspace_graph
-        effect_runtime motion_playback pac_assembly player_coat particle generator enemy_effects action_effects ptx_single_level bcn_formats gallery_mosaic texture_reencode_action gpu_view_frame view_benchmark fly_camera font stage_config families camera_control demo video photo_camera nr_shaders effect_sites game_material game_lights light_scene file_health viewer_settings crash_recorder text_utf8 view_gesture picture_view slot_inflate ptx_rgba object_visibility coat_states texture_override game_library game_volume tool_bar base_rooms orb_weaver headset camera_files shell_steps touch hands shared_scene phone_camera blender preflight about shell_parity
+        effect_runtime motion_playback pac_assembly player_coat particle generator enemy_effects action_effects ptx_single_level bcn_formats gallery_mosaic texture_reencode_action gpu_view_frame view_benchmark fly_camera font stage_config families camera_control demo video photo_camera nr_shaders effect_sites game_material game_lights light_scene file_health viewer_settings crash_recorder text_utf8 view_gesture picture_view slot_inflate ptx_rgba object_visibility coat_states texture_override game_library game_volume tool_bar base_rooms orb_weaver headset camera_files shell_steps touch hands shared_scene phone_camera blender preflight about file_map shell_parity
     )
     set(_dmc_native_reader_tests_unique ${DMC_NATIVE_READER_TESTS})
     list(REMOVE_DUPLICATES _dmc_native_reader_tests_unique)
@@ -772,6 +774,11 @@ if(DMC_NATIVE_READER_BUILD_TESTS)
             set_tests_properties(desktop_shell_gpu gpu_view PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "DMC_READER_GPU=1;EGL_PLATFORM=surfaceless")
         endif()
     endif()
+
+    add_executable(mcp_test ../../test/native/mcp_test.cpp mcp_server.cpp)
+    target_link_libraries(mcp_test PRIVATE dmc_reader_capi DMCNativeReader::Core Threads::Threads)
+    dmc_native_reader_require_cpp23(mcp_test PRIVATE)
+    add_test(NAME mcp COMMAND mcp_test)
 
     # The same scene through Metal.
     if(APPLE AND NOT IOS)

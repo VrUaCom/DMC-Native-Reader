@@ -848,6 +848,57 @@ void App::show_search() {
     layout();
 }
 
+// The bytes of the open file and what each of them is: a part opens the parts in it.
+void App::show_bytes() {
+    struct State { std::uint64_t at{}; int part{}; std::string said; };
+    const auto state = std::make_shared<State>();
+    const auto typed = std::make_shared<std::string>();
+    show_panel("Bytes and file map", [this, state, typed, of = session_, key = std::string{}, rows = std::vector<Row>{}]() mutable {
+        if (session_ != of) { of = session_; *state = {}; key.clear(); }
+        const std::string now = std::to_string(state->at) + "/" + std::to_string(state->part) + "/" + state->said + "/" + *typed;
+        if (now == key) return rows;
+        key = now;
+        rows.clear();
+        const auto page = take_strings(dmc_bytes_page(session_.get(), state->at, state->part, 16, 8));
+        if (page.size() < 9) return rows = {note("The bytes of this file are not at hand.")};
+        const auto number = [&page](std::size_t i) { return std::strtoull(page[i].c_str(), nullptr, 10); };
+        const auto go = [this, state](std::uint64_t at, int part) {
+            return [this, state, at, part] {
+                *state = {at, part, {}};
+                if (!panels_.empty()) panels_.back().scroll = 0;
+                dirty_ = true;
+            };
+        };
+        const std::uint64_t here = number(4);
+        const int part = std::atoi(page[7].c_str()), up = std::atoi(page[8].c_str());
+        rows.push_back(action("Find: " + *typed + "_", [this, state, typed, here] {
+            const auto found = take_strings(dmc_bytes_find(session_.get(), typed->c_str(), here + 1));
+            if (found.size() < 2) return;
+            if (found[1].empty()) state->said = found[0];
+            else *state = {std::strtoull(found[1].c_str(), nullptr, 10), -1, found[0]};
+            if (!panels_.empty()) panels_.back().scroll = 0;
+            dirty_ = true;
+        }, "type, then Enter"));
+        rows.push_back(note("0x1a0: a place. 4d 4f 44: bytes. 1.5f, 300i, 300w: a number. Or text."));
+        if (!state->said.empty()) rows.push_back(note(state->said, kAccent));
+        for (std::string& line : wrap(page[0], 45)) rows.push_back(heading(std::move(line)));
+        for (std::string& line : wrap(page[1], 45)) rows.push_back(note(std::move(line)));
+        std::istringstream bytes(page[2]);
+        for (std::string line; std::getline(bytes, line);) rows.push_back(note(line, kText));
+        if (up >= 0) rows.push_back(action("Up", go(0, -2 - up)));
+        if (number(5) < here) rows.push_back(action("Bytes before", go(number(5), part)));
+        if (number(6) > here) rows.push_back(action("Bytes after", go(number(6), part)));
+        for (std::size_t i = 9; i + 3 < page.size(); i += 4) {
+            rows.push_back(action(page[i], go(number(i + 2), std::atoi(page[i + 3].c_str()))));
+            for (std::string& line : wrap(page[i + 1], 45)) rows.push_back(note(std::move(line)));
+        }
+        rows.push_back(action("Save the whole map as text...", [this] { save_text("File map", take(dmc_file_map(session_.get()))); }));
+        return rows;
+    });
+    panels_.back().typed = typed;
+    layout();
+}
+
 std::vector<Row> App::model_rows() {
     std::vector<Row> rows;
     if (!session_) return {note("Open a file first.")};
@@ -1105,6 +1156,7 @@ std::vector<Row> App::inspect_rows() {
             stack_ = stack;
         }
     }));
+    rows.push_back(action("Bytes and file map", [this] { show_bytes(); }));
     rows.push_back(action("Diagnostics", [this] { run_companion(kDiagnostics); }));
     if (!picture_) rows.push_back(action("Benchmark (10 s)", [this] {
         int width = 0, height = 0;

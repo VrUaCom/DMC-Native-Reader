@@ -33,6 +33,10 @@
 
 #include "dmcresource/light_scene.h"
 
+namespace dmcresource::file_map {
+struct Map;
+}
+
 namespace dmcresource {
 
 namespace motion {
@@ -191,12 +195,12 @@ struct Session {
     std::string container_name;
     int container_slot{-1};
 
-    // The bytes the children's source spans are relative to (for an archive
-    // stored with zlib-compressed slots, the inflated archive the core rebuilt,
-    // not the file), kept only for sessions an engine host opened through
-    // dmc_open_source and for children opened from them: the C API's
-    // dmc_child_texture / dmc_child_effect_bank read a child's payload here.
-    // A child shares its parent's buffer as a sub-range. Never shown or saved.
+    // The bytes the session was read from, which the children's source spans
+    // are relative to: for an archive stored with zlib-compressed slots the
+    // inflated archive the core rebuilt, not the file. Kept for the map of the
+    // file (file_map.h) and for an engine host's dmc_child_texture /
+    // dmc_child_effect_bank. A child shares its parent's buffer as a
+    // sub-range. Never changed or saved.
     struct SpanSource final {
         std::shared_ptr<const std::vector<std::uint8_t>> bytes;
         std::size_t offset{};
@@ -211,6 +215,8 @@ struct Session {
         }
     };
     SpanSource span_source;
+    // What each of these bytes is, made when it is first asked for.
+    mutable std::shared_ptr<const file_map::Map> bytes_map;
 
     // SHW shadow hulls placed on this session's models (PAC assembly).
     std::vector<shadow::ShadowBinding> shadow_bindings;
@@ -462,6 +468,8 @@ struct CompositePartState final {
 [[nodiscard]] const ImagePreview* session_child_preview(
     const Session* session, int index, ImagePreview* scratch);
 [[nodiscard]] std::unique_ptr<Session> open_session_child(const Session* session, int index);
+// The bytes of a child, as its parent holds them; none when it holds none.
+[[nodiscard]] Session::SpanSource session_child_bytes(const Session& parent, std::size_t index);
 // open_session, also handing back the bytes the session's child spans are
 // relative to: the inflated / BC3-rewritten archive when the file needed it,
 // else a copy of the file. *opened is left empty when the file did not open.

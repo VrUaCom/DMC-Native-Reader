@@ -551,6 +551,21 @@ void game_files(const fs::path& game, const fs::path& root) {
     }
     app.key_down(kKeySpace, false);
     assert(!app.playing());
+    {   // The bytes of the archive: into a file's place, back up, and a search typed.
+        app.press("Inspect");
+        assert(app.choose("Bytes and file map"));
+        app.tick(0.016F);
+        draw("pl000-bytes");
+        assert(app.panel_rows().size() > 20U && app.choose("Head \xE2\x80\xBA") && app.choose("Up"));
+        for (const char c : std::string{"shw"}) app.key_down(c, false);
+        app.key_down(kKeyEnter, false);
+        bool found = false;
+        for (const Row& row : app.panel_rows()) found = found || row.label.starts_with("Found the text shw");
+        assert(found);
+        draw("pl000-bytes-found");
+        app.key_down(kKeyEscape, false);
+        app.key_down(kKeyEscape, false);
+    }
     app.key_down('h', false);
     app.key_down('b', false);
     draw("pl000-body");

@@ -122,6 +122,8 @@ EXPECTED_CTESTS = (
     "blender",
     "preflight",
     "about",
+    "file_map",
+    "mcp",
     "video",
     "view_benchmark",
     "view_gesture",

@@ -29,7 +29,7 @@ cmake -S "$repo/app/src/main/cpp" -B "$core" \
     -DDMC_NATIVE_READER_FFMPEG="${DMC_FFMPEG:-ON}" \
     -DDMC_NATIVE_READER_METAL="${DMC_METAL:-ON}" \
     -DDMC_NATIVE_READER_BUILD_TESTS=OFF >/dev/null
-cmake --build "$core" --target dmc_reader_capi -j "$jobs"
+cmake --build "$core" --target dmc_reader_capi dmc_native_reader_cli -j "$jobs"
 
 rm -rf "$libs" && mkdir -p "$libs"
 for lib in dmc_reader_capi dmc_native_reader_core dmc_native_reader_rengine_viewer \
@@ -55,6 +55,9 @@ echo "== $app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/DMCNativeReader"
+# The command line tool beside it (also the MCP server, docs/MCP.md).
+cp "$(find "$core" -name dmc_native_reader_cli -type f -perm -u+x -print -quit)" "$app/Contents/MacOS/dmc_native_reader_cli"
+codesign --force --sign - "$app/Contents/MacOS/dmc_native_reader_cli" >/dev/null
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(cat "$repo/packaging/VERSION")" \
     -c "Set :CFBundleVersion $(git -C "$repo" rev-list --count HEAD 2>/dev/null || echo 1)" \

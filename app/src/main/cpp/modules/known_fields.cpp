@@ -191,7 +191,7 @@ std::string value_text(std::span<const std::uint8_t> b, const Field& field) {
 void add(InspectionNode& node, std::span<const std::uint8_t> bytes, std::span<const Field> fields) {
     for (const auto& field : fields) {
         if (auto value = value_text(bytes, field); !value.empty())
-            node.properties.push_back({std::string{field.name}, std::move(value), field.evidence});
+            node.properties.push_back({std::string{field.name}, std::move(value), field.evidence, field.at, static_cast<std::uint32_t>(size_of(field.as))});
     }
 }
 

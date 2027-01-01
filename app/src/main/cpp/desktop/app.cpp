@@ -669,6 +669,7 @@ void App::run_companion(int id) {
                 if (!bytes) return say("Could not read " + utf8(p.front().filename()));
                 show_text("Comparison", take(dmc_compare(session_.get(), utf8(p.front().filename()).c_str(), bytes->data(), bytes->size())));
             });
+        case kBytes: return show_bytes();
         case kPhoneCamera: return show_phone();
         case kBlender: return open_in_blender();
         case kPhoto: return take_photo(false);

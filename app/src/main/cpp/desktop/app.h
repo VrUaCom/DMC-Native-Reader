@@ -262,6 +262,7 @@ private:
     void show_panel(std::string title, std::function<std::vector<Row>()> build);
     void toggle_panel(const std::string& title, std::function<std::vector<Row>()> build);
     void show_phone();
+    void show_bytes();
     void phone_step();
     void open_shared(const std::string& name);
     void open_in_blender();

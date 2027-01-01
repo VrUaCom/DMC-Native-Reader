@@ -1,0 +1,47 @@
+# The Reader for AI programs (MCP)
+
+The command line tool of the Reader is also a server of the [Model Context Protocol](https://modelcontextprotocol.io): an AI program that
+speaks it can look for the game's files, ask what they are, read their bytes and see them drawn.
+
+It is **read only**: it opens files of the one folder you name and writes none there. It has no network of its own; the AI program starts it and
+talks to it over standard input and output. What the AI program does with the answers is its own matter: they go to whatever model it uses.
+
+## Setting it up
+
+The command is `dmc_native_reader_cli mcp <game folder>`. The folder with `DMC3-0.nbz` will do: files inside the volumes are found too.
+
+| System | Where the tool is |
+| --- | --- |
+| Windows | `dmc_native_reader_cli.exe` beside the program |
+| macOS | `DMC Native Reader.app/Contents/MacOS/dmc_native_reader_cli` |
+| Linux | `dmc_native_reader_cli`, in the package's `bin` |
+
+Most programs take a JSON like this one:
+
+```json
+{
+  "mcpServers": {
+    "dmc-native-reader": {
+      "command": "/Applications/DMC Native Reader.app/Contents/MacOS/dmc_native_reader_cli",
+      "args": ["mcp", "/path/to/the/game/data/dmc3"]
+    }
+  }
+}
+```
+
+## What it can be asked
+
+| Tool | Answer |
+| --- | --- |
+| `find_files` | files by the words of their name |
+| `open_file` | what the file is, the files inside it, its motions |
+| `file_details` | everything the Reader knows of it, in pages |
+| `file_bytes` | bytes, and what each of them is |
+| `find_bytes` | where a place, bytes, a number or a text stands |
+| `check_file` | the file check, with SHA-256 |
+| `compare_files` | what differs between two archives |
+| `picture` | the model, stage or texture drawn; a motion at a frame |
+
+`inside` goes into an archive: `{"file": "pl000.pac", "inside": [2, 5]}` is file 5 of file 2 of Dante's archive.
+
+Checked with a program of our own that sends the protocol's messages; not yet with other programs' clients.

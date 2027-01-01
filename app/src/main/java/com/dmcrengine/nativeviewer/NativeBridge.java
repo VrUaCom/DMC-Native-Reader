@@ -298,6 +298,12 @@ public final class NativeBridge {
     public static native String preflight(long handle);
     /** The open file against another one, in words: which files inside differ and in what. */
     public static native String compareWith(long handle, int fd, String filename);
+    /** The open file's bytes: title, about, bytes, size, at, back, next, part, up; then title, detail, at, part a line. */
+    public static native String[] bytesPage(long handle, long at, int part, int rows, int perRow);
+    /** What was found in words, and its place ("": nowhere). */
+    public static native String[] bytesFind(long handle, String wanted, long from);
+    /** The whole map of the file as text. */
+    public static native String fileMap(long handle);
 
     // The clock of the playing motion, kept here, moved by the core
     // (spider/playback.h): {end, loop start, frame (NaN: no motion), playing, sound}.

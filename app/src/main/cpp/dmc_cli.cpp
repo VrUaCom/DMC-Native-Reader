@@ -15,6 +15,7 @@
 #include <memory>
 #include <map>
 #include <regex>
+#include <span>
 #include <thread>
 #include <string>
 #include <string_view>
@@ -29,8 +30,10 @@
 
 #include "capi/include/dmc_reader.h"
 #include "desktop/png_io.h"
+#include "mcp_server.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/preflight.h"
+#include "dmcresource/file_map.h"
 #include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/session_actions.h"
 #include "dmcresource/dmc_resource.h"
@@ -960,11 +963,25 @@ int CmdVolume(const fs::path& path, const std::string& words, bool check) {
     return bad == 0U ? 0 : 1;
 }
 
+// What every byte of a file is; numbers go into the archive's files.
+int CmdMap(const fs::path& path, std::span<char*> inside) {
+    const auto bytes = ReadFileBytes(path);
+    auto opened = dmcresource::spider::actions::open_resource(path.filename().string(), bytes.data(), bytes.size());
+    auto session = std::move(opened.session);
+    for (char* const number : inside) if (session) session = dmcresource::open_session_child(session.get(), std::atoi(number));
+    const auto text = dmcresource::file_map::session_text(session.get());
+    if (text.empty()) { std::cerr << "no map: " << path << "\n"; return 1; }
+    std::cout << text;
+    return 0;
+}
+
 void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  preflight <file> [--json]\n"
               << "  compare <file> <other copy>\n"
+              << "  mcp <game folder>   (for AI programs: a read-only MCP server on standard input and output)\n"
+              << "  map <file> [number of a file inside ...]\n"
               << "  blender <file> <folder> [motion number, -1: none] [--open | --open-hidden]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
@@ -1007,6 +1024,8 @@ int main(int argc, char** argv) {
         return CmdInspect(fs::path(argv[2]), topic);
     }
     if (command == "compare" && argc >= 4) return CmdCompare(fs::path(argv[2]), fs::path(argv[3]));
+    if (command == "mcp" && argc >= 3) return dmc_mcp::run(fs::path(argv[2]));
+    if (command == "map" && argc >= 3) return CmdMap(fs::path(argv[2]), std::span<char*>{argv + 3, static_cast<std::size_t>(argc - 3)});
     if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
     if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1, std::string_view(argv[argc - 1]).starts_with("--open"), std::string_view(argv[argc - 1]) != "--open-hidden");
     if (command == "report" && argc >= 5 && std::string_view(argv[3]) == "--json") {

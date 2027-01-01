@@ -1,12 +1,15 @@
 #include "dmcresource/spider/session_actions.h"
 
+#include <algorithm>
 #include <cctype>
+#include <memory>
 #include <span>
 #include <string>
 
 #include "dmcresource/file_links.h"
 #include "dmcresource/file_health.h"
 #include "dmcresource/pac_assembly.h"
+#include "dmcresource/ptx_rgba.h"
 #include "dmcresource/slot_inflate.h"
 #include "dmcresource/stage_room.h"
 
@@ -93,6 +96,21 @@ OpenedResource open_resource(std::string_view name, const std::uint8_t* bytes, s
 
 void receive_file(Session* session, std::string_view name, const std::uint8_t* bytes, std::size_t size) noexcept {
     if (session == nullptr || bytes == nullptr) return;
+    try {
+        if (!session->span_source.available()) {
+            // The bytes stay, for the map of them: as they were read, so an
+            // archive of compressed files as the archive they make.
+            const std::span<const std::uint8_t> file{bytes, size};
+            auto kept = session->source_bytes;
+            if (kept == nullptr || !std::ranges::equal(*kept, file)) {
+                auto read = slot_inflate::expand(file);
+                if (!read) read = ptx_rgba::compress(file);
+                kept = std::make_shared<const std::vector<std::uint8_t>>(read ? std::move(*read) : std::vector<std::uint8_t>(bytes, bytes + size));
+            }
+            session->span_source = {kept, 0U, kept->size()};
+        }
+    } catch (...) {  // without them there is no map
+    }
     // As it was stored, before anything was inflated or taken apart.
     if (auto file = preflight::placed(preflight::receive("file", name, {bytes, size}), *session)) session->receipts.assign(1U, std::move(file));
 }

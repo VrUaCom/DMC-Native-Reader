@@ -783,6 +783,8 @@ final class ViewerModel: ObservableObject {
     var openedVolumes: [URL] = []
     /// The list of every file of the library, by the words typed (FileSearch.swift).
     @Published var searchShown = false
+    /// The bytes of the open file and what each of them is.
+    @Published var bytesShown = false
     var chosenFromList: URL?
     var nearFolder: URL?
 

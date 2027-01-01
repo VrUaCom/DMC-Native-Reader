@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_OPEN = 1001;
     private static final int REQUEST_ATTACH_PTX = 1002;
     private static final int REQUEST_COMPARE = 1042;
+    private String bytesWanted = "";
     private static final int REQUEST_EXPORT_SINGLE_PNG = 1003;
     private static final int REQUEST_EXPORT_GALLERY_TREE = 1004;
     private static final int REQUEST_ADD_MOD_PARTS = 1005;
@@ -4466,6 +4467,7 @@ public final class MainActivity extends Activity {
                 showPanel("File check", panelText(NativeBridge.preflight(session), 12f), null, null, null);
                 break;
             case CompanionMenu.COMPARE: chooseFileToCompare(); break;
+            case CompanionMenu.BYTES: showBytes(0L, 0, null); break;
             case CompanionMenu.PHOTO: takePicture(); break;
             case CompanionMenu.CAMERA_SETTINGS: showCameraSettings(); break;
             case CompanionMenu.VIDEO: if (recorder == null) startRecording(); else stopRecording(); break;
@@ -6571,6 +6573,78 @@ public final class MainActivity extends Activity {
         resetCompositionState();
         activateSession(model, title[0]);
         notice(NativeBridge.compositePartCount(model) + " parts. ⋮ attaches textures to a part and places it", Toast.LENGTH_LONG);
+    }
+
+    /** The bytes of the open file and what each of them is: a part opens the parts in it. */
+    private void showBytes(long at, int part, String said) {
+        // As many bytes a row as the screen takes in this letter size.
+        final int perRow = getResources().getConfiguration().screenWidthDp >= 600 ? 16 : 8;
+        final String[] page = session == 0 ? null : NativeBridge.bytesPage(session, at, part, 16, perRow);
+        if (page == null || page.length < 9) {
+            notice("The bytes of this file are not at hand", Toast.LENGTH_LONG);
+            return;
+        }
+        final long here = Long.parseLong(page[4]), back = Long.parseLong(page[5]), next = Long.parseLong(page[6]);
+        final int shownPart = Integer.parseInt(page[7]), up = Integer.parseInt(page[8]);
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final AlertDialog[] shown = new AlertDialog[1];
+        final android.widget.EditText words = new android.widget.EditText(this);
+        words.setSingleLine(true);
+        words.setHint("Find: 0x1A0, 4D 4F 44, 1.5f, text");
+        words.setContentDescription("What to find in the bytes");
+        words.setTextColor(Color.WHITE);
+        words.setHintTextColor(0xff777d8a);
+        words.setText(bytesWanted);
+        words.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        words.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        words.setOnEditorActionListener((v, action, event) -> {
+            bytesWanted = words.getText().toString();
+            final String[] found = NativeBridge.bytesFind(session, bytesWanted, here + 1);
+            if (found == null || found.length < 2) return true;
+            if (found[1].isEmpty()) {
+                notice(found[0], Toast.LENGTH_LONG);
+            } else {
+                if (shown[0] != null) shown[0].dismiss();
+                showBytes(Long.parseLong(found[1]), -1, found[0]);
+            }
+            return true;
+        });
+        final LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wide.setMargins(dp(12), dp(8), dp(12), dp(4));
+        body.addView(words, wide);
+        body.addView(panelText((said == null ? "" : said + "\n") + page[1], 12f));
+        final TextView bytes = panelText(page[2], 11f);
+        bytes.setHorizontallyScrolling(true);
+        final android.widget.HorizontalScrollView across = new android.widget.HorizontalScrollView(this);
+        across.addView(bytes);
+        body.addView(across);
+        for (int i = 9; i + 3 < page.length; i += 4) {
+            final long place = Long.parseLong(page[i + 2]);
+            final int inside = Integer.parseInt(page[i + 3]);
+            final android.text.SpannableString line = new android.text.SpannableString(page[i] + "\n" + page[i + 1]);
+            line.setSpan(new android.text.style.RelativeSizeSpan(0.8f), page[i].length(), line.length(), 0);
+            line.setSpan(new android.text.style.ForegroundColorSpan(0xff9aa0ae), page[i].length(), line.length(), 0);
+            final TextView row = menuRow("", 0xffe8eaf0, v -> {
+                if (shown[0] != null) shown[0].dismiss();
+                showBytes(place, inside, null);
+            });
+            row.setText(line);
+            row.setPadding(dp(16), dp(8), dp(16), dp(8));
+            body.addView(row);
+        }
+        if (up < 0) {
+            body.addView(menuRow("   The whole map as text", 0xffffc36b, v -> {
+                final String map = NativeBridge.fileMap(session);
+                if (map != null) showPanel("File map", panelText(map.length() > 200_000 ? map.substring(0, 200_000) + "\n\u2026" : map, 11f), null, null, null);
+            }));
+        }
+        final PanelBuilder panel = new PanelBuilder().setTitle(page[0]).setView(body);
+        if (back < here) panel.setNegativeButton("Bytes before", (d, w) -> showBytes(back, shownPart, null));
+        if (up >= 0) panel.setNeutralButton("Up", (d, w) -> showBytes(0L, -2 - up, null));
+        if (next > here) panel.setPositiveButton("Bytes after", (d, w) -> showBytes(next, shownPart, null));
+        shown[0] = panel.show();
     }
 
     private void chooseFileToCompare() {

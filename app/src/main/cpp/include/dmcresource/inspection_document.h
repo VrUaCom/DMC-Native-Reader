@@ -44,6 +44,9 @@ struct InspectionProperty final {
     std::string key;
     std::string value;
     EvidenceLevel evidence{EvidenceLevel::Unknown};
+    // Where it stands, from the start of its node (the file map); size 0: not said.
+    std::uint32_t at{};
+    std::uint32_t size{};
 };
 
 struct InspectionNode final {

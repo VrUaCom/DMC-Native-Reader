@@ -59,6 +59,7 @@ inline const char* fallback_text(char32_t code) {
         case 0x2026: return "...";
         case 0x2190: return "<-";
         case 0x2192: return "->";
+        case 0x203A: return ">";
         case 0x2713: case 0x2714: return "+";
         case 0x2715: case 0x2716: return "x";
         case 0xFE0E: case 0xFE0F: case 0x200D: return "";

@@ -4,6 +4,10 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Next
 
+- **Bytes and file map**: the bytes of the open file and what each of them is, on every platform: go into a part and back up, look for a place, bytes,
+  a number or text, save the map as text. In the 342 archives of the volume at hand 98.0% of the bytes have a name; 1.3% are not explained, and say so.
+- **For AI programs**: `dmc_native_reader_cli mcp <game folder>` is a read-only MCP server: find files, ask what they are, read their bytes, compare them,
+  see them drawn ([how](docs/MCP.md)). The tool is in the macOS program now as well.
 - **macOS, iPhone and iPad: motions play smoothly again.** When a frame went to the window through a picture, every frame
   rebuilt the whole window, all motion buttons included (Dante has over 150). On GitHub's Macs with Apple silicon and a
   made-up archive of 150 motions: 6.5 frames a second before, 25 to 44 in four runs now. Each build

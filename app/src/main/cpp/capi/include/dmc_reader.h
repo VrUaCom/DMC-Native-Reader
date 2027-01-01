@@ -219,6 +219,18 @@ char* dmc_preflight(dmc_session* session, bool as_json);
 /* The open file against another one, such as a file of the game and a changed
  * copy of it: which files inside differ and in what. Text. */
 char* dmc_compare(const dmc_session* session, const char* name, const uint8_t* bytes, size_t size);
+/* The bytes of the open file and what each of them is (file_map.h). A page:
+ * title, about, `rows` rows of `per_row` bytes from `at`, size, at, the places
+ * of the pages before and after, its part, the part above (-1: none); then
+ * title, detail, place and part of every part in it. `part` -1: the one at
+ * `at`; -2 - n: part n, from its start. No strings when the file's bytes are not at hand. */
+dmc_strings* dmc_bytes_page(const dmc_session* session, uint64_t at, int part, int rows, int per_row);
+/* Looks for a place ("0x1A0", "@416"), bytes ("4D 4F 44"), a number ("1.5f",
+ * "300i", "300w") or text, from `from` and then from the start: what was found
+ * in words, and its place ("": nowhere). */
+dmc_strings* dmc_bytes_find(const dmc_session* session, const char* wanted, uint64_t from);
+/* The whole map as text, a part a line. */
+char* dmc_file_map(const dmc_session* session);
 /* What the opened file is, in one line of plain words, to show as it opens;
  * dmc_info_text begins with the longer form (spider/about.h). */
 char* dmc_about_line(const dmc_session* session, const char* name);
@@ -1487,11 +1499,12 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
  * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
  * volumes and the search of a library (dmc_volume_*, dmc_library_search); v12 what is put on around a
- * character (dmc_weave_*) and dmc_add_models; v13 dmc_compare. A version check is necessary but not sufficient
+ * character (dmc_weave_*) and dmc_add_models; v13 dmc_compare; v14 the bytes
+ * and their map (dmc_bytes_*, dmc_file_map). A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 13
+#define DMC_API_VERSION 14
 int dmc_api_version(void);
 
 /* ---- Hands before a camera (spider/hands.h) ------------------------------- */

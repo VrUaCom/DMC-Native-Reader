@@ -143,6 +143,7 @@ const crusader::Plan& compose_plan() {
     }
     grown->non_canonical_notes = base.non_canonical_notes;
     grown->receipts = base.receipts;
+    grown->span_source = base.span_source;
 
     // A part hangs where its host stands, so the host goes first.
     std::vector<bool> placed(kept, true);

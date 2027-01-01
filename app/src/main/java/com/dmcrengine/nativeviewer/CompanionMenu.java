@@ -34,6 +34,7 @@ public final class CompanionMenu {
     public static final int PREFLIGHT = 34;
     /** The open file and another copy of it. */
     public static final int COMPARE = 40;
+    public static final int BYTES = 41;
     public static final int PHONE_CAMERA = 36;
     public static final int BLENDER = 37;
     /** This phone in a headset with lenses. */

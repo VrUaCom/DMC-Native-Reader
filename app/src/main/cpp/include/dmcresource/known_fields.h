@@ -71,6 +71,8 @@ struct ScreenEffect final {
 // ---- effect records -------------------------------------------------------
 // E and G field by field, P and V in words; nothing for the other kinds.
 void add_effect_record(InspectionNode& node, const effect_bank::Record& record);
+// The named places of an E or G record.
+[[nodiscard]] std::vector<std::span<const Field>> effect_record_fields(char kind, std::span<const std::uint8_t> bytes);
 
 // ---- DCA: the camera flights of a stage -----------------------------------
 // Header 0x10, records 0x410 (0x140056540 picks one, 0x140056640 plays it):

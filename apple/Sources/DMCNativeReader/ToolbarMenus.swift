@@ -220,6 +220,7 @@ struct InspectMenuItems: View {
             if model.canShowUV {
                 Button("UV maps, one per texture") { model.openUVMaps() }
             }
+            Button("Bytes and file map") { model.bytesShown = true }
             Divider()
             Button("Benchmark (10 s)") { model.runBenchmark() }.disabled(model.isPicture)
         }
