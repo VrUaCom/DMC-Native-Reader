@@ -11,6 +11,7 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <thread>
 
 #if defined(DMC_NATIVE_READER_GPU)
 #include "dmcresource/view_gpu.h"
@@ -481,7 +482,12 @@ void slow_frame(const fs::path& root) {
     host.aside = true;
     App app(host, 1000, 700);
     app.open(root / "one.mod");
-    const auto until_drawn = [&] { for (int i = 0; i < 400; ++i) app.tick(0.016F); };
+    const auto until_drawn = [&] {
+        for (int i = 0; i < 300; ++i) {
+            app.tick(0.016F);
+            std::this_thread::sleep_for(std::chrono::milliseconds{3});  // a tick does not wait for the frame
+        }
+    };
     until_drawn();
     const auto picture = [&] {
         std::uint64_t sum = 0;
