@@ -41,7 +41,18 @@ Most programs take a JSON like this one:
 | `check_file` | the file check, with SHA-256 |
 | `compare_files` | what differs between two archives |
 | `picture` | the model, stage or texture drawn; a motion at a frame |
+| `search_all` | bytes, a number or a text in every file of the game at once, and in which part of each file |
+| `motion_frames` | up to 16 frames of a motion in one picture |
+| `joints` | joints in numbers: place and turn, at one frame or several |
+| `motion_events` | the actions that play a motion; effects and states by frames |
+| `stage_data` | entrances, event zones, cameras, items, placed effects and enemy waves of a stage |
+| `related_files` | what belongs with a file: archives beside it, parts inside it |
 
 `inside` goes into an archive: `{"file": "pl000.pac", "inside": [2, 5]}` is file 5 of file 2 of Dante's archive.
+
+`motion_events` does not list blows and sounds: their frames are in the game's code, not in its files. The effects come from what was noted of
+the running classes ([how](research/dmc3-action-effects-v200.md)); one that is not listed may still exist.
+
+`search_all` answers within about 20 seconds. In a whole game it may need several questions; each answer says where to go on.
 
 Checked with a program of our own that sends the protocol's messages; not yet with other programs' clients.

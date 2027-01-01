@@ -191,6 +191,9 @@ constexpr Feature kFeatures[] = {
 const std::map<std::string, std::string_view> kNotForShells{
     {"kit", "weave_offer gives the same rows and keeps what is on"},
     {"weave_free", "freeing"},
+    {"joints_text", "numbers for programs: the MCP server; a window shows the joints themselves"},
+    {"motion_events", "the same"},
+    {"related_files", "the same; a window has the card Belongs with"},
     {"compose", "programs with models and no open one: a shell grows the open model with add_models"},
     {"phone_join", "phones, whose browser hands the link over: Android and iOS"},
     {"phone_changed_free", "freeing"},

@@ -231,6 +231,14 @@ dmc_strings* dmc_bytes_page(const dmc_session* session, uint64_t at, int part, i
 dmc_strings* dmc_bytes_find(const dmc_session* session, const char* wanted, uint64_t from);
 /* The whole map as text, a part a line. */
 char* dmc_file_map(const dmc_session* session);
+/* For programs that want numbers (session_tables.h). The joints of the pose at
+ * `motion_frame` (NaN: as it stands), a line each: the ones whose name or
+ * number has one of `words`, at most `most`. NULL: there are none. */
+char* dmc_joints_text(dmc_session* session, float motion_frame, const char* words, size_t most);
+/* What happens along a motion of the archive's library, by frames. */
+char* dmc_motion_events(const dmc_session* session, size_t library_index);
+/* The files it belongs with in its archive; empty: none are known. */
+char* dmc_related_files(const dmc_session* session);
 /* What the opened file is, in one line of plain words, to show as it opens;
  * dmc_info_text begins with the longer form (spider/about.h). */
 char* dmc_about_line(const dmc_session* session, const char* name);
@@ -1500,11 +1508,12 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
  * volumes and the search of a library (dmc_volume_*, dmc_library_search); v12 what is put on around a
  * character (dmc_weave_*) and dmc_add_models; v13 dmc_compare; v14 the bytes
- * and their map (dmc_bytes_*, dmc_file_map). A version check is necessary but not sufficient
+ * and their map (dmc_bytes_*, dmc_file_map); v15 dmc_joints_text,
+ * dmc_motion_events and dmc_related_files. A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 14
+#define DMC_API_VERSION 15
 int dmc_api_version(void);
 
 /* ---- Hands before a camera (spider/hands.h) ------------------------------- */

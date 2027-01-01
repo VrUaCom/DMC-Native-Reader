@@ -124,6 +124,7 @@ EXPECTED_CTESTS = (
     "about",
     "file_map",
     "work_pool",
+    "session_tables",
     "mcp",
     "video",
     "view_benchmark",

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -17,6 +18,12 @@
 #include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/game_library.h"
 #include "dmcresource/spider/game_volume.h"
+#include "dmcresource/file_map.h"
+#include "dmcresource/raster_card.h"
+#include "dmcresource/script_words.h"
+#include "dmcresource/slot_inflate.h"
+#include "dmcresource/stage_markers.h"
+#include "dmcresource/work_pool.h"
 
 namespace dmc_mcp {
 namespace {
@@ -251,6 +258,20 @@ const std::vector<Tool>& tools() {
         {"compare_files", "Compare two files", "Says which files inside two archives differ and in what.", schema(R"("first":{"type":"string"},"second":{"type":"string"})", R"("first","second")")},
         {"picture", "Picture of a file", "Draws the model, stage, texture or chart. `motion` is a number from open_file's list, `frame` its frame; yaw and pitch turn the view, in degrees.",
          schema(file + R"(,"motion":{"type":"integer","minimum":0},"frame":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"zoom":{"type":"number"},"width":{"type":"integer","minimum":64,"maximum":1600},"height":{"type":"integer","minimum":64,"maximum":1600})", R"("file")")},
+        {"search_all", "Look for bytes in every file", "Looks in all files of the game at once for bytes, a number or text, written as for find_bytes. Says where each stands and in which part. "
+         "`words` keeps to files with these words in their names (faster). When the time for one answer is over it says which `start` goes on.",
+         schema(R"("wanted":{"type":"string"},"words":{"type":"string"},"start":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":500})", R"("wanted")")},
+        {"motion_frames", "A motion in one picture", "Draws several frames of a motion side by side, each with its number. `frames` names them; else `count` of them from `from` to `to`, evenly.",
+         schema(file + R"(,"motion":{"type":"integer","minimum":0},"frames":{"type":"array","items":{"type":"number"}},"count":{"type":"integer","minimum":2,"maximum":16},"from":{"type":"number"},"to":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"zoom":{"type":"number"})", R"("file","motion")")},
+        {"joints", "Joints in numbers", "The joints of a model: number, name, parent, place, turn in degrees about X, then Y, then Z (row vectors), in the world and against the parent. "
+         "With `motion`: at `frame`, or at each of `frames`. `joints`: words of names or numbers of the wanted ones, apart by spaces.",
+         schema(file + R"(,"motion":{"type":"integer","minimum":0},"frame":{"type":"number"},"frames":{"type":"array","items":{"type":"number"}},"joints":{"type":"string"})", R"("file")")},
+        {"motion_events", "What happens along a motion", "The actions that play a motion and, by frames, the effects they start, the states of weapon, hands and coat, and what follows. Says what is not known.",
+         schema(file + R"(,"motion":{"type":"integer","minimum":0})", R"("file","motion")")},
+        {"stage_data", "A stage in numbers", "Entrances, event zones, cameras, items, placed effects and enemy waves of a stage. Give the stage (st001.pac) or its configuration (st001cfg.pac); `what` keeps to one kind.",
+         schema(R"("file":{"type":"string"},"what":{"type":"string","enum":["entrances","zones","cameras","items","effects","waves"]},"from":{"type":"integer","minimum":0})", R"("file")")},
+        {"related_files", "What belongs with a file", "The archives that go with this one (weapons, motions, effects, stage configuration, sounds) and whether they are here; inside an archive: textures, shadows, motions of a model.",
+         schema(file, R"("file")")},
     };
     return all;
 }
@@ -266,8 +287,12 @@ struct Server::State final {
     std::optional<std::vector<std::uint8_t>> read(const std::string& name, std::string* why) {
         const auto* file = library.find(name);
         if (file == nullptr) { *why = "No file named " + name + " in the folder. find_files lists them."; return std::nullopt; }
-        if (std::string error; !spider::volume::fetch(file->handle, &error)) { *why = error; return std::nullopt; }
-        std::ifstream in(fs::path{file->handle}, std::ios::binary | std::ios::ate);
+        return read_handle(file->handle, name, why);
+    }
+
+    static std::optional<std::vector<std::uint8_t>> read_handle(const std::string& handle, const std::string& name, std::string* why) {
+        if (std::string error; !spider::volume::fetch(handle, &error)) { *why = error; return std::nullopt; }
+        std::ifstream in(fs::path{handle}, std::ios::binary | std::ios::ate);
         const auto size = in ? static_cast<std::streamoff>(in.tellg()) : std::streamoff{-1};
         if (size <= 0 || size > std::streamoff{1} << 30) { *why = name + " could not be read."; return std::nullopt; }
         std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
@@ -416,6 +441,52 @@ struct Server::State final {
         return {take(dmc_compare(session.get(), second.c_str(), bytes->data(), bytes->size())), {}, false};
     }
 
+    static constexpr double kRadians = 0.017453292519943295;
+
+    // The view a picture starts from, turned as asked.
+    static dmc_view view_of(const Session& session, const Json& asked) {
+        dmc_view view{};
+        dmc_camera_reset();
+        dmc_view_reset(&view);
+        if (float start[3]{}; dmc_stage_start_view(session.get(), start)) { view.yaw = start[0]; view.pitch = start[1]; view.zoom = start[2]; }
+        if (asked.get("yaw") != nullptr) view.yaw = static_cast<float>(asked.value("yaw", 0.0) * kRadians);
+        if (asked.get("pitch") != nullptr) view.pitch = static_cast<float>(asked.value("pitch", 0.0) * kRadians);
+        if (asked.get("zoom") != nullptr) view.zoom = std::clamp(static_cast<float>(asked.value("zoom", 1.0)), DMC_ZOOM_MIN, DMC_ZOOM_MAX);
+        view.render_flags = dmc_apply_settings(nullptr, nullptr, 0).render_flags;
+        view.motion_frame = std::numeric_limits<float>::quiet_NaN();
+        return view;
+    }
+
+    // The library's number of the motion asked for, -1 when there is none; its name.
+    static int motion_of(const Session& session, const Json& asked, std::string* name) {
+        const auto number = static_cast<std::size_t>(std::clamp(asked.value("motion", 0.0), 0.0, 1.0e6));
+        auto* strip = strip_of(session);
+        const auto* card = number < dmc_motion_strip_count(strip) ? dmc_motion_strip_card(strip, number) : nullptr;
+        const int library = card != nullptr ? card->library_index : -1;
+        if (card != nullptr) *name = card->name;
+        dmc_motion_strip_free(strip);
+        return library;
+    }
+    static Result no_motion(const Json& asked) {
+        return fail("There is no motion " + std::to_string(std::lround(std::clamp(asked.value("motion", 0.0), 0.0, 1.0e6))) + ": open_file lists them.");
+    }
+
+    // The frames asked for, in order, none past the end: cloth and effects follow on from frame to frame.
+    static std::vector<float> frames_of(const Json& asked, float end, std::size_t most) {
+        std::vector<float> out;
+        if (const auto* list = asked.get("frames"); list != nullptr && list->kind == Json::Kind::List)
+            for (const auto& n : list->list)
+                if (n.kind == Json::Kind::Number && std::isfinite(n.number) && out.size() < most) out.push_back(std::clamp(static_cast<float>(n.number), 0.0F, end));
+        std::ranges::sort(out);
+        return out;
+    }
+
+    static std::string frame_words(float frame) {
+        char text[32];
+        std::snprintf(text, sizeof text, frame == std::floor(frame) ? "%.0f" : "%.1f", static_cast<double>(frame));
+        return text;
+    }
+
     Result picture(const Json& asked) {
         std::string why;
         const auto session = open(asked, &why);
@@ -429,35 +500,267 @@ struct Server::State final {
         } else {
             width = static_cast<int>(std::clamp(asked.value("width", 800.0), 64.0, 1600.0));
             height = static_cast<int>(std::clamp(asked.value("height", 800.0), 64.0, 1600.0));
-            dmc_view view{};
-            dmc_camera_reset();
-            dmc_view_reset(&view);
-            if (float start[3]{}; dmc_stage_start_view(session.get(), start)) { view.yaw = start[0]; view.pitch = start[1]; view.zoom = start[2]; }
-            constexpr double kRadians = 0.017453292519943295;
-            if (asked.get("yaw") != nullptr) view.yaw = static_cast<float>(asked.value("yaw", 0.0) * kRadians);
-            if (asked.get("pitch") != nullptr) view.pitch = static_cast<float>(asked.value("pitch", 0.0) * kRadians);
-            if (asked.get("zoom") != nullptr) view.zoom = std::clamp(static_cast<float>(asked.value("zoom", 1.0)), DMC_ZOOM_MIN, DMC_ZOOM_MAX);
-            view.render_flags = dmc_apply_settings(nullptr, nullptr, 0).render_flags;
-            view.motion_frame = std::numeric_limits<float>::quiet_NaN();
+            auto view = view_of(session, asked);
             if (asked.get("motion") != nullptr) {
-                const auto number = static_cast<std::size_t>(std::clamp(asked.value("motion", 0.0), 0.0, 1.0e6));
-                auto* strip = strip_of(session);
-                const auto* card = number < dmc_motion_strip_count(strip) ? dmc_motion_strip_card(strip, number) : nullptr;
-                const int library = card != nullptr ? card->library_index : -1;
-                if (card != nullptr) said = std::string{card->name} + "\n";
-                dmc_motion_strip_free(strip);
-                if (library < 0) return fail("There is no motion " + std::to_string(number) + ": open_file lists them.");
-                said += take(dmc_load_library_motion(session.get(), static_cast<std::size_t>(library)));
-                auto clock = dmc_playback_bind(session.get());
+                const int library = motion_of(session, asked, &said);
+                if (library < 0) return no_motion(asked);
+                said += "\n" + take(dmc_load_library_motion(session.get(), static_cast<std::size_t>(library)));
+                const auto clock = dmc_playback_bind(session.get());
                 view.motion_frame = std::clamp(static_cast<float>(asked.value("frame", 0.0)), 0.0F, std::max(0.0F, clock.end));
                 said += "\nFrame " + std::to_string(std::lround(view.motion_frame)) + " of " + std::to_string(std::lround(clock.end));
             }
             rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
             if (dmc_render(session.get(), width, height, &view, rgba.data(), rgba.size()) == 0) return fail("There is nothing to draw in this file: open_file says what it holds.");
         }
+        return shown(std::move(said), rgba, width, height);
+    }
+
+    static Result shown(std::string said, const std::vector<std::uint8_t>& rgba, int width, int height) {
         const auto png = dmcresource::spider::blender::encode_png(rgba.data(), static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
         if (png.empty()) return fail("The picture could not be made.");
-        return {said, base64(png), false};
+        return {std::move(said), base64(png), false};
+    }
+
+    Result motion_frames(const Json& asked) {
+        std::string why;
+        const auto session = open(asked, &why);
+        if (session == nullptr) return fail(why);
+        std::string said;
+        const int library = motion_of(session, asked, &said);
+        if (library < 0) return no_motion(asked);
+        said += "\n" + take(dmc_load_library_motion(session.get(), static_cast<std::size_t>(library)));
+        const float end = std::max(0.0F, dmc_playback_bind(session.get()).end);
+        auto frames = frames_of(asked, end, 16U);
+        if (frames.empty()) {
+            const int count = static_cast<int>(std::clamp(asked.value("count", 8.0), 2.0, 16.0));
+            const float from = std::clamp(static_cast<float>(asked.value("from", 0.0)), 0.0F, end);
+            const float to = std::clamp(static_cast<float>(asked.value("to", static_cast<double>(end))), from, end);
+            for (int i = 0; i < count; ++i) frames.push_back(std::round(from + (to - from) * static_cast<float>(i) / static_cast<float>(count - 1)));
+            frames.erase(std::unique(frames.begin(), frames.end()), frames.end());
+        }
+        constexpr int side = 384;
+        const int across = std::min<int>(4, static_cast<int>(frames.size())), down = (static_cast<int>(frames.size()) + across - 1) / across;
+        const int width = across * side, height = down * side;
+        std::vector<std::uint8_t> sheet(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U), cell(static_cast<std::size_t>(side) * side * 4U);
+        for (std::size_t i = 3; i < sheet.size(); i += 4U) sheet[i] = 255U;
+        auto view = view_of(session, asked);
+        if (asked.get("zoom") == nullptr) view.zoom *= 1.4F;  // small pictures: nearer
+        said += "\nOf " + frame_words(end) + " frames, by rows:";
+        for (std::size_t i = 0; i < frames.size(); ++i) {
+            view.motion_frame = frames[i];
+            if (dmc_render(session.get(), side, side, &view, cell.data(), cell.size()) == 0) return fail("There is nothing to draw in this file: open_file says what it holds.");
+            dmcresource::raster::draw_text(cell, side, side, 10, 10, frame_words(frames[i]), {255U, 220U, 120U}, 3);
+            for (int y = 0; y < side; ++y)
+                std::copy_n(cell.begin() + static_cast<std::ptrdiff_t>(y) * side * 4, side * 4,
+                            sheet.begin() + ((static_cast<std::ptrdiff_t>(static_cast<int>(i) / across) * side + y) * width + static_cast<std::ptrdiff_t>(static_cast<int>(i) % across) * side) * 4);
+            said += " " + frame_words(frames[i]);
+        }
+        return shown(std::move(said), sheet, width, height);
+    }
+
+    Result joints(const Json& asked) {
+        std::string why;
+        const auto session = open(asked, &why);
+        if (session == nullptr) return fail(why);
+        const auto words = asked.words("joints");
+        constexpr float still = std::numeric_limits<float>::quiet_NaN();
+        std::vector<float> frames{still};
+        std::string out;
+        if (asked.get("motion") != nullptr) {
+            const int library = motion_of(session, asked, &out);
+            if (library < 0) return no_motion(asked);
+            out += "\n" + take(dmc_load_library_motion(session.get(), static_cast<std::size_t>(library))) + "\n";
+            const float end = std::max(0.0F, dmc_playback_bind(session.get()).end);
+            frames = frames_of(asked, end, 64U);
+            if (frames.empty()) frames = {std::clamp(static_cast<float>(asked.value("frame", 0.0)), 0.0F, end)};
+        }
+        for (const float frame : frames) {
+            const auto text = take(dmc_joints_text(session.get(), frame, words.c_str(), frames.size() > 1U ? 400U / frames.size() : 400U));
+            if (text.empty()) return fail("This has no joints: open_file says what it holds.");
+            out += std::isfinite(frame) ? "\nFrame " + frame_words(frame) + "\n" + text : text;
+        }
+        return {std::move(out), {}, false};
+    }
+
+    Result motion_events(const Json& asked) {
+        std::string why, ignored;
+        const auto session = open(asked, &why);
+        if (session == nullptr) return fail(why);
+        const int library = motion_of(session, asked, &ignored);
+        if (library < 0) return no_motion(asked);
+        auto text = take(dmc_motion_events(session.get(), static_cast<std::size_t>(library)));
+        if (text.empty()) return fail("Nothing is known of this motion.");
+        return {std::move(text), {}, false};
+    }
+
+    Result related_files(const Json& asked) {
+        std::string why;
+        const auto session = open(asked, &why);
+        if (session == nullptr) return fail(why);
+        std::string out;
+        const auto inside = take(dmc_related_files(session.get()));
+        if (const auto* list = asked.get("inside"); list == nullptr || list->list.empty()) {
+            const auto name = asked.words("file");
+            const auto line = [this](const std::string& words, const std::string& file) {
+                return "- " + file + ": " + words + (library.find(file) != nullptr ? "" : "  (not in this folder)") + "\n";
+            };
+            for (const auto& with : library.companions(name)) out += line(with.label, with.file);
+            // The way back: from a stage's effects, configuration or sounds to the stage.
+            int number = dmcresource::stage_markers::stage_number(name);
+            if (number < 0) number = dmcresource::stage_markers::sound_bank_number(name);
+            if (number >= 0) {
+                char stage[24];
+                std::snprintf(stage, sizeof stage, "st%03d.pac", number);
+                const auto* own = library.find(name);
+                const auto* found = library.find(stage);
+                if (own != nullptr && own != found) out += line("The stage", stage);
+            }
+            if (!out.empty()) out = "Goes with\n" + out;
+        }
+        if (!inside.empty()) out += (out.empty() ? "Belongs with\n" : "\nInside the archive\n") + inside;
+        if (out.empty()) out = "No file is known to belong with it.";
+        return {std::move(out), {}, false};
+    }
+
+    Result stage_data(const Json& asked) {
+        namespace stage = dmcresource::stage_config;
+        namespace markers = dmcresource::stage_markers;
+        std::string why, name = asked.words("file");
+        if (name.empty()) return fail("`file` is missing.");
+        auto bytes = read(name, &why);
+        if (!bytes) return fail(why);
+        auto config = markers::load_stage_config(name, *bytes);
+        if (config == nullptr) {
+            const auto with = markers::stage_archives(name);
+            if (!with || with->config.empty()) return fail(name + " is no stage and no stage configuration.");
+            name = with->config;
+            bytes = read(name, &why);
+            if (!bytes) return fail(why);
+            config = markers::load_stage_config(name, *bytes);
+            if (config == nullptr) return fail(name + " holds no places.");
+        }
+        struct Sort final { const char* word; stage::Kind kind; };
+        static constexpr Sort kSorts[] = {{"entrances", stage::Kind::Pos}, {"zones", stage::Kind::Eve}, {"cameras", stage::Kind::Cam}, {"items", stage::Kind::Itm}, {"effects", stage::Kind::Ste}};
+        const auto what = asked.words("what");
+        const auto number = [](float v) { char text[48]; std::snprintf(text, sizeof text, "%.1f", static_cast<double>(v)); return std::string{text}; };
+        const auto from = static_cast<std::size_t>(std::clamp(asked.value("from", 0.0), 0.0, 1.0e6));
+        std::string out = name + "\n", left;
+        constexpr std::size_t kMost = 40'000U;
+        std::size_t place = 0;
+        const auto add = [&](const std::string& text) {
+            if (place++ < from || !left.empty()) return;
+            if (out.size() + text.size() > kMost) { left = "\nThere is more: ask again with \"from\": " + std::to_string(place - 1U); return; }
+            out += text;
+        };
+        for (const auto& sort : kSorts) {
+            if (!what.empty() && what != sort.word) continue;
+            const auto count = std::ranges::count(config->markers, sort.kind, &markers::Marker::source);
+            out += "\n" + std::string{sort.word} + ": " + std::to_string(count) + "\n";
+            for (const auto& m : config->markers) {
+                if (m.source != sort.kind) continue;
+                std::string text = "- " + m.title;
+                for (const auto& point : m.points) text += "  (" + number(point.x) + ", " + number(point.y) + ", " + number(point.z) + ")";
+                if (m.shape == markers::Shape::Area) text += "  height " + number(m.height);
+                text += "\n";
+                for (const auto& [field, value] : m.fields) text += "    " + field + ": " + value + "\n";
+                add(text);
+            }
+        }
+        if (what.empty() || what == "waves") {
+            std::size_t rows = 0;
+            std::string text;
+            for (const auto& member : config->members) {
+                if (member.kind != stage::Kind::Est || member.bytes == nullptr) continue;
+                const auto est = stage::read_est(*member.bytes);
+                if (!est.recognized) continue;
+                for (std::size_t i = 0; i < est.document.rows.size(); ++i, ++rows) {
+                    std::map<std::int32_t, std::string> modes;  // program -> difficulties
+                    for (std::size_t m = 0; m < stage::kEstModes; ++m)
+                        if (const auto p = est.document.rows[i][m]; p >= 0) modes[p] += std::string{modes[p].empty() ? "" : ", "} + stage::kEstModeNames[m];
+                    for (const auto& [program, difficulties] : modes) {
+                        if (static_cast<std::size_t>(program) >= est.document.programs.size()) continue;
+                        text += "- fight " + std::to_string(i) + ", " + difficulties + "\n";
+                        for (const auto& command : est.document.programs[static_cast<std::size_t>(program)].commands) {
+                            const auto word = dmcresource::script_words::wave(command.code);
+                            const auto arguments = dmcresource::script_words::arguments(word, command.arguments);
+                            text += "    " + (word.name.empty() ? "command " + std::to_string(command.code) : std::string{word.name}) + (arguments.empty() ? "" : ": " + arguments) + "\n";
+                        }
+                        text += '\x01';
+                    }
+                }
+            }
+            out += "\nwaves: " + std::to_string(rows) + " fights\n";
+            for (std::size_t at = 0; at < text.size();) {
+                const auto end = text.find('\x01', at);
+                add(text.substr(at, end - at));
+                at = end + 1U;
+            }
+        }
+        return {out + left, {}, false};
+    }
+
+    Result search_all(const Json& asked) {
+        const auto wanted = asked.words("wanted");
+        if (wanted.find_first_not_of(' ') == std::string::npos) return fail("`wanted` is missing.");
+        if (wanted.starts_with("0x") || wanted.starts_with("0X") || wanted.starts_with("@")) return fail("That is a place in one file: find_bytes goes there.");
+        const auto limit = static_cast<std::size_t>(std::clamp(asked.value("limit", 100.0), 1.0, 500.0));
+        const auto start = static_cast<std::size_t>(std::clamp(asked.value("start", 0.0), 0.0, 1.0e7));
+        std::size_t total = 0;
+        const auto files = library.search(asked.words("words"), spider::GameLibrary::max_files, &total);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+        struct Hit final { std::uint64_t at{}; std::string where; };
+        struct Looked final { std::vector<Hit> hits; std::size_t more{}; bool unpacked{}, unread{}; };
+        constexpr std::size_t kTogether = 32U, kOfOne = 8U;
+        std::string as, out;
+        std::size_t at = start, hits = 0, with = 0, unread = 0, shown_hits = 0;
+        for (; at < files.size() && shown_hits < limit && (at == start || std::chrono::steady_clock::now() < until); at += kTogether) {
+            const auto count = std::min(kTogether, files.size() - at);
+            std::vector<Looked> looked(count);
+            std::vector<std::string> said(count);
+            dmcresource::work::each(static_cast<int>(count), [&](int i) {
+                auto& l = looked[static_cast<std::size_t>(i)];
+                const auto& file = files[at + static_cast<std::size_t>(i)];
+                std::string ignored;
+                auto bytes = read_handle(file.handle, file.title, &ignored);
+                if (!bytes) { l.unread = true; return; }
+                if (auto whole = dmcresource::slot_inflate::expand(*bytes)) { bytes = std::move(*whole); l.unpacked = true; }
+                std::optional<dmcresource::file_map::Map> map;
+                for (std::uint64_t from = 0; from < bytes->size();) {
+                    const auto found = dmcresource::file_map::find(*bytes, wanted, from);
+                    said[static_cast<std::size_t>(i)] = found.as;
+                    if (!found.found) break;
+                    from = found.at + 1U;
+                    if (l.hits.size() >= kOfOne) { if (++l.more >= 1000U) break; continue; }
+                    if (!map) map = dmcresource::file_map::make(dmcresource::probe(file.title, bytes->data(), bytes->size()).format, *bytes, file.title);
+                    std::string where;
+                    for (int part = map->part_at(found.at); part > 0 && static_cast<std::size_t>(part) < map->parts.size(); part = map->parts[static_cast<std::size_t>(part)].parent)
+                        where = map->parts[static_cast<std::size_t>(part)].name + (where.empty() ? "" : " > ") + where;
+                    l.hits.push_back({found.at, std::move(where)});
+                }
+            });
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto& l = looked[i];
+                if (as.empty()) as = said[i];
+                unread += l.unread ? 1U : 0U;
+                if (l.hits.empty()) continue;
+                ++with;
+                hits += l.hits.size() + l.more;
+                shown_hits += l.hits.size();
+                out += files[at + i].title + (l.unpacked ? "  (places after its files are unpacked)" : "") + "\n";
+                for (const auto& hit : l.hits) {
+                    char place[24];
+                    std::snprintf(place, sizeof place, "  0x%llX  ", static_cast<unsigned long long>(hit.at));
+                    out += place + hit.where + "\n";
+                }
+                if (l.more != 0U) out += "  and " + std::to_string(l.more) + (l.more >= 1000U ? " or more" : "") + " others: find_bytes\n";
+            }
+        }
+        at = std::min(at, files.size());
+        std::string head = (as.empty() ? "Looked" : "Looked for " + as) + " in files " + std::to_string(start) + " to " + std::to_string(at) + " of " + std::to_string(files.size()) + ": " +
+                           std::to_string(hits) + " in " + std::to_string(with) + " files.\n";
+        if (unread != 0U) head += std::to_string(unread) + " files could not be read.\n";
+        if (at < files.size()) head += "Not all yet: ask again with \"start\": " + std::to_string(at) + ".\n";
+        return {head + "\n" + out, {}, false};
     }
 
     Result call(std::string_view name, const Json& asked) {
@@ -468,6 +771,12 @@ struct Server::State final {
         if (name == "find_bytes") return find_bytes(asked);
         if (name == "check_file") return check_file(asked);
         if (name == "compare_files") return compare_files(asked);
+        if (name == "search_all") return search_all(asked);
+        if (name == "motion_frames") return motion_frames(asked);
+        if (name == "joints") return joints(asked);
+        if (name == "motion_events") return motion_events(asked);
+        if (name == "stage_data") return stage_data(asked);
+        if (name == "related_files") return related_files(asked);
         return picture(asked);
     }
 };

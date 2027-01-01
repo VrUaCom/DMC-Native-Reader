@@ -26,6 +26,7 @@
 #include "dmcresource/camera_control.h"
 #include "dmcresource/file_health.h"
 #include "dmcresource/file_map.h"
+#include "dmcresource/session_tables.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/motion/enemy_effects.h"
 #include "dmcresource/motion/part_attachment.h"
@@ -1024,6 +1025,32 @@ char* dmc_file_map(const dmc_session* session) {
     try {
         const std::lock_guard lock{api_mutex()};
         return copy_string(dmcresource::file_map::session_text(core(session)));
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_joints_text(dmc_session* session, float motion_frame, const char* words, size_t most) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        auto* s = core(session);
+        if (s == nullptr || (std::isfinite(motion_frame) && !dmcresource::motion::apply_motion_frame(s, motion_frame))) return nullptr;
+        const auto text = dmcresource::session_tables::joints(*s, text_or_empty(words), most);
+        return text.empty() ? nullptr : copy_string(text);
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_motion_events(const dmc_session* session, size_t library_index) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        if (core(session) == nullptr) return nullptr;
+        const auto text = dmcresource::session_tables::motion_events(*core(session), library_index);
+        return text.empty() ? nullptr : copy_string(text);
+    } catch (...) { return nullptr; }
+}
+
+char* dmc_related_files(const dmc_session* session) {
+    try {
+        const std::lock_guard lock{api_mutex()};
+        return core(session) == nullptr ? nullptr : copy_string(dmcresource::session_tables::related_files(*core(session)));
     } catch (...) { return nullptr; }
 }
 

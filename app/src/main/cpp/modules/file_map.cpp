@@ -995,12 +995,6 @@ std::span<const std::uint8_t> bytes_of(const Session& session) noexcept {
     return {};
 }
 
-Map make(Format format, std::span<const std::uint8_t> bytes, std::string_view name) {
-    Claims c{bytes, {}};
-    claim(c, format, name);
-    return tree(std::move(c), name);
-}
-
 namespace {
 // The player's numbers: the ones without a name are read by nothing known.
 void unread_numbers(Claims& c, Format format) {
@@ -1045,6 +1039,11 @@ void inside(Claims& out, Claims file, std::uint64_t at) {
     return c;
 }
 }  // namespace
+
+Map make(Format format, std::span<const std::uint8_t> bytes, std::string_view name) {
+    const bool archive = is_archive(bytes) && format != Format::EffectBank;
+    return tree(nested(bytes, archive && format != Format::Pnst ? Format::Pac : format, name, 0), name);
+}
 
 Map make(const Session& session) {
     const auto b = bytes_of(session);
