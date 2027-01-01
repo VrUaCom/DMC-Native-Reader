@@ -30,7 +30,7 @@ enum PlayCheck {
                                       model.motionCards.count, model.shownDirectly ? "straight on the screen" : "through a picture",
                                       Double(Self.frames - frames) / seconds, Self.windows - windows,
                                       Double(clock() - cpu) / Double(CLOCKS_PER_SEC) / seconds * 100)
-                    finish(line, model.playing && Self.frames > frames && Self.windows - windows <= 5 ? 0 : 1)
+                    finish(line, !model.playing || Self.windows - windows > 5 ? 1 : Self.frames - frames < 10 ? 3 : 0)
                 }
             }
         }
