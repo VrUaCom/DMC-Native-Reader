@@ -5,6 +5,7 @@
 
 #include "dmcresource/effect_bank.h"
 #include "dmcresource/format_views.h"
+#include "dmcresource/known_fields.h"
 
 namespace {
 
@@ -87,6 +88,20 @@ int main() {
     assert(e->animation_id == 110U);
     assert(e->rectangle.y == 96U);
     assert(e->rectangle.w == 16U);
+    {
+        const auto told = [](const Record& r, std::string_view key) {
+            InspectionNode node;
+            known_fields::add_effect_record(node, r);
+            for (const auto& p : node.properties) if (p.key == key) return p.value;
+            return std::string{};
+        };
+        put_f32(e_bytes, 0x78U, 2.5F);
+        const auto moving = record('E', 745U, e_bytes);
+        assert(told(moving, "Speed").starts_with("2.5 units a frame"));
+        assert(told(moving, "Animation record (65535: none)").starts_with("110 "));
+        assert(told(moving, "Model record").empty());
+        assert(told(v_record, "Part 1") == "E745 after -2 frames, at 1, 2, 3, turned 0, 90, 180");
+    }
     assert(views::render_effect_record_view(e_record).available());
     assert(views::render_effect_visual_view(e_record).available());
 

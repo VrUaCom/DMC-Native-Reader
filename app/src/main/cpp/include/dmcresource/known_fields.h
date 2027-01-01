@@ -11,6 +11,10 @@
 
 #include "dmcresource/inspection_document.h"
 
+namespace dmcresource::effect_bank {
+struct Record;
+}
+
 // Files that are only numbers at fixed places: what is known of each place.
 // A place without a name is shown as its number and never guessed at.
 namespace dmcresource::known_fields {
@@ -19,6 +23,7 @@ enum class As : std::uint8_t {
     Float,    // f32
     Whole,    // u32
     Byte,     // u8
+    Half,     // u16
     Colour,   // u8 R, G, B, A
     Objects,  // u8[128]: one value for each object id 0x80..0xFF
 };
@@ -62,6 +67,10 @@ struct ScreenEffect final {
     std::span<const Field> fields;
 };
 [[nodiscard]] ScreenEffect screen_effect(std::uint32_t kind) noexcept;
+
+// ---- effect records -------------------------------------------------------
+// E and G field by field, P and V in words; nothing for the other kinds.
+void add_effect_record(InspectionNode& node, const effect_bank::Record& record);
 
 // ---- DCA: the camera flights of a stage -----------------------------------
 // Header 0x10, records 0x410 (0x140056540 picks one, 0x140056640 plays it):

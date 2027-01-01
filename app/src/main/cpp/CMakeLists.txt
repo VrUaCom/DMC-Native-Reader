@@ -176,6 +176,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/messages.cpp
     modules/known_fields.cpp
     modules/player_fields.cpp
+    modules/effect_fields.cpp
     modules/script_words.cpp
     modules/module_families.cpp
     modules/demo.cpp

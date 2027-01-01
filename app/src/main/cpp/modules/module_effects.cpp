@@ -14,6 +14,7 @@
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/effect_bank.h"
 #include "dmcresource/format_views.h"
+#include "dmcresource/known_fields.h"
 #include "dmcresource/module_support.h"
 
 namespace dmcresource {
@@ -179,6 +180,7 @@ PipelineResult run_effect_bank_module(const NativeModule& module,
             child.inspection.root.id = child.id;
             child.inspection.root.title = child.title;
             child.inspection.root.kind = InspectionKind::Document;
+            known_fields::add_effect_record(child.inspection.root, r);
             if (r.kind == 'T' && child.probe.format == Format::Dds) {
                 child.capabilities = child.capabilities | ResourceCapability::ImagePreview;
                 auto decoded = run_decode_pipeline(child.suggested_filename, child.source_bytes.data(),

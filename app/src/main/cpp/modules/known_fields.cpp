@@ -24,7 +24,7 @@ template <typename... Args>
 }
 
 [[nodiscard]] constexpr std::size_t size_of(As as) noexcept {
-    return as == As::Byte ? 1U : as == As::Objects ? 128U : 4U;
+    return as == As::Byte ? 1U : as == As::Half ? 2U : as == As::Objects ? 128U : 4U;
 }
 
 constexpr auto kSeen = EvidenceLevel::DataConfirmed;
@@ -159,6 +159,7 @@ std::string value_text(std::span<const std::uint8_t> b, const Field& field) {
     switch (field.as) {
     case As::Float: out = text("%.5g", static_cast<double>(read<float>(b, field.at))); break;
     case As::Whole: out = std::to_string(read<std::int32_t>(b, field.at)); break;
+    case As::Half: out = std::to_string(read<std::uint16_t>(b, field.at)); break;
     case As::Byte: out = std::to_string(b[field.at]); break;
     case As::Colour:
         out = text("%u, %u, %u, strength %u", b[field.at], b[field.at + 1U], b[field.at + 2U], b[field.at + 3U]);

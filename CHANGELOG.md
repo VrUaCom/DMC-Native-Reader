@@ -19,6 +19,7 @@ This changelog distinguishes accepted `main` history from development candidates
   - player settings: every number the game reads has a name: 197 of the 224 shared ones, 376 of Dante's 448 and, in a list of his own, 142 of Vergil's 168
     (rushes, turns, charges, shots, bats, summoned swords, blocks, tricks). For the others no code was found that reads them, and the Reader says so.
     `ff&A` was never a tag: it is the first of these numbers, 10.4;
+  - effect records: pictures and models (E), generators (G), particles (P) and composites (V) field by field: flight, falling, life, mixing, parts and when they start;
   - the rare screen effects: mist (wind, fineness, shift with the camera), edges, line drawing.
 - **The game's camera in a base room** follows the game's rule: the priority decides which camera, a rail camera looks at the player, and the view changes with
   the distance. Before: the smallest zone won, and a rail camera looked at its rail.

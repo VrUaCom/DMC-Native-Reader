@@ -270,6 +270,10 @@ PipelineResult run_stage_config(const NativeModule& module, std::string_view, co
             header_props(doc.header, doc.rows.size());
             property(root, "Table at", hex(doc.table_offset), EvidenceLevel::StructuralConfirmed);
             property(root, "Programs", std::to_string(doc.programs.size()));
+            property(root, "An enemy's kind", "each enemy has its own use: a Blood-goyle with a kind starts as a fragment, Cerberus and Nevan choose "
+                                              "the version of the fight; for the Sins no code was found that reads it", EvidenceLevel::ExeConfirmed);
+            property(root, "Extra values", "the Sins: value 1 set to 1, gone once the player is 1000 units above; Greed: value 2, whom it calls; "
+                                           "Vergil: value 0, which of his fights", EvidenceLevel::ExeConfirmed);
             for (std::size_t row = 0; row < doc.rows.size(); ++row) {
                 InspectionNode node;
                 node.id = "row-" + std::to_string(row);
