@@ -63,7 +63,7 @@ int main() {
     assert(spider::explained("  Width: 256  [X]\n  Width: 8\nBone 3\nno such\n") ==
            "  Width: 256  [X]  \xE2\x80\x94 in pixels\n  Width: 8\nBone 3  \xE2\x80\x94 one bone\nno such\n");
     assert(spider::field_words("  Family: PTX  [DATA_CONFIRMED]") == spider::format_words(Format::Ptx).sentence);
-    assert(spider::field_words("Header+0x1C: 0") == spider::field_words("Header+0x08") && !spider::field_words("Header+0x08").empty());
+    assert(spider::field_words("Bone 12: 0") == spider::field_words("Bone 3") && !spider::field_words("Bone 3").empty());
 
     // A light file with one lamp that is there.
     auto one = light;

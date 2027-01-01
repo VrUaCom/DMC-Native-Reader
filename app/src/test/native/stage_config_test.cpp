@@ -101,9 +101,9 @@ int main() {
         assert(markers.size() == 1U && markers[0].shape == stage_markers::Shape::Area && markers[0].height == 25.0F);
     }
 
-    // CAM: one 0x400 record of two zones, then a path found by shape.
+    // CAM: a free camera of two zones, which the file ends after.
     Writer cam;
-    cam.header("CAM", 1, 2);
+    cam.header("CAM", 1, 1);
     const auto record_at = cam.bytes.size();
     cam.u32(0x400U); cam.zeros(0x10); cam.u32(2); cam.pad_to(record_at + 0x40U);
     for (int z = 0; z < 2; ++z) {
@@ -111,18 +111,23 @@ int main() {
         cam.corner(o, 5, 0); cam.corner(o + 10, 5, 0); cam.corner(o + 10, 5, 10); cam.corner(o, 5, 10);
         cam.f32(30.0F); cam.zeros(12);
     }
-    for (int p = 0; p < 3; ++p) { cam.f32(100.0F + p); cam.f32(7.5F); cam.f32(200.0F + p); }
     cam.pad_to((cam.bytes.size() + 15U) & ~std::size_t{15U});
     {
         const auto read = stage_config::read_cam(cam.bytes);
         assert(read.ok());
-        assert(read.document.records.size() == 1U && read.document.records[0].zone_count == 2U);
-        assert(read.document.areas.size() == 2U && read.document.areas[1].record == 0);
-        assert(read.document.paths.size() == 1U && read.document.paths[0].points.size() == 3U);
+        assert(read.document.areas.size() == 2U && read.document.areas[1].record == 0 && read.document.paths.empty() && read.notes.empty());
     }
-    expect("st100_cam.cam", cam.bytes, Format::StageCam, "CAM", "camera record 0");
-    // Not a walk of camera records (the second record is the path): no shots.
-    assert(stage_config::read_cam_shots(cam.bytes).empty());
+    expect("st100_cam.cam", cam.bytes, Format::StageCam, "CAM", "Camera 0: free, turned anew");
+    {
+        // A free camera gives no view; bytes after the last record are told.
+        const auto free = stage_config::read_cam_shots(cam.bytes);
+        assert(free.size() == 1U && free[0].zones.size() == 2U && !stage_config::cam_view_at(free, {5.0F, 5.0F, 5.0F}));
+        auto more = cam.bytes;
+        more.insert(more.end(), 16U, std::uint8_t{1U});
+        assert(stage_config::read_cam_shots(more).empty());
+        const auto told = stage_config::read_cam(more);
+        assert(told.ok() && told.document.areas.size() == 2U && told.notes.size() == 1U);
+    }
 
     std::vector<std::uint8_t> shot_bytes;  // kept for the base room's game camera below
     // The game's cameras: a fixed camera following the player over one zone,
@@ -138,7 +143,8 @@ int main() {
         // The zone count is the byte at +0x14; st002 keeps 01 78 after it.
         shots.u32(0x000U); shots.zeros(0x10); shots.u32(0x00780101U);
         shots.pad_to(at + 0x40U); shots.u32(0x200U);
-        shots.pad_to(at + 0x50U); shots.f32(0.0F); shots.f32(105.0F); shots.f32(0.0F);
+        shots.pad_to(at + 0x50U); shots.f32(7.0F); shots.f32(7.0F); shots.f32(7.0F);
+        shots.pad_to(at + 0x70U); shots.f32(0.0F); shots.f32(105.0F); shots.f32(0.0F);
         shots.pad_to(at + 0x90U); shots.f32(500.0F); shots.f32(300.0F); shots.f32(500.0F);
         shots.pad_to(at + 0xA0U); shots.f32(1.05F);
         shots.pad_to(at + 0xB0U);
@@ -156,7 +162,7 @@ int main() {
         zone(-1000, -1000, 5000, 2000);
         shot_bytes = shots.bytes;
         const auto read = stage_config::read_cam_shots(shots.bytes);
-        assert(read.size() == 2U && read[0].type == 0U && read[0].follows_player && read[1].eye.size() == 2U);
+        assert(read.size() == 2U && read[0].kind == stage_config::CamKind::Fixed && read[0].aim == 2U && read[1].eye.size() == 2U);
         // The fixed camera: its eye, the player's chest.
         const auto fixed = stage_config::cam_view_at(read, {200.0F, 0.0F, 300.0F});
         assert(fixed && fixed->shot == 0 && fixed->eye.x == 500.0F && fixed->target.y == 105.0F &&
@@ -169,6 +175,31 @@ int main() {
         assert(stage_config::cam_view_at(read, {4500.0F, 0.0F, 0.0F})->shot == 1);
         assert(!stage_config::cam_view_at(read, {9000.0F, 0.0F, 0.0F}));
         assert(!stage_config::cam_view_at(read, {200.0F, 600.0F, 300.0F}));
+        {
+            // The priority decides, not the zone's size; the free camera gives none.
+            auto other = read;
+            other[0].priority = 1U;
+            assert(stage_config::cam_view_at(other, {200.0F, 0.0F, 300.0F})->shot == 1);
+            other[1].eye.clear();
+            assert(!stage_config::cam_view_at(other, {200.0F, 0.0F, 300.0F}));
+            other[1].air_raid_only = true;
+            assert(stage_config::cam_view_at(other, {200.0F, 0.0F, 300.0F})->shot == 0);
+            // A rail camera that looks at the player, its height held, its view by distance.
+            auto rail_one = read;
+            rail_one[1].aim = 2U;
+            rail_one[1].beside = {0.0F, 168.0F, 0.0F};
+            rail_one[1].by_distance = {10.0F, 20.0F, 1.0F, 0.5F};
+            auto seen = stage_config::cam_view_at(rail_one, {2500.0F, 0.0F, 800.0F});
+            assert(seen && seen->target.z == 800.0F && seen->target.y == 168.0F && std::fabs(seen->fov_radians - 0.55F) < 1.0e-4F);
+            rail_one[1].lock = 1U;
+            rail_one[1].zoom_moves_eye = true;
+            seen = stage_config::cam_view_at(rail_one, {2500.0F, 0.0F, 800.0F});
+            assert(seen->target.y == 150.0F && std::fabs(seen->fov_radians - 1.1F) < 1.0e-5F && seen->eye.z > 400.0F);
+            // Carried: the eye goes with the player.
+            auto carried = read;
+            carried[0].kind = stage_config::CamKind::Carried;
+            assert(stage_config::cam_view_at(carried, {200.0F, 0.0F, 300.0F})->eye.x == 700.0F);
+        }
         // A torn file reads nothing.
         auto torn = shots.bytes;
         torn.resize(torn.size() - 0x50U);
@@ -218,7 +249,7 @@ int main() {
         const auto read = stage_config::read_sef(sef.bytes);
         assert(read.ok() && read.document.sections.size() == 2U && read.document.sections[0].size == 8U);
     }
-    expect("st100_sef.sef", sef.bytes, Format::StageSef, "SEF", "a count of words");
+    expect("st100_sef.sef", sef.bytes, Format::StageSef, "SEF", "Far blur");
 
     // ---- the stage configuration in the viewer ----
     // A cfg PAC: POS and EVE at the top, CAM inside a nested PAC.
@@ -313,8 +344,8 @@ int main() {
     const auto config = stage_markers::load_stage_config("st100cfg.pac", cfg);
     assert(config != nullptr && config->members.size() == 3U);
     assert(config->members[2].name.find("slot 2 / slot 0") != std::string::npos);
-    // 2 spawn points + 1 event zone + 2 camera zones + 1 camera path.
-    assert(config->markers.size() == 6U);
+    // 2 spawn points + 1 event zone + 2 camera zones.
+    assert(config->markers.size() == 5U);
     assert(config->markers[2].member == 1U && config->markers[2].source == stage_config::Kind::Eve);
     assert(!stage_markers::load_stage_config("noise.bin", std::vector<std::uint8_t>(64, 7U)));
 
@@ -323,14 +354,14 @@ int main() {
         const auto scene = open_session("st100cfg.pac", cfg.data(), cfg.size());
         assert(scene && scene->renderable && scene->plan_scene() && scene->children.size() == 3U);
         auto& places = *scene->places;
-        assert(places.config->markers.size() == 6U);
-        assert(place_scene::overlay(places, false).labels.size() == 6U);
-        assert(place_scene::overlay(places, true).labels.size() > 6U);
+        assert(places.config->markers.size() == 5U);
+        assert(place_scene::overlay(places, false).labels.size() == 5U);
+        assert(place_scene::overlay(places, true).labels.size() > 5U);
         // The button: all, spawn points, event zones, cameras, hidden, all.
         assert(place_scene::next_view(scene.get()).starts_with("2 spawn points: green posts"));
         assert(place_scene::overlay(places, false).labels.size() == 2U);
         assert(place_scene::next_view(scene.get()).starts_with("1 event zone: "));
-        assert(place_scene::next_view(scene.get()).starts_with("3 camera zones and paths: "));
+        assert(place_scene::next_view(scene.get()).starts_with("2 camera zones and rails: "));
         assert(place_scene::next_view(scene.get()) == "Places hidden" && place_scene::overlay(places, false).lines.empty());
         assert(place_scene::next_view(scene.get()).starts_with("All places: 2 spawn points, 1 event zone"));
         // A held place: its card, turned about, let go.
@@ -360,7 +391,7 @@ int main() {
         assert(before && place_scene::extent(wide)->high.x < 100000.0F);
     }
     const auto overlay = stage_markers::build_overlay(*config, 1);
-    assert(overlay.labels.size() == 6U && overlay.labels[0].text == "Spawn 0");
+    assert(overlay.labels.size() == 5U && overlay.labels[0].text == "Spawn 0");
     // The chosen marker is white and wider; the others keep their kind colour.
     bool white = false, green = false;
     for (const auto& line : overlay.lines) {
@@ -708,11 +739,11 @@ int main() {
     std::vector<std::uint8_t> bad_eve = eve.bytes;
     bad_eve.pop_back();
     assert(!stage_config::read_eve(bad_eve).ok());
-    // A CAM record whose zones are not corner quads is left to the shape scan.
+    // A CAM record whose zones are not corner quads.
     Writer odd;
     odd.header("CAM", 1, 1);
     odd.u32(0x400U); odd.zeros(0x10); odd.u32(1); odd.pad_to(0x50U); odd.zeros(0x50);
-    assert(stage_config::read_cam(odd.bytes).document.records.empty());
+    assert(stage_config::read_cam(odd.bytes).document.areas.empty() && stage_config::read_cam(odd.bytes).notes.size() == 1U);
     // Tags alone: three letters and a zero byte; "POSX" is not POS.
     std::vector<std::uint8_t> not_pos = pos.bytes;
     not_pos[3] = 'X';

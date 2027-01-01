@@ -90,6 +90,15 @@ std::vector<Vec3> debug_lines(const Source& source) {
     return out;
 }
 
+std::string lets_through(std::uint32_t flags) {
+    std::string out;
+    for (const auto& [bit, who] : {std::pair{0x00400000U, "the player"}, std::pair{0x00100000U, "enemies"}, std::pair{0x00080000U, "the camera"},
+                                   std::pair{0x00020000U, "the player's shots"}, std::pair{0x00200000U, "some shots of enemies"},
+                                   std::pair{0x00040000U, "effects that look for a place"}})
+        if ((flags & bit) != 0U) out += (out.empty() ? "" : ", ") + std::string{who};
+    return out.empty() ? "nobody" : out;
+}
+
 std::vector<Kind> kinds(const Source& source) {
     std::vector<Kind> out;
     for (const auto& t : source.triangles) {

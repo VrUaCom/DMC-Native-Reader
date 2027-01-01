@@ -389,7 +389,11 @@ PipelineResult run_mot_module(const NativeModule& module,
         add("Compression2Tracks", std::to_string(comp2), EvidenceLevel::ExeConfirmed);
         add("OtherCompressionTracks", std::to_string(other), EvidenceLevel::Recognized);
         add("EndFrame(+0x0C)", std::to_string(document.raw_f32_0c), EvidenceLevel::DataConfirmed);
-        add("Header+0x10", std::to_string(document.raw_f32_10), EvidenceLevel::DataConfirmed);
+        const auto word = [&](std::size_t at) { float v = 0.0F; std::memcpy(&v, bytes + at, sizeof v); return v; };
+        if (size >= 0x1AU) {
+            add("Repeats", (bytes[0x18U] & 1U) == 0U ? "no" : "yes, from frame " + std::to_string(word(0x10U)) + " to " + std::to_string(word(0x14U)),
+                EvidenceLevel::ExeConfirmed);
+        }
         add("Playback", "stage this MOT on a MOD with the same node count",
             EvidenceLevel::Recognized);
         // A lone MOT has no mesh or hierarchy: show its curves instead.

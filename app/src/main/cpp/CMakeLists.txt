@@ -174,6 +174,8 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/sound.cpp
     modules/video.cpp
     modules/messages.cpp
+    modules/known_fields.cpp
+    modules/script_words.cpp
     modules/module_families.cpp
     modules/demo.cpp
     modules/demo_session.cpp

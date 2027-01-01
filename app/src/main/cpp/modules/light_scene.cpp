@@ -257,7 +257,7 @@ std::vector<std::pair<std::string, std::string>> fields(const LightRecord& light
     const bool point = light.type == 0U;
     out.emplace_back("Type", point             ? "Point: shines all round, weaker with distance"
                              : light.type == 1U ? "Directional: the same strength everywhere, like the sun"
-                                                : "Type " + std::to_string(light.type) + " (not known)");
+                                                : "Type " + std::to_string(light.type) + ": the game has no such type and never chooses the light");
     out.emplace_back("Effect", is_off(light)    ? "None: the game does not light with it"
                                : is_dark(light) ? "Darkens: its colour is taken away from the light"
                                                 : "Lights: its colour is added");

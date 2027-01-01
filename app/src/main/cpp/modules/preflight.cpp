@@ -6,9 +6,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <utility>
 
 #include "dmc_rengine/core/sha256.hpp"
 #include "dmcresource/demo_session.h"
+#include "dmcresource/effect_bank.h"
 #include "dmc_rengine/formats/model_texture_companion.hpp"
 #include "dmcresource/dmc_resource.h"
 #include "dmcresource/resource_limits.h"
@@ -69,6 +71,7 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
     std::map<std::uint32_t, std::uint32_t> first;  // offset -> the slot that had it first
     int most_textures = -1;                        // in the largest set of this archive
     std::vector<std::pair<std::string, int>> asked;  // models, and the highest texture each asks for
+    bool listed = false;                           // the file before was a list of effect records
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto offset = u32(b, 8U + std::size_t{i} * 4U);
         SlotRoute slot{.path = path_of(i), .offset = offset};
@@ -104,6 +107,8 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
         }
         // By contents alone: a slot has no name that could speak for it.
         const auto found = probe("slot", file.data(), file.size());
+        // A cutscene's effect bank stands open: its list, then its records.
+        const bool records = std::exchange(listed, effect_bank::looks_like_list(file));
         slot.digest = digest_of(file);
         const auto look = [&](Format format) {
             auto contents = contents_of(format, file);
@@ -120,7 +125,7 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
             slot.digest = 0U;
             slot.state = SlotRoute::State::empty;
             slot.reason = "only zero bytes";
-        } else if (bank) {
+        } else if (bank || records) {
             slot.route = "effect record";
             slot.reason = "the effect bank around it";
         } else if (holds_pictures(file)) {
@@ -135,7 +140,7 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
         const std::string path = slot.path;
         if (!add(std::move(slot))) return;
         if (is_archive(file)) {
-            if (depth < kDeepest) walk(file, path, depth + 1, bank || found.format == Format::EffectBank, out);
+            if (depth < kDeepest) walk(file, path, depth + 1, bank || records || found.format == Format::EffectBank, out);
             else out->slots_cut = true;
         }
     }

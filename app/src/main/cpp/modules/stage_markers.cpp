@@ -92,11 +92,11 @@ const char* kind_meaning(Kind kind) noexcept {
     switch (kind) {
     case Kind::Pos: return "spawn points";
     case Kind::Eve: return "event zones";
-    case Kind::Cam: return "camera zones and paths";
+    case Kind::Cam: return "camera zones and rails";
     case Kind::Itm: return "item placements";
     case Kind::Ste: return "stage elements";
     case Kind::Est: return "enemy set programs by difficulty";
-    case Kind::Sef: return "stage effect sections";
+    case Kind::Sef: return "screen effects";
     }
     return "";
 }
@@ -114,7 +114,7 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
             m.heading_degrees = r.heading_degrees;
             m.title = "Spawn point " + std::to_string(i);
             m.fields = {{"Tag", hex(r.tag)}, {"Position", point_text(r.position)},
-                        {"Heading", number(r.heading_degrees) + " deg"}};
+                        {"Heading", number(r.heading_degrees) + " deg"}, {"Camera", number(r.camera_degrees) + " deg from the heading"}};
             record_field(m, r.offset, "POS");
             markers.push_back(std::move(m));
         }
@@ -127,8 +127,20 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
             const auto& r = read.document.records[i];
             auto m = make(kind, i, Shape::Area, r.offset);
             m.title = "Event zone " + std::to_string(i);
-            m.fields = {{"Kind", std::to_string(r.kind)}, {"Field", std::to_string(r.field0)},
+            m.fields = {{"Kind", std::to_string(r.kind) + ": " + stage_config::zone_meaning(r.kind)}, {"Number", std::to_string(r.field0)},
                         {"Argument", std::to_string(r.argument)}};
+            if (r.kind == 2U) {
+                const auto hidden = [](float clear) { return number(std::round((1.0F - std::clamp(clear / 255.0F, 0.0F, 1.0F)) * 100.0F)) + " %"; };
+                m.fields.emplace_back("Fog", hidden(r.fog[0]) + " at " + number(r.fog[2]) + " units, " + hidden(r.fog[1]) + " at " + number(r.fog[3]));
+                m.fields.emplace_back("Fog colour", std::to_string(r.fog_colour[0]) + ", " + std::to_string(r.fog_colour[1]) + ", " + std::to_string(r.fog_colour[2]));
+            } else if (r.kind == 3U) {
+                m.fields.emplace_back("Message", std::to_string(r.argument));
+            } else if (r.kind == 4U) {
+                m.fields.emplace_back("Comes down", std::to_string(r.argument >> 16U) + " of item " + std::to_string(r.argument >> 8U & 0xFFU) +
+                                                        ((r.argument >> 8U & 0xFFU) == 0U ? " (red orbs)" : ""));
+            } else if (r.kind == 7U) {
+                m.fields.emplace_back("Secret mission", std::to_string(r.field0));
+            }
             area_fields(m, r.area, r.extent);
             record_field(m, r.offset, "EVE");
             markers.push_back(std::move(m));
@@ -143,9 +155,7 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
             const auto& a = doc.areas[i];
             auto m = make(kind, i, Shape::Area, a.offset);
             m.title = "Camera zone " + std::to_string(i);
-            m.fields.emplace_back("Source", a.record >= 0
-                ? "camera record " + std::to_string(a.record) + " (flags 0x400)"
-                : "found by its shape (record layout open)");
+            m.fields.emplace_back("Camera", std::to_string(a.record));
             area_fields(m, a.quad, a.extent);
             record_field(m, a.offset, "CAM");
             markers.push_back(std::move(m));
@@ -154,7 +164,7 @@ std::vector<Marker> read_markers(Kind kind, std::span<const std::uint8_t> bytes)
             const auto& p = doc.paths[i];
             auto m = make(kind, i, Shape::Path, p.offset);
             m.label = "Camera path " + std::to_string(i);
-            m.title = "Camera path " + std::to_string(i);
+            m.title = (i % 2U == 0U ? "Camera rail " : "What camera rail ") + std::to_string(i / 2U) + (i % 2U == 0U ? "" : " looks at");
             m.points = p.points;
             m.fields = {{"Points", std::to_string(p.points.size())}, {"First", point_text(p.points.front())},
                         {"Last", point_text(p.points.back())}};

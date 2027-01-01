@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/known_fields.h"
 #include "dmcresource/collision_shapes.h"
 #include "dmcresource/effect_bank.h"
 #include "dmcresource/image_preview.h"
@@ -87,9 +88,9 @@ struct NumberTable final {
 };
 [[nodiscard]] ImagePreview render_number_table(const NumberTable& table);
 
-// Records whose fields have no names: every word that is not zero as a bar at
-// its place in the record, all records on one scale.
-[[nodiscard]] ImagePreview render_record_profile(std::string_view title, const std::vector<std::vector<float>>& records);
+// Camera flights from above, a panel each: the way of the eye, where it looks,
+// and the line of sight at every point. Straight lines join the points.
+[[nodiscard]] ImagePreview render_camera_paths(const std::vector<known_fields::CameraPath>& paths);
 
 // A sound bank's sounds as long as they play.
 struct SoundSpan final {

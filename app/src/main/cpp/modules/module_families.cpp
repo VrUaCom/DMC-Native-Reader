@@ -10,10 +10,11 @@
 #include <utility>
 #include <vector>
 
-#include "dmc_rengine/formats/dca.hpp"
 #include "dmc_rengine/formats/lig2.hpp"
 #include "dmc_rengine/formats/so/graph.hpp"
 #include "dmc_rengine/formats/stage_txt.hpp"
+#include "dmcresource/demo.h"
+#include "dmcresource/known_fields.h"
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/format_views.h"
 #include "dmcresource/game_lights.h"
@@ -29,7 +30,7 @@
 // The remaining stage and enemy families, each opening with its Info:
 // LIG2 lighting tables, DCA records, stage text (#SET, DOOR, BOXIN,
 // NEXTROOM), .index name lists, SO graphs, dbsT
-// sound tables, ff&A float tables, HID dispatch payloads, the SPUMAPDT map
+// sound tables, the player's settings, HID clips, the SPUMAPDT map
 // and VAGp sound. Readers from dmc-rengine-cpp where it has them (LIG2,
 // DCA, stage text, SO); the rest from the stage corpus reverse notes. Field
 // names are given only where they are settled; everything else is shown as
@@ -97,14 +98,14 @@ void add_diagnostics(InspectionNode& root, const std::vector<rf::ParseDiagnostic
 }
 
 void add_rows(InspectionNode& root, std::string_view title, std::span<const std::uint8_t> b, std::size_t first,
-              std::size_t stride, std::size_t count, std::size_t max_rows = 256U) {
+              std::size_t stride, std::size_t count, EvidenceLevel evidence = EvidenceLevel::PreservedUndecoded, std::size_t max_rows = 256U) {
     InspectionNode rows;
     rows.id = "records";
     rows.title = std::string{title};
     rows.kind = InspectionKind::Collection;
     for (std::size_t r = 0; r < count && r < max_rows; ++r) {
         property(rows, std::to_string(r) + " @" + hex(first + r * stride),
-                 words_text(b, first + r * stride, stride / 4U), EvidenceLevel::PreservedUndecoded);
+                 words_text(b, first + r * stride, stride / 4U), evidence);
     }
     if (count > max_rows) property(rows, "...", std::to_string(count - max_rows) + " more");
     root.children.push_back(std::move(rows));
@@ -118,6 +119,22 @@ void add_rows(InspectionNode& root, std::string_view title, std::span<const std:
         const bool readable = std::isfinite(f) && (u32(b, at + w * 4U) == 0U || (std::fabs(f) > 1.0e-6F && std::fabs(f) < 1.0e7F));
         out.push_back(readable ? f : std::numeric_limits<float>::quiet_NaN());
     }
+    return out;
+}
+
+void add_settings(InspectionNode& root, std::span<const std::uint8_t> b, std::span<const known_fields::Field> fields) {
+    if (fields.empty()) return;
+    InspectionNode node;
+    node.id = "settings";
+    node.title = "What is known";
+    node.kind = InspectionKind::Collection;
+    known_fields::add(node, b, fields);
+    root.children.push_back(std::move(node));
+}
+
+[[nodiscard]] views::NumberTable number_table(std::span<const std::uint8_t> b, std::size_t rows, std::string title, std::string note) {
+    views::NumberTable out{title + std::to_string(rows * 4U) + " VALUES", std::move(note), {"+0", "+4", "+8", "+C"}, {}};
+    for (std::size_t r = 0; r < rows; ++r) out.rows.push_back(floats_at(b, r * 16U, 4U));
     return out;
 }
 
@@ -192,7 +209,7 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                 property(root, "Fields", "each record shown as its twelve words", EvidenceLevel::PreservedUndecoded);
             }
             add_rows(root, "Records (raw words)", data, rf::lig2::header_size, rf::lig2::record_size,
-                     scan.records.size());
+                     scan.records.size(), table ? EvidenceLevel::StructuralConfirmed : EvidenceLevel::PreservedUndecoded);
             add_diagnostics(root, scan.diagnostics);
             // The lamps in space.
             if (table) {
@@ -204,21 +221,35 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
             return out;
         }
         case Format::Dca: {
-            const auto scan = rf::dca::RecordScanner::scan(raw);
-            if (!scan.ok()) break;
-            auto out = start(module, probe, size, "DCA - stage records");
+            const auto paths = known_fields::camera_paths(data);
+            if (!paths) break;
+            auto out = start(module, probe, size, "DCA - camera flights of the stage");
             auto& root = out.inspection.root;
-            property(root, "Records", std::to_string(scan.records.size()) + " of 0x410 bytes after a 0x10-byte header",
-                     EvidenceLevel::StructuralConfirmed);
-            property(root, "Fields", "names open", EvidenceLevel::PreservedUndecoded);
-            add_rows(root, "First words of each record", data, rf::dca::header_size, rf::dca::record_size,
-                     scan.records.size());
-            add_diagnostics(root, scan.diagnostics);
-            std::vector<std::vector<float>> records;
-            for (std::size_t r = 0; r < scan.records.size(); ++r)
-                records.push_back(floats_at(data, rf::dca::header_size + r * rf::dca::record_size, rf::dca::record_size / 4U));
-            out.image_preview = views::render_record_profile("DCA  " + std::to_string(records.size()) + " STAGE RECORDS", records);
-            out.detail = "DCA | " + std::to_string(scan.records.size()) + " records";
+            property(root, "Camera flights", std::to_string(paths->size()) + " of 0x410 bytes after a 0x10-byte header", EvidenceLevel::ExeConfirmed);
+            property(root, "Use", "The stage's script starts one by its number: the camera flies through the points on a smooth curve.",
+                     EvidenceLevel::ExeConfirmed);
+            for (std::size_t i = 0; i < paths->size(); ++i) {
+                const auto& path = (*paths)[i];
+                InspectionNode node;
+                node.id = "flight-" + std::to_string(i);
+                node.title = "Camera flight " + std::to_string(i);
+                node.kind = InspectionKind::Object;
+                node.source_span = SourceSpan{0x10U + i * 0x410U, 0x410U};
+                char seconds[32];
+                std::snprintf(seconds, sizeof seconds, " (%.2f s)", path.frames / 60.0);
+                property(node, "Length", std::to_string(path.frames) + " frames" + seconds, EvidenceLevel::ExeConfirmed);
+                property(node, "Points", std::to_string(path.eye.size()), EvidenceLevel::ExeConfirmed);
+                const auto place = [](const std::array<float, 3>& v) { return number(v[0]) + ", " + number(v[1]) + ", " + number(v[2]); };
+                for (std::size_t p = 0; p < path.eye.size(); ++p) {
+                    property(node, "Point " + std::to_string(p),
+                             "from " + place(path.eye[p]) + "  to " + place(path.target[p]) + "  view " + number(path.view_degrees[p]) +
+                                 " degrees" + (std::fabs(path.roll_degrees[p]) < 0.005F ? std::string{} : "  roll " + number(path.roll_degrees[p])),
+                             EvidenceLevel::ExeConfirmed);
+                }
+                root.children.push_back(std::move(node));
+            }
+            out.image_preview = views::render_camera_paths(*paths);
+            out.detail = "DCA | " + std::to_string(paths->size()) + " camera flights";
             return out;
         }
         case Format::StageText: {
@@ -365,8 +396,11 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
         case Format::SoGraph: {
             const auto parsed = rf::so::graph::parse(raw);
             if (!parsed.ok()) break;
-            auto out = start(module, probe, size, "SO graph - indexed blocks");
+            auto out = start(module, probe, size, "SO graph - blocks of an action script");
             auto& root = out.inspection.root;
+            property(root, "What it is", "An action script of an enemy (its slot stands before the attack list and the hit shapes). "
+                                         "This one's actions could not be followed from the start, so its blocks are listed.",
+                     EvidenceLevel::StructuralConfirmed);
             property(root, "Blocks", std::to_string(parsed.blocks.size()), EvidenceLevel::StructuralConfirmed);
             for (std::size_t i = 0; i < parsed.blocks.size(); ++i) {
                 const auto& block = parsed.blocks[i];
@@ -397,23 +431,42 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                                            : "the word at +" + std::to_string(4 + table.count_field * 4) +
                                                  " equals the record count");
             if (table.trailing != 0U) property(root, "Trailing bytes", std::to_string(table.trailing));
-            add_rows(root, "Records", data, 16U, 32U, table.records);
+            InspectionNode sounds;
+            sounds.id = "sounds";
+            sounds.title = "Sounds by number";
+            sounds.kind = InspectionKind::Collection;
+            for (std::size_t i = 0; i < table.records && i < 4096U; ++i) {
+                const auto r = data.subspan(16U + i * 32U, 32U);
+                if (r[0] == 0U) continue;  // a number without a sound
+                const auto half = [&](std::size_t at) { return static_cast<unsigned>(r[at] | (r[at + 1U] << 8U)); };
+                std::string line = r[0] == 1U ? "plays program " + std::to_string(r[6]) + ", key " + std::to_string(r[7])
+                                              : "works on a sound that plays (command " + std::to_string(r[0]) + ")";
+                line += ", volume " + std::to_string(r[0x0CU]) + " of 127";
+                if (r[0x0DU] != 64U) line += r[0x0DU] < 64U ? ", from the left" : ", from the right";
+                if (const auto pitch = static_cast<std::int16_t>(half(0x0EU)); pitch != 0) line += ", pitch " + std::to_string(pitch);
+                if (const unsigned next = half(0x16U); next != 0xFFFFU && next != i) line += ", then sound " + std::to_string(next);
+                property(sounds, "Sound " + std::to_string(i), line + ", importance " + std::to_string(r[9]), EvidenceLevel::ExeConfirmed);
+            }
+            root.children.push_back(std::move(sounds));
+            add_rows(root, "Records", data, 16U, 32U, table.records, EvidenceLevel::StructuralConfirmed);
             out.detail = "dbsT | " + std::to_string(table.records) + " sounds";
             return out;
         }
         case Format::FloatTable: {
             if (size < 16U) break;
-            auto out = start(module, probe, size, "ff&A - float table");
+            auto out = start(module, probe, size, "ff&A - player settings (player slot 9)");
             auto& root = out.inspection.root;
-            const std::size_t rows = (size - 16U) / 16U;
-            property(root, "Rows", std::to_string(rows) + " of 16 bytes after a 16-byte header",
-                     EvidenceLevel::StructuralConfirmed);
-            property(root, "Header", words_text(data, 4U, 3U), EvidenceLevel::PreservedUndecoded);
-            add_rows(root, "Rows (four floats)", data, 16U, 16U, rows);
-            views::NumberTable numbers{"FF&A  " + std::to_string(rows) + " ROWS OF FOUR NUMBERS", "THE FIELDS HAVE NO KNOWN NAMES", {"+0", "+4", "+8", "+C"}, {}};
-            for (std::size_t r = 0; r < rows; ++r) numbers.rows.push_back(floats_at(data, 16U + r * 16U, 4U));
-            out.image_preview = views::render_number_table(numbers);
-            out.detail = "ff&A | " + std::to_string(rows) + " rows";
+            const std::size_t rows = std::min(size / 16U, known_fields::kPlayerSettings / 4U);
+            property(root, "Use",
+                     "Kept at the player object +0x3DE8 and read at fixed places: falls, dodges, Devil Trigger, heights. "
+                     "The same in every character and costume of the game.",
+                     EvidenceLevel::ExeConfirmed);
+            property(root, "Numbers", std::to_string(rows * 4U) + " from the first byte; the file has no tag (\"ff&A\" is the number 10.4)",
+                     EvidenceLevel::ExeConfirmed);
+            add_settings(root, data, known_fields::player_settings());
+            add_rows(root, "All numbers, four a row", data, 0U, 16U, rows);
+            out.image_preview = views::render_number_table(number_table(data, rows, "PLAYER SETTINGS  ", "FALLS, DODGES, DEVIL TRIGGER AND HEIGHTS; THE NAMED ONES ARE IN INFO"));
+            out.detail = "ff&A | player settings, " + std::to_string(rows * 4U) + " numbers";
             return out;
         }
         case Format::CoatStates: {
@@ -460,29 +513,63 @@ PipelineResult run_family(const NativeModule& module, std::string_view filename,
                      "handlers and the objects it owns (timers, speeds, ranges; 0x1401FEFF0, 0x1401D85D0 ...). "
                      "Gameplay only: nothing drawn depends on it.",
                      EvidenceLevel::ExeConfirmed);
+            add_settings(root, data, known_fields::move_settings(data));
             add_rows(root, "Values (four per row: floats, a few ints)", data, 0U, 16U, size / 16U);
-            views::NumberTable numbers{"PLAYER TUNING  " + std::to_string(size / 4U) + " VALUES", "TIMERS, SPEEDS AND RANGES OF THE PLAYER'S ACTIONS, FOUR A ROW",
-                                       {"+0", "+4", "+8", "+C"}, {}};
-            for (std::size_t r = 0; r < size / 16U; ++r) numbers.rows.push_back(floats_at(data, r * 16U, 4U));
-            out.image_preview = views::render_number_table(numbers);
+            out.image_preview = views::render_number_table(
+                number_table(data, size / 16U, "PLAYER TUNING  ", "TIMERS, SPEEDS AND RANGES OF THE PLAYER'S ACTIONS, FOUR A ROW"));
             out.detail = "PLTUNE | " + std::to_string(size / 4U) + " values";
             return out;
         }
         case Format::Hid: {
-            if (size < 8U) break;
-            auto out = start(module, probe, size, "HID - dispatch payload");
+            const auto hid = demo::parse_hid(data);
+            if (!hid) break;
+            auto out = start(module, probe, size, "HID - parts shown and hidden");
             auto& root = out.inspection.root;
-            property(root, "Word at +0", hex(u32(data, 0U)), EvidenceLevel::PreservedUndecoded);
-            property(root, "Tag", "HID at +4 (the EXE dispatches .hid by extension)", EvidenceLevel::ExeConfirmed);
-            property(root, "Size", std::to_string(size) + " bytes; fields open", EvidenceLevel::PreservedUndecoded);
-            out.detail = "HID | " + std::to_string(size) + " bytes";
+            property(root, "Use", "Shows and hides the parts of a model while a motion plays.", EvidenceLevel::ExeConfirmed);
+            property(root, "Frames", number(hid->start) + " to " + number(hid->end), EvidenceLevel::ExeConfirmed);
+            property(root, "Repeats", u32(data, 8U) == 0U ? "no" : "yes, from " + number(f32(data, 0x14U)) + " to " + number(f32(data, 0x18U)),
+                     EvidenceLevel::ExeConfirmed);
+            property(root, "Parts with keys", std::to_string(hid->objects.size()), EvidenceLevel::ExeConfirmed);
+            InspectionNode parts;
+            parts.id = "parts";
+            parts.title = "Parts";
+            parts.kind = InspectionKind::Collection;
+            for (const auto& object : hid->objects) {
+                std::string line = object.shown ? "shown" : "hidden";
+                std::size_t changes = 0U;
+                bool now = object.shown;
+                for (const auto& key : object.keys) {
+                    if (key.shown == now) continue;
+                    now = key.shown;
+                    if (++changes <= 16U) line += std::string{", "} + (now ? "shown" : "hidden") + " from " + number(key.frame);
+                }
+                if (changes > 16U) line += ", and " + std::to_string(changes - 16U) + " more changes";
+                property(parts, "Part " + std::to_string(object.object), line, EvidenceLevel::ExeAndCorpusConfirmed);
+            }
+            if (!parts.properties.empty()) root.children.push_back(std::move(parts));
+            out.detail = "HID | " + std::to_string(hid->objects.size()) + " parts";
             return out;
         }
         case Format::SpuMap: {
             auto out = start(module, probe, size, "SPUMAPDT - sound memory map");
-            property(out.inspection.root, "Size", std::to_string(size) + " bytes; fields open",
-                     EvidenceLevel::PreservedUndecoded);
-            out.detail = "SPUMAPDT | " + std::to_string(size) + " bytes";
+            auto& root = out.inspection.root;
+            const auto maps = known_fields::sound_memory_maps(data);
+            property(root, "Use", "How the sound memory of the console is shared out. The game still keeps its sounds by it.", EvidenceLevel::ExeConfirmed);
+            property(root, "Maps", std::to_string(maps.size()) + ", each of 16 regions", EvidenceLevel::ExeConfirmed);
+            for (std::size_t m = 0; m < maps.size(); ++m) {
+                InspectionNode node;
+                node.id = "map-" + std::to_string(m);
+                node.title = "Map " + std::to_string(m);
+                node.kind = InspectionKind::Object;
+                std::uint64_t at = known_fields::kFirstSoundRegion;
+                for (std::size_t r = 0; r < maps[m].size(); ++r) {
+                    if (maps[m][r] != 0U) property(node, "Region " + std::to_string(r), std::to_string(maps[m][r]) + " bytes at " + hex(at), EvidenceLevel::ExeConfirmed);
+                    at += maps[m][r];
+                }
+                property(node, "All regions", std::to_string(at - known_fields::kFirstSoundRegion) + " bytes", EvidenceLevel::ExeConfirmed);
+                root.children.push_back(std::move(node));
+            }
+            out.detail = "SPUMAPDT | " + std::to_string(maps.size()) + " maps";
             return out;
         }
         case Format::Ogg: {

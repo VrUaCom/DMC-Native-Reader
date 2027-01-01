@@ -1144,6 +1144,9 @@ int main() {
         const std::vector<std::uint8_t> index{6, 0, 0, 0, 2, 3, 1, 0, 0, 0, 0, 0, 1, 9, 2, 0};
         assert(collision::looks_like_attack_index(index, 3U));
         assert(!collision::looks_like_attack_index(index, 2U));   // shape 2 missing
+        // A list of Cerberus (em025): believed only beside shapes.
+        const std::vector<std::uint8_t> own{8, 13, 0, 0, 8, 3, 0, 1, 0, 0, 0, 0};
+        assert(collision::looks_like_attack_index(own, 2U) && !collision::looks_like_attack_index(own, std::nullopt));
         const auto attacks = collision::parse_attack_index(index);
         assert(attacks.size() == 4U && attacks[1].bone == 3U && attacks[1].shape == 1U &&
                attacks[2].mask == 0U && attacks[3].bone == 9U);

@@ -14,7 +14,6 @@ namespace {
 // readers and their documents say; a field that is not understood says that.
 constexpr auto kWords = std::to_array<std::pair<std::string_view, std::string_view>>({
     {"A x# - A record", "effect records of kind A"},
-    {"AdapterDomain+#", "kept as it is; its meaning is not known yet"},
     {"AggregateElements", "the vertices of all its meshes together"},
     {"AlphaControl", "how solid the object is drawn; above 128: fully"},
     {"Ambient (models)", "the light that is everywhere, on characters"},
@@ -72,7 +71,6 @@ constexpr auto kWords = std::to_array<std::pair<std::string_view, std::string_vi
     {"Gravity", "how strongly it is pulled, by direction"},
     {"Grid", "the box is cut into this many cells, so that the game looks only near"},
     {"Header", "the first bytes: what the file says of itself"},
-    {"Header+#", "kept as it is; its meaning is not known yet"},
     {"Heading", "which way it faces"},
     {"Height", "in pixels"},
     {"HierarchyTopological", "every parent comes before its children"},

@@ -83,6 +83,15 @@ int main() {
     // The same place in two archives goes by its contents, not by its number.
     assert(preflight::receive("file", "b.pac", pac({pac({light()})}))->slots.front().route == "PAC");
 
+    // A cutscene's effect bank stands open: its list, then the records, which
+    // have nothing in them that would say what they are. Only right after it.
+    const std::string_view list = "G 164\r\nV 298\r\n# End\r\n";
+    const Bytes ids(list.begin(), list.end());
+    const Bytes records = pac({Bytes(96, 0x81), Bytes(368, 0x81)});
+    const auto open_bank = preflight::receive("file", "m.pac", pac({ids, records, records}));
+    assert(at(*open_bank, "1/0").route == "effect record" && at(*open_bank, "1/1").route == "effect record");
+    assert(at(*open_bank, "2/0").state == SlotRoute::State::unknown);
+
     // All read: the structure passes; the engine and the game stay unknown.
     const Bytes good = pac({light(), light()});
     auto opened = spider::actions::open_resource("good.pac", good.data(), good.size());

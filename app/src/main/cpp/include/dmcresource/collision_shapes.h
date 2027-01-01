@@ -21,7 +21,7 @@ namespace dmcresource::collision {
 
 // Index entry (0x14005C7C6).
 struct AttackEntry final {
-    std::uint8_t mask{};    // bits 1/2/4 -> target layers (0x1402CCD60)
+    std::uint8_t mask{};    // 1 strikes, 2 can be struck, 4 pushes (0x1402CCD60)
     std::uint8_t bone{};    // model bone matrix index
     std::uint16_t shape{};  // shape record index
 };

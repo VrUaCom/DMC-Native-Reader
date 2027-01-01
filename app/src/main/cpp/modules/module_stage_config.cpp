@@ -7,8 +7,10 @@
 #include <vector>
 
 #include "dmcresource/decode_pipeline.h"
+#include "dmcresource/known_fields.h"
 #include "dmcresource/module_support.h"
 #include "dmcresource/raster_card.h"
+#include "dmcresource/script_words.h"
 #include "dmcresource/stage_config.h"
 #include "dmcresource/stage_markers.h"
 
@@ -60,6 +62,56 @@ void add_notes(InspectionNode& root, const Result<Document>& read) {
     root.children.push_back(std::move(notes));
 }
 
+[[nodiscard]] std::string shorter(float v) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.5g", static_cast<double>(v));
+    return text;
+}
+[[nodiscard]] std::string place(const stage_config::Vec3& v) { return shorter(v.x) + ", " + shorter(v.y) + ", " + shorter(v.z); }
+
+// One camera of CAM in words (stage_config.h has the places of it all).
+void add_camera(InspectionNode& root, std::size_t index, const CamShot& c) {
+    constexpr auto kExe = EvidenceLevel::ExeConfirmed;
+    constexpr float kDegrees = 57.29578F;
+    InspectionNode node;
+    node.id = "camera-" + std::to_string(index);
+    const char* const names[] = {"fixed", "on a rail", "on a wide rail (the game does not work it)", "carried by the player",
+                                 "free, turned anew", "free"};
+    node.title = "Camera " + std::to_string(index) + ": " + names[static_cast<std::size_t>(c.kind)];
+    node.kind = InspectionKind::Object;
+    node.source_span = SourceSpan{c.offset, c.size};
+    property(node, "Zones", std::to_string(c.zones.size()), kExe);
+    property(node, "Priority", std::to_string(c.priority) + (c.priority == 0U ? " (first)" : ""), kExe);
+    if (c.air_raid_only) property(node, "Only", "while the player flies in Devil Trigger (Air Raid)", kExe);
+    if (c.shadows != 0U) {
+        const char* const modes[] = {"none", "full shadows", "a round spot", "off for good"};
+        property(node, "Shadows", c.shadows <= 4U ? modes[c.shadows - 1U] : std::to_string(c.shadows), kExe);
+    }
+    if (c.effect_group != 0U) property(node, "Screen effect group", std::to_string(c.effect_group), kExe);
+    std::string blends;
+    for (const auto& [before, frames] : c.blends)
+        blends += (blends.empty() ? "" : ", ") + std::string{"from "} + std::to_string(before) + " in " + std::to_string(frames) + " frames";
+    property(node, "Glides over", blends.empty() ? "never: it cuts" : blends, kExe);
+    if (!c.eye.empty()) {
+        for (std::size_t p = 0U; p < c.eye.size(); ++p) {
+            const std::string which = c.eye.size() > 1U ? " " + std::to_string(p) : "";
+            property(node, "Eye" + which, place(c.eye[p]) + (c.kind == CamKind::Carried ? " from the player" : "") + "  view " + shorter(c.fov[p] * kDegrees) +
+                                              " degrees" + (c.roll[p] == 0.0F ? "" : "  roll " + shorter(c.roll[p] * kDegrees)), kExe);
+            if (c.aim == 0U || c.lock != 0U || c.eye.size() > 1U) property(node, (c.eye.size() > 1U ? "Aim rail" : "Aim place") + which, place(c.target[p]), kExe);
+        }
+        property(node, "Looks at", c.aim == 0U ? (c.eye.size() > 1U ? "the aim rail" : "the aim place")
+                                   : c.aim == 1U ? "the player, with " + place(c.own_aim) + " added along the player's own axes"
+                                                 : "the player, with " + place(c.beside) + " added", kExe);
+        if (c.lock != 0U) property(node, "Aim held", c.lock == 1U ? "its height" : "all but its height", kExe);
+        if (c.by_distance[2] != 0.0F && c.by_distance[3] != 0.0F)
+            property(node, c.zoom_moves_eye ? "Distance changes the eye's place" : "Distance changes the view",
+                     "times " + shorter(c.by_distance[2]) + " up to " + shorter(c.by_distance[0]) + " units, times " + shorter(c.by_distance[3]) + " from " + shorter(c.by_distance[1]), kExe);
+        if (c.jump != 0U) property(node, "While the player jumps", c.jump == 1U ? "the eye goes with the aim" : c.jump == 2U ? "the aim waits for the landing" : "both", kExe);
+        if (c.fight_angle != 0.0F) property(node, "View in a fight", "times " + shorter(c.fight_angle), kExe);
+    }
+    root.children.push_back(std::move(node));
+}
+
 // Every marker as an Info child: its title, then its description lines.
 void add_markers(InspectionNode& root, const std::vector<stage_markers::Marker>& markers) {
     for (const auto& marker : markers) {
@@ -106,7 +158,7 @@ ImagePreview render_est(const EstDocument& doc) {
 ImagePreview render_sef(const SefDocument& doc, std::size_t size) {
     raster::Canvas canvas(1080, 720);
     canvas.fill(0, 0, 1080, 720, raster::kBackground);
-    canvas.text(16, 12, "SEF  stage effect sections", raster::kLabel, 3);
+    canvas.text(16, 12, "SEF  screen effects of the stage", raster::kLabel, 3);
     const int left = 16, right = 1064, top = 70;
     const auto to_x = [&](std::uint64_t at) {
         return left + static_cast<int>(static_cast<double>(at) / static_cast<double>(std::max<std::size_t>(size, 1U)) *
@@ -183,13 +235,11 @@ PipelineResult run_stage_config(const NativeModule& module, std::string_view, co
             const auto read = read_cam(data);
             if (!read.ok()) { reject = read.notes.empty() ? "" : read.notes.back().message; break; }
             const auto& doc = read.document;
-            header_props(doc.header, doc.records.size());
-            property(root, "Zone records (0x400)", std::to_string(doc.records.size()));
+            const auto shots = read_cam_shots(data);
+            header_props(doc.header, shots.size());
             property(root, "Zones", std::to_string(doc.areas.size()));
-            property(root, "Paths", std::to_string(doc.paths.size()));
-            property(root, "Coefficient runs", std::to_string(doc.coefficient_runs.size()));
-            property(root, "Bytes no shape explains", std::to_string(doc.unexplained_bytes),
-                     EvidenceLevel::PreservedUndecoded);
+            property(root, "Rails", std::to_string(doc.paths.size() / 2U));
+            for (std::size_t i = 0; i < shots.size(); ++i) add_camera(root, i, shots[i]);
             plan(stage_markers::read_markers(kind, data));
             add_notes(root, read);
             count = doc.areas.size() + doc.paths.size();
@@ -239,9 +289,16 @@ PipelineResult run_stage_config(const NativeModule& module, std::string_view, co
                 node.kind = InspectionKind::Object;
                 node.source_span = SourceSpan{program.offset, 0U};
                 for (const auto& command : program.commands) {
-                    std::string args;
-                    for (const auto a : command.arguments) args += (args.empty() ? "" : ", ") + std::to_string(a);
-                    property(node, "Command " + std::to_string(command.code), args.empty() ? "-" : args);
+                    const auto word = script_words::wave(command.code);
+                    auto args = script_words::arguments(word, command.arguments);
+                    // Waiting has two forms: by time, or until few enough are left.
+                    if (const auto& a = command.arguments; command.code == 9U && a.size() >= 2U) {
+                        args = a[0] == 1 ? std::to_string(a[1]) + " frames"
+                                         : "until " + std::to_string(a[1]) + " or fewer enemies are left" +
+                                               (a.size() > 2U && a[2] > 0 ? ", then " + std::to_string(a[2]) + " frames" : "");
+                    }
+                    if (!word.meaning.empty()) args += (args.empty() ? "" : "  ") + std::string{"("} + std::string{word.meaning} + ")";
+                    property(node, word.name.empty() ? "Command " + std::to_string(command.code) : std::string{word.name}, args.empty() ? "-" : args, EvidenceLevel::ExeConfirmed);
                 }
                 if (!program.terminated) property(node, "End", "no zero word before the table");
                 root.children.push_back(std::move(node));
@@ -255,20 +312,27 @@ PipelineResult run_stage_config(const NativeModule& module, std::string_view, co
             const auto read = read_sef(data);
             if (!read.ok()) { reject = read.notes.empty() ? "" : read.notes.back().message; break; }
             const auto& doc = read.document;
-            property(root, "Sections declared", std::to_string(doc.sections_declared), EvidenceLevel::StructuralConfirmed);
-            property(root, "Field at +6", std::to_string(doc.field6), EvidenceLevel::PreservedUndecoded);
+            property(root, "Effects", std::to_string(doc.sections_declared), EvidenceLevel::StructuralConfirmed);
+            property(root, "Valid mark", std::to_string(doc.field6) + (doc.field6 == 1U ? "" : " (1 in the game's files)"), EvidenceLevel::DataConfirmed);
             for (std::size_t i = 0; i < doc.sections.size(); ++i) {
                 const auto& s = doc.sections[i];
                 InspectionNode node;
                 node.id = "section-" + std::to_string(i);
-                node.title = "Section " + std::to_string(i);
+                const auto effect = known_fields::screen_effect(s.value);
+                node.title = effect.name.empty() ? "Section " + std::to_string(i) : std::string{effect.name};
                 node.kind = InspectionKind::Object;
                 node.source_span = SourceSpan{s.offset, s.size};
                 property(node, "Offset", hex(s.offset));
                 property(node, "Size", std::to_string(s.size) + " bytes");
-                property(node, "Value", std::to_string(s.value) +
-                                            (s.size == std::uint64_t{s.value} * 4U ? " (= size / 4: a count of words)"
-                                                                                  : ""));
+                property(node, "Kind", std::to_string(s.value) + (effect.name.empty() ? " (the game has no such effect)" : ": " + std::string{effect.meaning}),
+                         EvidenceLevel::ExeConfirmed);
+                const auto body = data.subspan(static_cast<std::size_t>(s.offset), static_cast<std::size_t>(s.size));
+                known_fields::add(node, body, effect.fields);
+                if (effect.least != 0U && body.size() >= effect.least) {
+                    property(node, "Drawn in group", std::to_string(body[effect.least - 1U]), EvidenceLevel::ExeConfirmed);
+                } else if (effect.least != 0U) {
+                    property(node, "Too short", std::to_string(effect.least) + " bytes are needed", EvidenceLevel::ExeConfirmed);
+                }
                 root.children.push_back(std::move(node));
             }
             add_notes(root, read);

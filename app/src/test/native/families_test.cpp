@@ -1,6 +1,9 @@
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -8,6 +11,7 @@
 #include "dmcresource/decode_pipeline.h"
 #include "dmcresource/dmc_resource.h"
 #include "dmcresource/inspection_format.h"
+#include "dmcresource/known_fields.h"
 #include "dmcresource/native_module.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/spider/black_widow.h"
@@ -66,9 +70,32 @@ int main() {
     // DCA: header 0x10, records of 0x410.
     Writer dca;
     dca.text(std::string_view{"DCA\0", 4});
-    dca.zeros(12);
-    dca.zeros(2 * 0x410);
-    expect(dca.bytes, Format::Dca, "DCA", "2 of 0x410");
+    dca.u32(2U << 16U);
+    dca.zeros(8);
+    for (int r = 0; r < 2; ++r) {
+        const std::size_t at = dca.bytes.size();
+        dca.zeros(0x410);
+        const auto put = [&](std::size_t where, const auto& v) { std::memcpy(dca.bytes.data() + at + where, &v, sizeof v); };
+        put(0x000U, 100.0F); put(0x00CU, 300.0F); put(0x188U, -50.0F);
+        put(0x300U, 0.785398F); put(0x304U, 1.0F); put(0x384U, 0.5F);
+        dca.bytes[at + 0x400U] = 2U;
+        put(0x404U, 120);
+    }
+    {
+        const auto info = expect(dca.bytes, Format::Dca, "DCA", "2 of 0x410");
+        assert(info.find("120 frames (2.00 s)") != std::string::npos);
+        const auto paths = known_fields::camera_paths(dca.bytes);
+        assert(paths && paths->size() == 2U && (*paths)[1].eye.size() == 2U && (*paths)[1].eye[1][0] == 300.0F);
+        assert((*paths)[0].target[0][2] == -50.0F && std::abs((*paths)[0].view_degrees[0] - 45.0F) < 0.01F);
+        // More points than a record has room for, and a count past the end.
+        auto wrong = dca.bytes;
+        wrong[0x10U + 0x400U] = 33U;
+        assert(!known_fields::camera_paths(wrong));
+        wrong = dca.bytes;
+        wrong[6U] = 3U;
+        assert(!known_fields::camera_paths(wrong));
+        assert(!run_decode_pipeline("renamed.bin", wrong.data(), wrong.size()).accepted);
+    }
 
     // Stage text with directives; a plain sentence is not stage text.
     Writer txt;
@@ -117,20 +144,57 @@ int main() {
     ff.text("ff&A");
     ff.zeros(12);
     for (int r = 0; r < 56; ++r) { ff.f32(1.0F); ff.f32(2.0F); ff.f32(3.0F); ff.f32(4.0F); }
-    expect(ff.bytes, Format::FloatTable, "ff&A", "56 of 16 bytes");
+    {
+        // "ff&A" is its first number, not a tag in front of the numbers.
+        const auto info = expect(ff.bytes, Format::FloatTable, "ff&A", "224 from the first byte");
+        assert(info.find("10.4 a frame  (+0x0)") != std::string::npos);
+        assert(info.find("Turn to the target") != std::string::npos);
+    }
+    // The settings of the moves: Dante's have names, Vergil's 168 none.
+    std::vector<std::uint8_t> moves(448U * 4U);
+    std::fill_n(moves.begin(), 168U * 4U, std::uint8_t{1U});
+    assert(known_fields::move_settings(moves).empty() && known_fields::move_settings({moves.data(), 672U}).empty());
+    moves[0x700U - 1U] = 1U;
+    assert(!known_fields::move_settings(moves).empty());
+    // Every named place is inside its file, in order, and named once.
+    const auto in_order = [](std::span<const known_fields::Field> fields, std::size_t end) {
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            if (fields[i].at >= end || fields[i].name.empty()) return false;
+            if (i > 0U && fields[i].at <= fields[i - 1U].at) return false;
+        }
+        return true;
+    };
+    assert(in_order(known_fields::player_settings(), 224U * 4U) && in_order(known_fields::move_settings(moves), moves.size()));
+    for (std::uint32_t kind = 1U; kind <= 15U; ++kind) {
+        const auto effect = known_fields::screen_effect(kind);
+        assert(!effect.name.empty() && effect.least > 0x10U && in_order(effect.fields, effect.least - 1U));
+    }
+    assert(known_fields::screen_effect(0U).name.empty() && known_fields::screen_effect(16U).name.empty());
+
 
     // HID: the tag at +4.
     Writer hid;
-    hid.u32(3U);
+    hid.u32(0x20U);
     hid.text(std::string_view{"HID\0", 4});
-    hid.zeros(24);
-    expect(hid.bytes, Format::Hid, "HID", "HID at +4");
+    hid.u32(1U);
+    for (const float f : {0.0F, 60.0F, 10.0F, 60.0F}) hid.f32(f);
+    hid.bytes.insert(hid.bytes.end(), {2U, 0U, 1U, 0U});  // part 1 of two has keys
+    hid.u32(1U);
+    hid.bytes.insert(hid.bytes.end(), {24U, 0U, 2U, 0U});
+    hid.u32(7U); hid.f32(-1.0F); hid.f32(0.0F);
+    hid.bytes.insert(hid.bytes.end(), {0U, 0U, 0U, 0U, 0U, 30U, 0xFFU, 0xFFU});
+    assert(expect(hid.bytes, Format::Hid, "HID", "yes, from 10 to 60").find("shown, hidden from 30") != std::string::npos);
 
     // SPUMAPDT.
     Writer spu;
     spu.text("SPUMAPDT");
-    spu.zeros(24);
-    expect(spu.bytes, Format::SpuMap, "SPUMAPDT", "fields open");
+    spu.u32(1U); spu.u32(0U);
+    for (std::uint32_t r = 0U; r < 16U; ++r) spu.u32(r < 2U ? 0x1000U : 0U);
+    expect(spu.bytes, Format::SpuMap, "SPUMAPDT", "4096 bytes at 0x6020");
+    // A room that sets nothing up: only the end mark.
+    Writer nothing;
+    nothing.text("$\r\n"); nothing.zeros(13);
+    assert(probe("slot", nothing.bytes.data(), nothing.bytes.size()).format == Format::StageText);
 
     // VAG: two chunks; the first decodes to a ramp and ends on its flag.
     Writer vag;

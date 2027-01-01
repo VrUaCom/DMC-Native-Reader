@@ -2,6 +2,7 @@
 #include "dmcresource/resource_limits.h"
 #include "dmcresource/adapters/mod_adapter.h"
 
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "dmc_rengine/analysis/mod/motion_group.hpp"
 #include "dmc_rengine/formats/mod.hpp"
 #include "dmc_rengine/formats/mod_skin.hpp"
 #include "dmc_rengine/formats/mod/object_serialized.hpp"
@@ -257,10 +259,15 @@ InspectionNode make_diagnostic_node(
             : "unavailable for this document",
         EvidenceLevel::ExeConfirmed,
     });
-    hierarchy.properties.push_back({
-        "AdapterDomain+0x08", "preserved / semantics unresolved",
-        EvidenceLevel::PreservedUndecoded,
-    });
+    // Which motion moves a bone: each group of a character plays its own.
+    if (const auto groups = dmc::rengine::analysis::mod::project_motion_groups(domain)) {
+        std::map<unsigned, std::size_t> bones;
+        for (const auto group : groups->by_node_index) ++bones[static_cast<unsigned>(group)];
+        std::string text;
+        for (const auto& [group, count_in_it] : bones)
+            text += (text.empty() ? "" : ", ") + std::to_string(group) + ": " + std::to_string(count_in_it) + " bones";
+        hierarchy.properties.push_back({"Motion groups", text, EvidenceLevel::ExeConfirmed});
+    }
 
     scene->nodes.reserve(scene->nodes.size() + count);
     for (std::size_t index = 0U; index < count; ++index) {

@@ -46,6 +46,10 @@ struct Bank final {
 // or file extension; T/M mention only byte-confirmed payload families.
 [[nodiscard]] std::string_view kind_name(char kind) noexcept;
 
+// A bank's list of records ("G 164", "V 298", ... "# End"). A cutscene keeps
+// the list and the archive of records as two slots side by side.
+[[nodiscard]] bool looks_like_list(std::span<const std::uint8_t> bytes) noexcept;
+
 // Structural identity: PNST, slot 0 a manifest whose first token is one
 // letter A..Z followed by a decimal id, slot 1 a PNST.
 [[nodiscard]] bool looks_like_bank(std::span<const std::uint8_t> bytes) noexcept;

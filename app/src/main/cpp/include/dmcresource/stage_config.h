@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The members of a stage configuration archive (stNNNcfg.pac), read from
@@ -13,16 +14,15 @@
 // were checked against every byte of the retail files.
 //
 // - POS: 16-byte header (POS\0, u16 version, u16 count), 48-byte records to
-//   the end of the file: u32, position, heading in degrees, zeros. Records
+//   the end of the file: u32, position, heading and camera in degrees, zeros. Records
 //   past `count` are zero. What the game places with them: spawn positions.
-// - EVE: 16-byte header, exactly `count` 128-byte records: three u32, at +0x20
+// - EVE: 16-byte header, exactly `count` 128-byte records: u32 number, u32
+//   what the zone does (zone_meaning), u32 argument, of fog (2) at +0x0C how
+//   clear it is near and far (255: clear), both distances and R, G, B; at +0x20
 //   four (x, y, z, 1) corners of a floor quadrilateral, at +0x60 the height
 //   the volume reaches. Event zones.
-// - CAM: 16-byte header, `count` records of varying length. Records that open
-//   with flags 0x400 carry a zone count at +0x14 and are 0x40 + count * 0x50
-//   bytes, each zone four (x, y, z, 1) corners and a 16-byte tail (stage
-//   corpus reverse notes, Ada-Astra pass); the rest is found by shape: areas
-//   laid out as EVE's, paths of points, runs of one repeated coefficient.
+// - CAM: 16-byte header, `count` records: 0x40 bytes, a body by the record's
+//   kind, then its zones, 0x50 bytes each (CamShot below).
 // - ITM: 16-byte header, `count` 20-byte records (item id, position, rotation
 //   about Y), zero-padded to 16 bytes. Static item placements.
 // - STE: 16-byte header, `count` 40-byte records: two u16, position, rotation
@@ -70,6 +70,7 @@ struct PosRecord final {
     std::uint32_t tag{};
     Vec3 position;
     float heading_degrees{};
+    float camera_degrees{};  // of the free camera, from the heading
     bool tail_zero{true};
 };
 struct PosDocument final {
@@ -83,10 +84,14 @@ struct EveRecord final {
     std::uint32_t field0{};
     std::uint32_t kind{};  // groups the records
     std::uint32_t argument{};
+    std::array<float, 4> fog{};  // kind 2: clear near, clear far, near, far
+    std::array<std::uint8_t, 3> fog_colour{};
     Quad area;
     float extent{};
     bool rest_zero{true};
 };
+// What happens in an event zone: 0x1401A9420, by the record's kind.
+[[nodiscard]] const char* zone_meaning(std::uint32_t kind) noexcept;
 struct EveDocument final {
     Header header;
     std::vector<EveRecord> records;
@@ -96,32 +101,18 @@ struct CamArea final {
     std::uint64_t offset{};
     Quad quad;
     float extent{};
-    // Index into CamDocument::records of the 0x400 record holding it; -1 when
-    // it was found by shape.
+    // The record it belongs to.
     int record{-1};
-};
-struct CamRecord final {
-    std::uint64_t offset{};
-    std::uint32_t flags{};
-    std::uint32_t zone_count{};
-    std::uint64_t size{};
 };
 struct CamPath final {
     std::uint64_t offset{};
     std::vector<Vec3> points;
 };
-struct CamRun final {
-    std::uint64_t offset{};
-    std::uint32_t count{};
-    float value{};
-};
+// What the top view shows of the cameras (CamShot has all of them).
 struct CamDocument final {
     Header header;
-    std::vector<CamRecord> records;  // the 0x400 family, in file order
-    std::vector<CamArea> areas;
-    std::vector<CamPath> paths;
-    std::vector<CamRun> coefficient_runs;
-    std::uint64_t unexplained_bytes{};
+    std::vector<CamArea> areas;  // every record's zones
+    std::vector<CamPath> paths;  // the rails: of the eye, then of the place it looks at
 };
 
 struct ItmRecord final {
@@ -203,38 +194,53 @@ using Bytes = std::span<const std::uint8_t>;
 
 // ---- CAM: the game's cameras ------------------------------------------------
 //
-// Every CAM record is one camera and the zones where it is used, in a row to
-// the end of the file (st006cfg: five records, 0x10 -> 0x1240 exactly). The
-// first word is the camera's type, which fixes the record's head; the zone
-// count is the byte at +0x14 (st002 has more bytes after it: 02 01 78), the
-// flags at +0x40, and the zones (four (x, y, z, 1)
-// floor corners, then the height they reach and 12 zero bytes, 0x50 each)
-// close the record:
-// - type 0, a fixed camera, head 0xB0: the eye at +0x90, the field of view
-//   in radians at +0xA0 (1.05), the target at +0x50. With flag 0x200 the
-//   target follows the player and +0x50 is its offset from the feet
-//   (st006: 0 105 0); without it the target is that point.
-// - type 0x100, a rail camera, head 0x490: up to 32 eye points at +0x80,
-//   32 target points at +0x200, 32 fields of view at +0x380 (radians), the
-//   point count at +0x480. The player's place along the target rail picks
-//   the eye at the same place on the eye rail (st006: an eye rail at
-//   z 1160..1470 looking north at a target rail at z 1850..2000).
-// - type 0x400, zones only, head 0x40 (other stages; no camera read).
+// Every record is one camera and the zones where it is used. Head 0x40: +0x00
+// a running number nobody reads, +0x01 the kind, +0x02 the shadows while it is
+// on (0: as they are, else mode - 1), +0x06 1: only while the player flies in
+// Devil Trigger (Air Raid), +0x14 the zone count, +0x15 sixteen pairs (camera
+// before, frames of blending), +0x35 the priority (the least wins), +0x3C the
+// group of screen effects. Then the body, 0x70 bytes, of a rail 0x450 (kind 2,
+// 0x860, is in no file). Each zone: four (x, y, z, 1) floor corners and the
+// height they reach.
+//   Body of a fixed (0) and a carried (3) camera: +0 lock, +1 aim, +2 zoom, +3
+// jump, +4 angle times in a fight, +0x10 the fixed aim, +0x20 an aim in the
+// player's own axes, +0x30 an aim beside the player, +0x40 d0 d1 m0 m1 (angle
+// times by distance), +0x50 the eye (kind 3: from the player), +0x60 the angle
+// of view and +0x64 the roll in radians. Of a rail (1): the same to +4, then
+// +0x10 and +0x20 the two aims, +0x30 d0 d1 m0 m1, +0x40 32 eyes, +0x1C0 32
+// aims, +0x340 32 angles, +0x3C0 32 rolls, +0x440 how many.
+// Evidence: 189 of the game's 189 files read to their last byte.
+enum class CamKind : std::uint8_t { Fixed = 0, Rail = 1, WideRail = 2, Carried = 3, FreeTurned = 4, Free = 5 };
+
 struct CamShot final {
     std::uint64_t offset{};
-    std::uint32_t type{};
-    std::uint32_t flags{};
-    std::vector<Vec3> eye;     // fixed: one point; rail: the eye rail
-    std::vector<Vec3> target;  // fixed: one point (absolute or the offset); rail: the target rail
-    std::vector<float> fov;    // radians, one per eye point
-    bool follows_player{};     // fixed: target = player + target[0]
+    std::uint64_t size{};
+    CamKind kind{};
+    std::uint8_t shadows{};         // +0x02
+    bool air_raid_only{};           // +0x06
+    std::uint8_t priority{};
+    std::uint8_t effect_group{};
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> blends;  // camera before, frames
+    std::uint8_t lock{};            // 1: the aim's height stays, 2: only its height moves
+    std::uint8_t aim{};             // 0 the place, 1 own_aim, 2 beside
+    bool zoom_moves_eye{};
+    std::uint8_t jump{};
+    float fight_angle{};            // angle of view times this in a fight; 0: as it is
+    Vec3 own_aim;                   // in the player's own axes
+    Vec3 beside;                    // added to the player's place
+    std::array<float, 4> by_distance{};  // d0, d1, m0, m1
+    std::vector<Vec3> eye;          // fixed, carried: one point; rail: the eye rail
+    std::vector<Vec3> target;       // the fixed aim; rail: the aim rail
+    std::vector<float> fov;         // radians, one per eye point
+    std::vector<float> roll;        // radians
     std::vector<CamArea> zones;
 };
 // Empty unless the records walk the whole file as described.
 [[nodiscard]] std::vector<CamShot> read_cam_shots(Bytes bytes);
 
-// The camera the game uses for a player standing at `player`: the shot one
-// of whose zones holds the player (the smallest such zone when several do).
+// The camera the game takes for a player who came to `player` and stands: of
+// the shots whose zone holds the player the one of least priority, the first
+// of equals. None for the free camera (kinds 4 and 5) and outside every zone.
 struct CamView final {
     Vec3 eye;
     Vec3 target;

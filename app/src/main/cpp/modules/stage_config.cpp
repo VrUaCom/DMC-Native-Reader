@@ -17,7 +17,6 @@ constexpr std::size_t kPosRecord = 0x30U;
 constexpr std::size_t kEveHeader = 0x10U;
 constexpr std::size_t kEveRecord = 0x80U;
 constexpr std::size_t kCamHeader = 0x10U;
-constexpr std::uint32_t kCamZoneFlags = 0x400U;
 constexpr std::size_t kCamRecordHead = 0x40U;
 constexpr std::size_t kCamZone = 0x50U;
 constexpr std::size_t kItmHeader = 0x10U;
@@ -100,17 +99,6 @@ template <typename Document>
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
 }
 
-/// A point of a path: finite, every coordinate a real number and none zero,
-/// within the range a stage spans. Bit patterns of small integers, which
-/// read as denormals, are excluded by the lower bound.
-[[nodiscard]] bool path_point(const Vec3& point) noexcept {
-    const auto coordinate = [](float value) {
-        const float magnitude = std::fabs(value);
-        return std::isfinite(value) && magnitude >= 1e-3F && magnitude < 1e6F;
-    };
-    return coordinate(point.x) && coordinate(point.y) && coordinate(point.z);
-}
-
 } // namespace
 
 const char* kind_name(Kind kind) noexcept {
@@ -172,18 +160,33 @@ Result<PosDocument> read_pos(Bytes bytes) {
             .tag = u32(bytes, at),
             .position = vec3(bytes, at + 4U),
             .heading_degrees = f32(bytes, at + 16U),
-            .tail_zero = zero(bytes, at + 20U, at + kPosRecord),
+            .camera_degrees = f32(bytes, at + 20U),
+            .tail_zero = zero(bytes, at + 24U, at + kPosRecord),
         };
         if (!finite_point(record.position) || !std::isfinite(record.heading_degrees)) {
             diagnose(result, Severity::Error, "pos.not-finite", "A position or heading is not a number.", at);
         }
         if (!record.tail_zero) {
             diagnose(result, Severity::Info, "pos.tail",
-                     "Bytes after the heading are not zero; they are kept and not read.", at + 20U);
+                     "Bytes after the camera angle are not zero; the game does not read them.", at + 24U);
         }
         document.records.push_back(record);
     }
     return result;
+}
+
+const char* zone_meaning(std::uint32_t kind) noexcept {
+    switch (kind) {
+    case 0U: return "tells the mission's script that the player is here";
+    case 1U: return "calls the game's own code once on entering (no stage has one)";
+    case 2U: return "fog while the player is here";
+    case 3U: return "look: the action button shows a message";
+    case 4U: return "hidden orbs: they come down after half a second here";
+    case 5U: return "shop: the action button opens it";
+    case 6U: return "changes how the player can move (the wall walk of st403)";
+    case 7U: return "secret mission: the action button starts it";
+    default: return "nothing: the game has no such zone";
+    }
 }
 
 Result<EveDocument> read_eve(Bytes bytes) {
@@ -205,9 +208,11 @@ Result<EveDocument> read_eve(Bytes bytes) {
             .field0 = u32(bytes, at),
             .kind = u32(bytes, at + 4U),
             .argument = u32(bytes, at + 8U),
+            .fog = {f32(bytes, at + 0x0CU), f32(bytes, at + 0x10U), f32(bytes, at + 0x14U), f32(bytes, at + 0x18U)},
+            .fog_colour = {bytes[at + 0x1CU], bytes[at + 0x1DU], bytes[at + 0x1EU]},
             .area = quad(bytes, at + 0x20U),
             .extent = f32(bytes, at + 0x60U),
-            .rest_zero = zero(bytes, at + 0x0CU, at + 0x20U) && zero(bytes, at + 0x64U, at + kEveRecord),
+            .rest_zero = (u32(bytes, at + 4U) == 2U ? bytes[at + 0x1FU] == 0U : zero(bytes, at + 0x0CU, at + 0x20U)) && zero(bytes, at + 0x64U, at + kEveRecord),
         };
         if (!record.area.homogeneous) {
             diagnose(result, Severity::Warning, "eve.corner-w",
@@ -228,103 +233,83 @@ Result<EveDocument> read_eve(Bytes bytes) {
     return result;
 }
 
+namespace {
+
+// The records one after another; why it stopped before the end, or nothing.
+[[nodiscard]] std::string walk_cam(Bytes bytes, std::size_t count, std::vector<CamShot>& shots) {
+    constexpr std::size_t kRailPoints = 32U;
+    std::size_t at = kCamHeader;
+    for (std::size_t record = 0U; record < count; ++record) {
+        const auto wrong = [record](const char* what) { return "camera " + std::to_string(record) + ": " + what; };
+        if (at + kCamRecordHead > bytes.size()) return wrong("its head is past the end of the file");
+        const std::uint8_t kind = bytes[at + 1U];
+        if (kind > 5U) return wrong("no such kind of camera");
+        CamShot shot{.offset = at, .kind = static_cast<CamKind>(kind), .shadows = bytes[at + 2U], .air_raid_only = bytes[at + 6U] != 0U,
+                     .priority = bytes[at + 0x35U], .effect_group = bytes[at + 0x3CU]};
+        for (std::size_t k = 0U; k < 16U; ++k) {
+            const std::uint8_t frames = bytes[at + 0x16U + k * 2U];
+            if (frames != 0U) shot.blends.emplace_back(bytes[at + 0x15U + k * 2U], frames);
+        }
+        const bool rail = shot.kind == CamKind::Rail, one = shot.kind == CamKind::Fixed || shot.kind == CamKind::Carried;
+        const std::size_t body = at + kCamRecordHead, body_size = rail ? 0x450U : one ? 0x70U : shot.kind == CamKind::WideRail ? 0x860U : 0U;
+        const std::size_t zones = bytes[at + 0x14U];
+        shot.size = kCamRecordHead + body_size + zones * kCamZone;
+        if (at + shot.size > bytes.size()) return wrong("it ends past the end of the file");
+        if (rail || one) {
+            shot.lock = bytes[body];
+            shot.aim = bytes[body + 1U];
+            shot.zoom_moves_eye = bytes[body + 2U] != 0U;
+            shot.jump = bytes[body + 3U];
+            shot.fight_angle = f32(bytes, body + 4U);
+            const std::size_t aims = body + (rail ? 0x10U : 0x20U);
+            shot.own_aim = vec3(bytes, aims);
+            shot.beside = vec3(bytes, aims + 0x10U);
+            for (std::size_t k = 0U; k < 4U; ++k) shot.by_distance[k] = f32(bytes, aims + 0x20U + k * 4U);
+        }
+        if (one) {
+            shot.target = {vec3(bytes, body + 0x10U)};
+            shot.eye = {vec3(bytes, body + 0x50U)};
+            shot.fov = {f32(bytes, body + 0x60U)};
+            shot.roll = {f32(bytes, body + 0x64U)};
+        } else if (rail) {
+            const std::size_t points = bytes[body + 0x440U];
+            if (points == 0U || points > kRailPoints) return wrong("its rail has no points or more than 32");
+            for (std::size_t k = 0U; k < points; ++k) {
+                shot.eye.push_back(vec3(bytes, body + 0x40U + k * 12U));
+                shot.target.push_back(vec3(bytes, body + 0x1C0U + k * 12U));
+                shot.fov.push_back(f32(bytes, body + 0x340U + k * 4U));
+                shot.roll.push_back(f32(bytes, body + 0x3C0U + k * 4U));
+            }
+        }
+        if (!std::ranges::all_of(shot.eye, finite_point) || !std::ranges::all_of(shot.target, finite_point)) return wrong("a place in it is no number");
+        for (std::size_t zone = 0U; zone < zones; ++zone) {
+            const auto base = body + body_size + zone * kCamZone;
+            const auto area = quad(bytes, base);
+            if (!area.homogeneous || !std::ranges::all_of(area.corners, finite_point)) return wrong("a zone is not four corners");
+            shot.zones.push_back({.offset = base, .quad = area, .extent = f32(bytes, base + 64U), .record = static_cast<int>(record)});
+        }
+        at += shot.size;
+        shots.push_back(std::move(shot));
+    }
+    return zero(bytes, at, bytes.size()) ? std::string{} : "bytes after the last camera";
+}
+
+}  // namespace
+
 Result<CamDocument> read_cam(Bytes bytes) {
     Result<CamDocument> result;
     if (!header(bytes, std::string_view{"CAM\0", 4U}, result)) return result;
     auto& document = result.document;
-    if (bytes.size() % 4U != 0U) {
-        diagnose(result, Severity::Error, "cam.size", "The file is not made of whole 32-bit words.",
-                 bytes.size());
-        return result;
+    std::vector<CamShot> shots;
+    const auto wrong = walk_cam(bytes, document.header.count, shots);
+    for (auto& shot : shots) {
+        document.areas.insert(document.areas.end(), shot.zones.begin(), shot.zones.end());
+        if (shot.kind != CamKind::Rail) continue;
+        document.paths.push_back({.offset = shot.offset + kCamRecordHead + 0x40U, .points = std::move(shot.eye)});
+        document.paths.push_back({.offset = shot.offset + kCamRecordHead + 0x1C0U, .points = std::move(shot.target)});
     }
-    std::size_t at = kCamHeader;
-    // The 0x400 family from the first record on: flags, a zone count at
-    // +0x14, 0x40 + count * 0x50 bytes, each zone four (x, y, z, 1) corners
-    // and a 16-byte tail whose first float is the height. A record is taken
-    // only when every zone it claims has that shape; the walk stops at the
-    // first record that does not, and shape scanning reads the rest.
-    while (at + kCamRecordHead <= bytes.size() && u32(bytes, at) == kCamZoneFlags) {
-        const std::uint32_t zones = bytes[at + 0x14U];  // a byte (read_cam_shots)
-        const auto size = kCamRecordHead + std::size_t{zones} * kCamZone;
-        if (zones == 0U || at + size > bytes.size()) break;
-        std::vector<CamArea> found;
-        for (std::uint32_t zone = 0U; zone < zones; ++zone) {
-            const auto base = at + kCamRecordHead + zone * kCamZone;
-            const auto area = quad(bytes, base);
-            bool finite = area.homogeneous;
-            for (const auto& corner : area.corners) finite = finite && finite_point(corner);
-            if (!finite) break;
-            found.push_back({.offset = base, .quad = area, .extent = f32(bytes, base + 64U),
-                             .record = static_cast<int>(document.records.size())});
-        }
-        if (found.size() != zones) break;
-        document.records.push_back({.offset = at, .flags = kCamZoneFlags, .zone_count = zones, .size = size});
-        document.areas.insert(document.areas.end(), found.begin(), found.end());
-        at += size;
-    }
-    if (!document.records.empty() && document.records.size() < document.header.count) {
-        diagnose(result, Severity::Info, "cam.records",
-                 std::to_string(document.records.size()) + " of " + std::to_string(document.header.count) +
-                     " records are zone records (0x400); the rest are read by shape.",
-                 at);
-    }
-    while (at + 4U <= bytes.size()) {
-        if (u32(bytes, at) == 0U) {
-            at += 4U;
-            continue;
-        }
-        // An area, as EVE lays one out: four (x, y, z, 1) corners on one
-        // level, then a positive extent.
-        if (at % 16U == 0U && at + 68U <= bytes.size()) {
-            const auto area = quad(bytes, at);
-            const float extent = f32(bytes, at + 64U);
-            bool finite = true;
-            for (const auto& corner : area.corners) finite = finite && path_point(corner);
-            if (area.homogeneous && area.level && finite && std::isfinite(extent) && extent > 0.0F) {
-                document.areas.push_back({.offset = at, .quad = area, .extent = extent});
-                at += 68U;
-                continue;
-            }
-        }
-        // A run of one coefficient repeated at least three times, in (0, 16).
-        {
-            const float value = f32(bytes, at);
-            std::size_t count = 0U;
-            while (at + (count + 1U) * 4U <= bytes.size() && u32(bytes, at + count * 4U) == u32(bytes, at)) ++count;
-            if (count >= 3U && std::isfinite(value) && value > 0.0F && value < 16.0F) {
-                document.coefficient_runs.push_back(
-                    {.offset = at, .count = static_cast<std::uint32_t>(count), .value = value});
-                at += count * 4U;
-                continue;
-            }
-        }
-        // A path: two or more points in a row.
-        {
-            CamPath path{.offset = at, .points = {}};
-            std::size_t cursor = at;
-            while (cursor + 12U <= bytes.size()) {
-                const auto point = vec3(bytes, cursor);
-                // A homogeneous 1.0 after three coordinates belongs to an
-                // area-shaped record, not to a path of points.
-                if (!path_point(point)) break;
-                path.points.push_back(point);
-                cursor += 12U;
-            }
-            if (path.points.size() >= 2U) {
-                document.paths.push_back(std::move(path));
-                at = cursor;
-                continue;
-            }
-        }
-        document.unexplained_bytes += 4U;
-        at += 4U;
-    }
-    if (document.unexplained_bytes > 0U) {
-        diagnose(result, Severity::Info, "cam.unexplained",
-                 std::to_string(document.unexplained_bytes) +
-                     " non-zero bytes fit no shape this reader knows; the record layout is open.",
-                 kCamHeader);
-    }
+    if (!wrong.empty())
+        diagnose(result, Severity::Warning, "cam.records", "Read up to here: " + wrong + ".", shots.empty() ? kCamHeader : shots.back().offset + shots.back().size);
     return result;
 }
 
@@ -542,23 +527,6 @@ Result<SefDocument> read_sef(Bytes bytes) {
 
 namespace {
 
-constexpr std::uint32_t kCamFixed = 0x000U;
-constexpr std::uint32_t kCamRail = 0x100U;
-constexpr std::size_t kCamFixedHead = 0xB0U;
-constexpr std::size_t kCamRailHead = 0x490U;
-constexpr std::size_t kCamRailPoints = 32U;
-constexpr std::uint32_t kCamFollowsPlayer = 0x200U;
-
-[[nodiscard]] float area_of(const Quad& quad) noexcept {
-    float sum = 0.0F;
-    for (std::size_t i = 0U; i < 4U; ++i) {
-        const auto& a = quad.corners[i];
-        const auto& b = quad.corners[(i + 1U) % 4U];
-        sum += a.x * b.z - b.x * a.z;
-    }
-    return std::fabs(sum) * 0.5F;
-}
-
 // The nearest place on a polyline (horizontally) to `point`: the segment and
 // how far along it.
 [[nodiscard]] std::pair<std::size_t, float> nearest_on(const std::vector<Vec3>& rail, const Vec3& point) noexcept {
@@ -586,60 +554,9 @@ constexpr std::uint32_t kCamFollowsPlayer = 0x200U;
 }  // namespace
 
 std::vector<CamShot> read_cam_shots(Bytes bytes) {
-    std::vector<CamShot> shots;
     if (bytes.size() < kCamHeader || std::memcmp(bytes.data(), "CAM\0", 4U) != 0) return {};
-    const std::size_t count = u16(bytes, 6U);
-    std::size_t at = kCamHeader;
-    for (std::size_t record = 0U; record < count; ++record) {
-        if (at + kCamRecordHead > bytes.size()) return {};
-        CamShot shot{.offset = at, .type = u32(bytes, at), .flags = u32(bytes, at + 0x40U)};
-        std::size_t head = 0U;
-        if (shot.type == kCamFixed) {
-            head = kCamFixedHead;
-        } else if (shot.type == kCamRail) {
-            head = kCamRailHead;
-        } else if (shot.type == kCamZoneFlags) {
-            head = kCamRecordHead;
-        } else {
-            return {};
-        }
-        // The zone count is the byte at +0x14 (st002 keeps 01 78 in the next
-        // two: `02 01 78`).
-        const std::size_t zones = bytes[at + 0x14U];
-        if (zones == 0U || at + head + zones * kCamZone > bytes.size()) return {};
-        if (shot.type == kCamFixed) {
-            shot.eye = {vec3(bytes, at + 0x90U)};
-            shot.target = {vec3(bytes, at + 0x50U)};
-            shot.fov = {f32(bytes, at + 0xA0U)};
-            shot.follows_player = (shot.flags & kCamFollowsPlayer) != 0U;
-        } else if (shot.type == kCamRail) {
-            const std::size_t points = u32(bytes, at + 0x480U);
-            if (points == 0U || points > kCamRailPoints) return {};
-            for (std::size_t k = 0U; k < points; ++k) {
-                shot.eye.push_back(vec3(bytes, at + 0x80U + k * 12U));
-                shot.target.push_back(vec3(bytes, at + 0x200U + k * 12U));
-                shot.fov.push_back(f32(bytes, at + 0x380U + k * 4U));
-            }
-        }
-        for (const auto& p : shot.eye) {
-            if (!finite_point(p)) return {};
-        }
-        for (const auto& p : shot.target) {
-            if (!finite_point(p)) return {};
-        }
-        for (std::size_t zone = 0U; zone < zones; ++zone) {
-            const auto base = at + head + zone * kCamZone;
-            const auto area = quad(bytes, base);
-            if (!area.homogeneous) return {};
-            shot.zones.push_back({.offset = base, .quad = area, .extent = f32(bytes, base + 64U),
-                                  .record = static_cast<int>(record)});
-        }
-        shots.push_back(std::move(shot));
-        at += head + zones * kCamZone;
-    }
-    // Nothing but zero padding after the last record.
-    if (!zero(bytes, at, bytes.size())) return {};
-    return shots;
+    std::vector<CamShot> shots;
+    return walk_cam(bytes, u16(bytes, 6U), shots).empty() ? shots : std::vector<CamShot>{};
 }
 
 bool zone_holds(const CamArea& zone, const Vec3& point) noexcept {
@@ -661,36 +578,44 @@ bool zone_holds(const CamArea& zone, const Vec3& point) noexcept {
 
 std::optional<CamView> cam_view_at(const std::vector<CamShot>& shots, const Vec3& player) {
     int best = -1;
-    float best_area = std::numeric_limits<float>::max();
     for (std::size_t i = 0U; i < shots.size(); ++i) {
-        if (shots[i].eye.empty()) continue;
-        for (const auto& zone : shots[i].zones) {
-            const float area = area_of(zone.quad);
-            if (zone_holds(zone, player) && area < best_area) {
-                best = static_cast<int>(i);
-                best_area = area;
-            }
-        }
+        const auto& shot = shots[i];
+        if (shot.air_raid_only || !std::ranges::any_of(shot.zones, [&](const CamArea& zone) { return zone_holds(zone, player); })) continue;
+        if (best < 0 || shot.priority < shots[static_cast<std::size_t>(best)].priority) best = static_cast<int>(i);
     }
     if (best < 0) return std::nullopt;
     const auto& shot = shots[static_cast<std::size_t>(best)];
-    CamView view{.shot = best};
-    if (shot.type == kCamFixed) {
-        view.eye = shot.eye.front();
-        const auto& t = shot.target.front();
-        view.target = shot.follows_player ? Vec3{player.x + t.x, player.y + t.y, player.z + t.z} : t;
-        view.fov_radians = shot.fov.front();
-    } else if (shot.eye.size() == 1U) {
-        view.eye = shot.eye.front();
-        view.target = shot.target.front();
-        view.fov_radians = shot.fov.front();
-    } else {
+    if (shot.eye.empty()) return std::nullopt;  // the free camera
+    CamView view{.eye = shot.eye.front(), .target = {}, .fov_radians = shot.fov.front(), .shot = best};
+    Vec3 place = shot.target.front();  // the aim as the file has it
+    if (shot.eye.size() > 1U) {
         const auto [segment, t] = nearest_on(shot.target, player);
         view.eye = lerp(shot.eye[segment], shot.eye[segment + 1U], t);
-        view.target = lerp(shot.target[segment], shot.target[segment + 1U], t);
+        place = lerp(shot.target[segment], shot.target[segment + 1U], t);
         view.fov_radians = shot.fov[segment] + (shot.fov[segment + 1U] - shot.fov[segment]) * t;
     }
+    const auto from_player = [&player](const Vec3& v) { return Vec3{player.x + v.x, player.y + v.y, player.z + v.z}; };
+    if (shot.kind == CamKind::Carried) view.eye = from_player(view.eye);
+    // Which way the player faces is not known here: own_aim as if along +Z.
+    view.target = shot.aim == 0U ? place : from_player(shot.aim == 1U ? shot.own_aim : shot.beside);
+    if (shot.lock == 1U) view.target.y = place.y;
+    if (shot.lock == 2U) { view.target.x = place.x; view.target.z = place.z; }
     if (!(view.fov_radians > 0.1F && view.fov_radians < 3.0F)) view.fov_radians = 1.0F;
+    // The angle grows or shrinks with the distance; or the eye moves instead.
+    const auto [d0, d1, m0, m1] = shot.by_distance;
+    if (m0 != 0.0F && m1 != 0.0F && shot.kind != CamKind::Carried) {
+        const Vec3 off{view.eye.x - view.target.x, view.eye.y - view.target.y, view.eye.z - view.target.z};
+        const float r = std::hypot(off.x, off.y, off.z);
+        const float m = d0 == d1 ? (r <= d0 ? m0 : m1) : std::lerp(m0, m1, std::clamp((r - d0) / (d1 - d0), 0.0F, 1.0F));
+        if (const float angle = m * view.fov_radians; angle > 0.1F && angle < 3.0F) {
+            if (shot.zoom_moves_eye) {
+                const float k = std::tan(angle) / std::tan(view.fov_radians);
+                if (std::isfinite(k) && k > 0.0F) view.eye = {view.target.x + off.x * k, view.target.y + off.y * k, view.target.z + off.z * k};
+            } else {
+                view.fov_radians = angle;
+            }
+        }
+    }
     return view;
 }
 

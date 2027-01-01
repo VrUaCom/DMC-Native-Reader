@@ -126,16 +126,7 @@ CollisionReport stage_collision_report(const Session* session) {
             for (unsigned bit = 1U; bit <= 0x8000U; bit <<= 1U) {
                 if ((categories & bit) != 0U) bits += format(bits.empty() ? "0x%X" : " + 0x%X", bit);
             }
-            // The skip masks the EXE is known to pass (0x14005E880's callers).
-            std::string skipped;
-            if ((categories & 0x10U) != 0U) skipped += "Lady's line of sight (mask 0x10)";
-            for (const unsigned mask : {0x02U, 0x20U, 0x40U}) {
-                if ((categories & mask) == 0U) continue;
-                if (!skipped.empty()) skipped += ", ";
-                skipped += format("objects of type mask 0x%02X", mask);
-            }
-            group.lines.push_back("Category bits " + bits + "; " +
-                                  (skipped.empty() ? std::string{"no known test skips them"} : "skipped by " + skipped));
+            group.lines.push_back("Lets through: " + environment_collision::lets_through(members.front()->flags) + "  (category bits " + bits + ")");
         }
         report.groups.push_back(std::move(group));
     }

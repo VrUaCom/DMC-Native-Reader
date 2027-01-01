@@ -76,31 +76,49 @@ ImagePreview render_number_table(const NumberTable& table) {
     return canvas.take();
 }
 
-ImagePreview render_record_profile(std::string_view title, const std::vector<std::vector<float>>& records) {
+ImagePreview render_camera_paths(const std::vector<known_fields::CameraPath>& paths) {
     Canvas canvas{kViewWidth, kViewHeight};
-    float largest = 0.0F;
-    std::size_t words = 1U;
-    for (const auto& record : records) {
-        words = std::max(words, record.size());
-        for (const float v : record) if (std::isfinite(v)) largest = std::max(largest, std::abs(v));
-    }
-    const int top = heading(canvas, title, "THE FIELDS HAVE NO KNOWN NAMES: EACH NUMBER THAT IS NOT ZERO, AT ITS PLACE IN THE RECORD",
-                            "ONE SCALE FOR ALL RECORDS, UP TO " + number(static_cast<double>(largest)));
-    const int count = std::max<int>(1, static_cast<int>(records.size()));
-    const int height = std::clamp((kViewHeight - top - 6) / count, 14, 160);
-    for (int r = 0; r < static_cast<int>(records.size()); ++r) {
-        const int y = top + r * height, base = y + height - 4;
-        if (y + height > kViewHeight) break;
-        canvas.fill(kLeft, y, kRight, y + height - 3, raster::kPanel);
-        canvas.text(kLeft + 4, y + 4, std::to_string(r), raster::kLabel, height > 24 ? kSmall : 1);
-        const auto& record = records[static_cast<std::size_t>(r)];
-        const double step = (kRight - kLeft - 60.0) / static_cast<double>(words);
-        for (std::size_t w = 0; w < record.size(); ++w) {
-            if (!std::isfinite(record[w]) || record[w] == 0.0F || largest == 0.0F) continue;
-            const int x = kLeft + 56 + raster::whole(static_cast<double>(w) * step);
-            const int bar = std::max(2, raster::whole(static_cast<float>(height - 12) * std::abs(record[w]) / largest));
-            canvas.fill(x, base - bar, x + std::max(2, static_cast<int>(step) - 1), base, record[w] < 0.0F ? Rgb{200, 90, 90} : Rgb{120, 170, 230});
+    const int top = heading(canvas, "CAMERA FLIGHTS  " + std::to_string(paths.size()), "FROM ABOVE: BLUE THE CAMERA, ORANGE WHERE IT LOOKS; GREEN DOT: THE START",
+                            "EACH FLIGHT TO ITS OWN SCALE");
+    const int count = std::max<int>(1, static_cast<int>(paths.size()));
+    int columns = 1;
+    while (columns * columns < count) ++columns;
+    const int rows = (count + columns - 1) / columns, wide = (kRight - kLeft) / columns, tall = (kViewHeight - top - 6) / rows;
+    constexpr Rgb eye{120, 170, 230}, look{235, 160, 70}, sight{70, 74, 86}, start{90, 190, 120};
+    for (int i = 0; i < static_cast<int>(paths.size()); ++i) {
+        const auto& path = paths[static_cast<std::size_t>(i)];
+        const int x0 = kLeft + i % columns * wide, y0 = top + i / columns * tall;
+        canvas.fill(x0, y0, x0 + wide - 4, y0 + tall - 4, raster::kPanel);
+        canvas.text(x0 + 4, y0 + 4, std::to_string(i) + (wide > 150 ? "  " + std::to_string(path.frames) + " FRAMES" : ""), raster::kLabel, wide > 240 ? kSmall : 1);
+        float low[2]{1e30F, 1e30F}, high[2]{-1e30F, -1e30F};
+        for (const auto* line : {&path.eye, &path.target})
+            for (const auto& p : *line)
+                for (int a = 0; a < 2; ++a) {
+                    low[a] = std::min(low[a], p[static_cast<std::size_t>(a * 2)]);
+                    high[a] = std::max(high[a], p[static_cast<std::size_t>(a * 2)]);
+                }
+        const float size = std::max({high[0] - low[0], high[1] - low[1], 1.0F});
+        if (path.eye.empty() || !std::isfinite(size)) continue;
+        const int room = std::max(8, std::min(wide, tall - 20) - 28);
+        const auto at = [&](const std::array<float, 3>& p) {
+            return std::pair{x0 + wide / 2 + raster::whole((p[0] - (low[0] + high[0]) / 2.0F) / size * static_cast<float>(room)),
+                             y0 + 10 + tall / 2 + raster::whole((p[2] - (low[1] + high[1]) / 2.0F) / size * static_cast<float>(room))};
+        };
+        for (std::size_t p = 0; p < path.eye.size(); ++p) {
+            const auto [ex, ey] = at(path.eye[p]);
+            const auto [tx, ty] = at(path.target[p]);
+            canvas.line(ex, ey, tx, ty, sight);
         }
+        for (std::size_t p = 1; p < path.eye.size(); ++p) {
+            const auto [ax, ay] = at(path.target[p - 1]);
+            const auto [bx, by] = at(path.target[p]);
+            canvas.line(ax, ay, bx, by, look);
+            const auto [cx, cy] = at(path.eye[p - 1]);
+            const auto [dx, dy] = at(path.eye[p]);
+            canvas.line(cx, cy, dx, dy, eye);
+        }
+        const auto [sx, sy] = at(path.eye.front());
+        canvas.fill(sx - 3, sy - 3, sx + 4, sy + 4, start);
     }
     return canvas.take();
 }

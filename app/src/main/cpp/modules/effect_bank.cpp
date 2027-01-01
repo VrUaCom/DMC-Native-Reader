@@ -153,6 +153,18 @@ std::string_view kind_name(char kind) noexcept {
     }
 }
 
+bool looks_like_list(std::span<const std::uint8_t> bytes) noexcept {
+    try {
+        Tokens tokens{std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}};
+        const auto kind = tokens.next();
+        const auto id = tokens.next();
+        const auto number = id ? decimal(*id) : std::optional<std::uint32_t>{};
+        return kind && kind->size() == 1U && (*kind)[0] >= 'A' && (*kind)[0] <= 'Z' && number && *number <= 0xFFFFU;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool looks_like_bank(std::span<const std::uint8_t> bytes) noexcept {
     try {
         const auto outer = read_pnst(bytes);
@@ -160,13 +172,7 @@ bool looks_like_bank(std::span<const std::uint8_t> bytes) noexcept {
             std::memcmp(outer->slots[1].data(), "PNST", 4U) != 0) {
             return false;
         }
-        const std::string_view text{reinterpret_cast<const char*>(outer->slots[0].data()), outer->slots[0].size()};
-        Tokens tokens{text};
-        const auto kind = tokens.next();
-        const auto id = tokens.next();
-        const auto parsed_id = id ? decimal(*id) : std::optional<std::uint32_t>{};
-        return kind && kind->size() == 1U && (*kind)[0] >= 'A' && (*kind)[0] <= 'Z' &&
-               parsed_id.has_value() && *parsed_id <= 0xFFFFU;
+        return looks_like_list(outer->slots[0]);
     } catch (...) {
         return false;
     }

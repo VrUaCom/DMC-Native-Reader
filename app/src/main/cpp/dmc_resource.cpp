@@ -31,6 +31,8 @@ namespace {
 // Stage room setup text: clean lexing and at least one stage directive.
 [[nodiscard]] bool looks_like_stage_text(std::span<const std::uint8_t> bytes) {
     if (bytes.size() > (4U << 20U)) return false;
+    // Only the end mark "$": the room sets nothing up (st220, st903).
+    if (bytes.size() >= 2U && bytes[0] == '$' && std::ranges::all_of(bytes.subspan(1U), [](std::uint8_t c) { return c == 0U || c == '\r' || c == '\n'; })) return true;
     const auto lex = dmc::rengine::formats::stage_txt::Lexer::scan(std::as_bytes(bytes));
     if (!lex.ok()) return false;
     using dmc::rengine::formats::stage_txt::TokenKind;

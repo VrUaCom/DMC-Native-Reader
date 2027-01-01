@@ -2,6 +2,7 @@
 
 #include "dmc_rengine/formats/evt.hpp"
 #include "dmcresource/module_support.h"
+#include "dmcresource/script_words.h"
 #include "dmcresource/spider/crusader.h"
 
 #include <array>
@@ -141,9 +142,10 @@ PipelineResult project_evt(
 
             InspectionNode node;
             node.id = "command-" + std::to_string(index);
-            node.title = descriptor.evidence == evt::OpcodeEvidence::unknown
-                ? "Command " + std::to_string(index)
-                : std::string{descriptor.name};
+            const auto word = script_words::mission(command.opcode);
+            const std::vector<std::int32_t> values(command.arguments.begin(), command.arguments.end());
+            node.title = word.name.empty() ? "Command " + std::to_string(index) : std::string{word.name};
+            if (!values.empty()) node.title += ": " + script_words::arguments(word, values);
             node.kind = InspectionKind::Object;
             node.source_span = SourceSpan{
                 command.offset, command.serialized_size()};
@@ -172,8 +174,9 @@ PipelineResult project_evt(
                 node.properties.push_back({
                     "Arg" + std::to_string(argument),
                     hex_value(command.arguments[argument], 8),
-                    EvidenceLevel::PreservedUndecoded});
+                    EvidenceLevel::StructuralConfirmed});
             }
+            if (!word.meaning.empty()) node.properties.push_back({"Meaning", std::string{word.meaning}, EvidenceLevel::ExeConfirmed});
             commands.children.push_back(std::move(node));
         }
 

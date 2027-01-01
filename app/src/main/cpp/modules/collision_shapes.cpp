@@ -68,10 +68,13 @@ bool looks_like_attack_index(std::span<const std::uint8_t> bytes,
     std::size_t used = 0U;
     for (std::size_t o = 0U; o < bytes.size(); o += 4U) {
         const std::size_t shape = bytes[o + 2U] | (bytes[o + 3U] << 8U);
-        if (bytes[o] > 7U || bytes[o + 1U] > 200U) return false;
+        // Bits 0..2: strikes, can be struck, pushes. Bit 3 is never asked for
+        // by the game (0x1402CCD60); em025 has a list of such places, whose
+        // shapes are empty. Only beside a shape table it is believed.
+        if (bytes[o] > (shape_count ? 15U : 7U) || bytes[o + 1U] > 200U) return false;
         if (bytes[o] == 0U) continue;
         ++used;
-        if (shape_count && shape >= *shape_count) return false;
+        if (bytes[o] < 8U && shape_count && shape >= *shape_count) return false;
     }
     return used != 0U;
 }

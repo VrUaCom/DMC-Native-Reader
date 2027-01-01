@@ -8,6 +8,19 @@ This changelog distinguishes accepted `main` history from development candidates
   a texture set, the shapes of a shadow; what all of it comes to; and under *Worth a look* what the bytes themselves prove: a picture without smaller copies,
   a texture number that no set beside the model has, a shadow that is not closed. A model, picture or shadow that cannot be read makes the check fail
   and is named by its slot. *Compare* names the same facts.
+- **Files of numbers say what their numbers are.** Checked on all 189 stage configurations of the game: every member is read to its last byte.
+  - screen effects of a stage (SEF): fog, depth of field, glow, star glare, heat haze, grain and the rest, each with its settings by name;
+  - camera flights (DCA): the points, where the camera looks, the angle and how long, with a map from above; before: numbers without names;
+  - cameras of a room (CAM): every record by the game's own rule: kind, zones, priority, blending, rails; before, 16 stages were read by shape only;
+  - fights (EST) and the mission's script (EventTbl) in words: what each command does and what its values are;
+  - event zones (EVE): what a zone does, its fog, message, orbs or secret mission; entrances (POS) with their camera angle;
+  - sounds by number (dbsT), the sound memory map, the parts a cutscene shows and hides (HID);
+  - collision (HITS): whom a surface lets through;
+  - player settings: 61 of 224 shared numbers and 31 of Dante's 448 have names. `ff&A` was never a tag: it is the first of these numbers, 10.4.
+- **The game's camera in a base room** follows the game's rule: the priority decides which camera, a rail camera looks at the player, and the view changes with
+  the distance. Before: the smallest zone won, and a rail camera looked at its rail.
+- No file in an archive is left without a kind in the 342 files of the volume at hand: effect records of cutscenes, an attack list of Cerberus and two
+  empty room setups are named now.
 - **Phone as camera**: a new session right after another one shows its picture at once, and turns about its own scene, not the one before.
 
 ## 2.2.0 — for testing

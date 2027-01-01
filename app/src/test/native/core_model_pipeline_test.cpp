@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
                    report.groups[1].lines[0] == "2 floors, 0 walls, 0 ceilings");
             assert(report.groups[2].heading.find("Other category") == 0U &&
                    report.groups[2].lines[1].find("flags 0x00020000") == 0U &&
-                   report.groups[2].lines[2].find("objects of type mask 0x02") != std::string::npos);
+                   report.groups[2].lines[2].find("Lets through: the player's shots") != std::string::npos);
             assert(act::shown_hits_kinds(&hits_view).size() == 2U);
             assert(act::stage_collision_report(nullptr).groups.empty());
 

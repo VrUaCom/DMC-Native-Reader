@@ -341,13 +341,19 @@ PipelineResult run_colindex_module(const NativeModule& module,
         const auto entries = collision::parse_attack_index(data);
         auto out = accepted(module, probe, size, "COLINDEX", "canonical.collision.index-reader",
                             "Attack collision index");
+        const auto kinds = [](unsigned mask) {
+            std::string out;
+            for (const auto& [bit, name] : {std::pair{1U, "strikes"}, std::pair{2U, "can be struck"}, std::pair{4U, "pushes"}, std::pair{8U, "kind 8 (not known)"}})
+                if ((mask & bit) != 0U) out += (out.empty() ? "" : " + ") + std::string{name};
+            return out;
+        };
         std::size_t used = 0U;
         std::ostringstream list;
         for (std::size_t i = 0U; i < entries.size(); ++i) {
             const auto& e = entries[i];
             if (e.mask == 0U) continue;
             if (used < 400U) {
-                list << (used == 0U ? "" : "; ") << i << ": mask " << static_cast<unsigned>(e.mask) << " bone "
+                list << (used == 0U ? "" : "; ") << i << ": " << kinds(e.mask) << ", bone "
                      << static_cast<unsigned>(e.bone) << " shape " << e.shape;
             }
             ++used;

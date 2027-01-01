@@ -61,18 +61,12 @@ PipelineResult run_hits_module(const NativeModule& module,
         add("Cells", std::to_string(static_cast<std::uint64_t>(parsed->grid_count_x) *
                                      parsed->grid_count_y * parsed->grid_count_z),
             EvidenceLevel::ExeConfirmed);
-        std::ostringstream cell_size;
-        cell_size << "0x" << std::hex << std::uppercase << std::setfill('0')
-                  << std::setw(8) << parsed->cell_size_raw[0] << " / 0x"
-                  << std::setw(8) << parsed->cell_size_raw[1] << " / 0x"
-                  << std::setw(8) << parsed->cell_size_raw[2];
-        add("CellSizeRaw(+0x20)", cell_size.str(), EvidenceLevel::PreservedUndecoded);
+        add("Cell size", std::to_string(parsed->cell_size_raw[0]) + " x " + std::to_string(parsed->cell_size_raw[1]) + " x " +
+                             std::to_string(parsed->cell_size_raw[2]) + " units", EvidenceLevel::ExeConfirmed);
         add("Triangle-plane records", std::to_string(parsed->triangles.size()),
             EvidenceLevel::ExeConfirmed);
         add("Cell references", std::to_string(parsed->cell_reference_count),
             EvidenceLevel::ExeConfirmed);
-        add("Semantics", "raw flags and surface meanings preserved/undecoded",
-            EvidenceLevel::PreservedUndecoded);
 
         if (!parsed->triangles.empty()) {
             MeshPrimitive primitive;
@@ -110,11 +104,12 @@ PipelineResult run_hits_module(const NativeModule& module,
                 node.properties.push_back({"Floors / walls / ceilings",
                     std::to_string(kinds[i].floors) + " / " + std::to_string(kinds[i].walls) + " / " +
                         std::to_string(kinds[i].ceilings), EvidenceLevel::DataConfirmed});
-                node.properties.push_back({"Type bits (flags & 0xFFFF)", [&] {
-                    std::ostringstream bits;
-                    bits << "0x" << std::hex << std::uppercase << (kinds[i].flags & 0xFFFFU);
-                    return bits.str();
-                }(), EvidenceLevel::PreservedUndecoded});
+                node.properties.push_back({"Lets through", environment_collision::lets_through(kinds[i].flags), EvidenceLevel::ExeConfirmed});
+                const unsigned surface = kinds[i].flags & 0xFFU;
+                node.properties.push_back({"Surface", std::to_string(surface) + (surface < 0x0BU ? ": the ordinary effect of steps and landings"
+                                                                                 : surface == 0x0BU ? ": its own effect of steps and landings"
+                                                                                                    : ": no effect of steps and landings"),
+                                           EvidenceLevel::ExeConfirmed});
                 node.properties.push_back({"Category bits (flags >> 16, tested against the caller's skip mask)", [&] {
                     std::ostringstream bits;
                     bits << "0x" << std::hex << std::uppercase << (kinds[i].flags >> 16U);

@@ -59,6 +59,10 @@ struct Source final {
                                            std::uint32_t resource_slot,
                                            std::span<const std::uint8_t> bytes) noexcept;
 
+// Who goes through a triangle of these flags: "the player, the camera", or
+// "nobody". The game skips a triangle when the asker's bit is in flags >> 16.
+[[nodiscard]] std::string lets_through(std::uint32_t flags);
+
 // One kind of record: a distinct `flags` value (+0x00 of the triangle-plane
 // record). The low byte holds type bits, the high word (flags >> 16) the
 // category bits that 0x14005E880 tests against the caller's skip mask.

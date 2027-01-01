@@ -34,7 +34,7 @@ std::string counted(Kind kind, std::size_t n) {
         switch (kind) {
             case Kind::Pos: return {"spawn point", "spawn points"};
             case Kind::Eve: return {"event zone", "event zones"};
-            case Kind::Cam: return {"camera zone or path", "camera zones and paths"};
+            case Kind::Cam: return {"camera zone or rail", "camera zones and rails"};
             case Kind::Itm: return {"item", "items"};
             case Kind::Ste: return {"placed effect", "placed effects"};
             default: return {"record", "records"};
