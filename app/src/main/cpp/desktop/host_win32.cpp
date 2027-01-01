@@ -196,6 +196,7 @@ public:
     }
     fs::path pictures_dir() override { return known(FOLDERID_Pictures) / "DMC Native Reader"; }
     const char* platform_name() const override { return "Windows (Win32)"; }
+    bool draws_aside() const override { return true; }
 
 private:
     static fs::path known(REFKNOWNFOLDERID id) {

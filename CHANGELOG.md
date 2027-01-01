@@ -12,6 +12,12 @@ This changelog distinguishes accepted `main` history from development candidates
   rebuilt the whole window, all motion buttons included (Dante has over 150). On GitHub's Macs with Apple silicon and a
   made-up archive of 150 motions: 6.5 frames a second before, 25 to 44 in four runs now. Each build
   for macOS now checks that playing does not rebuild the window (`apple/mac-check.sh`).
+- **More of the work on all processor cores.** One set of threads for the whole program, kept between frames, instead of new ones for every pass. On them now:
+  the model's points and bones, lighting, the rows of the picture, decoding of textures, the photo camera's passes. Without a graphics chip what is hidden
+  behind something else is no longer textured and lit. On 2 cores at 1920 x 1080 without a graphics chip: stage st001 116 ms a frame before, 95 now; Dante 14.8 and 12.5.
+  The pictures are the same to the last bit. With a graphics chip the processor's part of a frame was 1 to 3 ms and stays about that.
+- **Windows and Linux: a slow frame no longer stops the window.** The view is drawn on a thread of its own; buttons, panels and lists answer meanwhile. Stage st001
+  without a graphics chip: one step of the window took 21 ms before, 9 now.
 - **Windows and Linux: a playing motion draws the view and its line, not the rest of the window.** Dante at 1600 x 1000
   without a graphics chip: 17.6 ms a frame before, 14.3 now; with the Textures panel open 25 before, 17 now.
 - **File check** says what is in a file and not only that it was read: objects, meshes, vertices, bones and size of a model, every motion's length, pictures of

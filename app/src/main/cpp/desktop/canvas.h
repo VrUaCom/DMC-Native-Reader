@@ -20,6 +20,7 @@ struct Rect {
     [[nodiscard]] bool contains(int px, int py) const noexcept {
         return px >= x && px < x + w && py >= y && py < y + h;
     }
+    [[nodiscard]] bool operator==(const Rect&) const = default;
 };
 
 inline constexpr int kGlyphWidth = 8;

@@ -64,6 +64,9 @@ public:
     virtual fs::path data_dir() = 0;      // the crash note
     virtual fs::path pictures_dir() = 0;  // where a picture goes without a dialog
     virtual const char* platform_name() const = 0;
+    // The view may be drawn on a thread of its own: this window goes on
+    // calling App::tick, and a frame that took long comes with a later one.
+    virtual bool draws_aside() const { return false; }
 };
 
 inline std::string utf8(const fs::path& path) {

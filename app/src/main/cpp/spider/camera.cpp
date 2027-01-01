@@ -8,7 +8,6 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
-#include <thread>
 #include <utility>
 
 #if defined(_WIN32)
@@ -20,6 +19,7 @@
 #include "dmcresource/camera_control.h"
 #include "dmcresource/frame_profile.h"
 #include "dmcresource/view_gpu.h"
+#include "dmcresource/work_pool.h"
 #include "dmcresource/demo_session.h"
 #include "dmcresource/motion/motion_player.h"
 
@@ -350,17 +350,12 @@ float noise(std::uint32_t h) noexcept {
 // Runs rows [0, height) in bands on the machine's cores.
 template <typename Band>
 void in_bands(int height, Band&& band) {
-    const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16);
-    if (threads == 1 || height < 64) {
+    if (height < 64) {
         band(0, height);
         return;
     }
-    std::vector<std::thread> workers;
-    const int step = (height + threads - 1) / threads;
-    for (int begin = 0; begin < height; begin += step) {
-        workers.emplace_back([&band, begin, end = std::min(height, begin + step)] { band(begin, end); });
-    }
-    for (auto& worker : workers) worker.join();
+    work::ranges(static_cast<std::size_t>(height), 16U,
+                 [&](std::size_t begin, std::size_t end) { band(static_cast<int>(begin), static_cast<int>(end)); });
 }
 
 // The lens pass: distortion and colour fringing, both radial.

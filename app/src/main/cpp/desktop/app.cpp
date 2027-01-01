@@ -57,6 +57,7 @@ void App::load_camera_choices() {
 }
 
 App::~App() {
+    painter_.finish();
     stop_sound();
     if (recording_) toggle_recording();
     leave_fly();
@@ -195,6 +196,10 @@ void App::show(Session next, std::string title) {
     leave_fly();
     spinning_ = false;
     held_.clear();
+    painter_.finish();
+    painter_.forget();
+    frame_wanted_ = false;
+    view_drawn_ = {};
     session_ = std::move(next);
     title_ = std::move(title);
     host_.set_title(title_ + " - DMC Native Reader");

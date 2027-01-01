@@ -180,3 +180,32 @@ mean nothing; only the phone's benchmark counts.
    gain, especially at 4K–8K view resolutions.
 
 Each step is measured with the benchmark before and after, on the phone.
+
+## Done after 2.2.0: the processor's cores
+
+- `dmcresource/work_pool.h`: one set of threads (as many as the machine has
+  cores, 16 at most) started once. `work::each` and `work::ranges` split a
+  piece of work; the caller works too. One piece has the threads at a time;
+  a second caller, and work inside work, run on their own thread.
+- On it: the rows of the software picture, the photo camera's passes, posing
+  the vertices, projecting and lighting them, the GPU's vertex list, the
+  rows of blocks of a DDS picture, the three checks of an opened file.
+- The software picture: triangles are sorted into bands of 32 rows, so a band
+  does not go through the whole room; 16 pixels of a row share their farthest
+  depth, so a hidden triangle is skipped 16 pixels at a time; a room triangle
+  without see-through texels first only notes that it is in front, and is
+  textured and lit once at the end.
+- Windows and Linux: `desktop/painter.h` draws the view on its own thread. A
+  frame done within 8 ms is shown in the same step; for a longer one the
+  window goes on and does not ask the session anything meanwhile.
+- Measured on 2 cores (Xeon, 2.3 GHz), 1920 x 1080, no graphics chip, ms a
+  frame, before and after: st001 116 and 95, st108 73 and 60, m13_s00 80 and
+  72, pl000 playing 14.8 and 12.5, m05_b00 11.9 and 9.8. On one core st001
+  takes 178: the second one gives 1.9 times. More than 2 cores were not
+  measured.
+- 26 views of 13 files: the same pictures bit for bit. ThreadSanitizer finds
+  nothing in the pool's test and the window's.
+- Not worth splitting further: with a graphics chip the processor's part is
+  1 to 3 ms (posing, preparing, writing the vertex list); opening a file
+  takes 30 to 90 ms. What is left of a software stage is mostly waiting for
+  texture memory: textures are read at full size.

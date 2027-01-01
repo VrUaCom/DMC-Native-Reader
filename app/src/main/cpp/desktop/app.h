@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dmcresource/view_renderer.h"
@@ -23,6 +24,7 @@
 #include "canvas.h"
 #include "dmcresource/spider/camera_files.h"
 #include "host.h"
+#include "painter.h"
 
 namespace dmc_desktop {
 
@@ -145,7 +147,12 @@ private:
     void push(Session next, std::string title);
     void go_back();
     void open_child(std::size_t index);
-    [[nodiscard]] std::uint64_t state() const { return session_ ? dmc_state_flags(session_.get()) : 0U; }
+    // While a frame is drawn the session is held for it: then what it said last.
+    [[nodiscard]] std::uint64_t state() const {
+        if (!session_) return 0U;
+        if (!painter_.busy()) state_known_ = dmc_state_flags(session_.get());
+        return state_known_;
+    }
     [[nodiscard]] bool has(int bit) const { return (state() >> bit & 1U) != 0U; }
     void handle(dmc_outcome& outcome, dmc_session* opened);
     void refresh_after_change();
@@ -341,6 +348,16 @@ private:
 
     dmc_view view_{};
     RgbaPicture frame_;
+    Painter painter_;  // draws it, where the window lets it
+    void ask_frame();
+    bool draw_here_{};        // this time the window waits for the frame
+    bool half_drawn_{};       // the window was drawn without asking the session
+    Rect view_drawn_{};
+    std::string panel_known_;
+    std::vector<Row> panel_known_rows_;
+    bool frame_wanted_{};     // something changed while the last one was drawn
+    float painted_seconds_{}; // what the clocks did not get meanwhile
+    mutable std::uint64_t state_known_{};
     int frame_result_{};
     std::vector<MotionCard> cards_;
     int active_card_{-1}, strip_scroll_{};

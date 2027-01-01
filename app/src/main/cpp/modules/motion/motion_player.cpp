@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -25,6 +26,7 @@
 #include "dmcresource/scene_projection.h"
 #include "dmcresource/environment_collision.h"
 #include "dmcresource/stage_room.h"
+#include "dmcresource/work_pool.h"
 
 namespace dmcresource::motion {
 
@@ -2337,7 +2339,9 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
                 part.node_begin + current->size() > session->scene.nodes.size()) {
                 return false;
             }
-            for (std::size_t index = 0U; index < part.rest_vertices.size(); ++index) {
+            std::atomic<bool> sound{true};
+            work::ranges(part.rest_vertices.size(), 1024U, [&](std::size_t begin, std::size_t end) {
+            for (std::size_t index = begin; index < end; ++index) {
                 const auto& rest = part.rest_vertices[index];
                 const auto& influences = part.influences[index];
                 Vec3 skinned = rest;
@@ -2357,10 +2361,13 @@ bool apply_motion_frame(Session* session, float frame) noexcept {
                 if (part.placed) skinned = transform_row_vector(skinned, part.placement.values);
                 if (!std::isfinite(skinned.x) || !std::isfinite(skinned.y) ||
                     !std::isfinite(skinned.z)) {
-                    return false;
+                    sound = false;
+                    return;
                 }
                 vertices[part.vertex_begin + index] = skinned;
             }
+            });
+            if (!sound) return false;
             for (std::size_t node = 0U; node < current->size(); ++node) {
                 Matrix4 placed_world;
                 placed_world.values = (*current)[node].values;

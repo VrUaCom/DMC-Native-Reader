@@ -284,6 +284,7 @@ public:
         return fs::path{home != nullptr ? home : "."} / "Pictures" / "DMC Native Reader";
     }
     const char* platform_name() const override { return "Linux (X11)"; }
+    bool draws_aside() const override { return true; }
 
 private:
     static fs::path base(const char* variable, const char* fallback) {

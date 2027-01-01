@@ -18,6 +18,7 @@
 #include "dmcresource/slot_inflate.h"
 #include "dmcresource/stage_markers.h"
 #include "dmcresource/stage_room.h"
+#include "dmcresource/work_pool.h"
 
 namespace dmcresource::preflight {
 namespace {
@@ -298,7 +299,6 @@ std::shared_ptr<const Receipt> receive(std::string_view role, std::string_view n
         out->role = role;
         out->name = name;
         out->size = bytes.size();
-        out->sha256 = sha256(bytes);
         const auto found = probe(name, bytes.data(), bytes.size());
         out->recognized = found.recognized;
         if (found.recognized) out->route = format_name(found.format);
@@ -307,8 +307,12 @@ std::shared_ptr<const Receipt> receive(std::string_view role, std::string_view n
             out->facts = std::move(contents.facts);
             out->remarks = std::move(contents.remarks);
         }
-        out->health = file_health::check(name, bytes, found.recognized);
-        if (is_archive(bytes)) walk(bytes, {}, 0, found.format == Format::EffectBank, out.get());
+        // Three looks at the same bytes, none waiting for another.
+        work::each(3, [&](int look) {
+            if (look == 0) out->sha256 = sha256(bytes);
+            else if (look == 1) out->health = file_health::check(name, bytes, found.recognized);
+            else if (is_archive(bytes)) walk(bytes, {}, 0, found.format == Format::EffectBank, out.get());
+        });
         return out;
     } catch (...) {
         return nullptr;

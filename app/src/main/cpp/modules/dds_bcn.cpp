@@ -1,4 +1,5 @@
 #include "dmcresource/dds_bcn.h"
+#include "dmcresource/work_pool.h"
 
 #include <algorithm>
 #include <array>
@@ -929,22 +930,20 @@ DecodeResult decode_level_rgba8(std::span<const std::byte> bytes, const Document
     }
     const auto* base = bytes.data() + offset;
     const auto blocks_h = (height + 3U) / 4U;
-    std::vector<std::uint8_t> strip;
     try {
-        strip.assign(static_cast<std::size_t>(width) * 16U, 0U);
+        work::ranges(blocks_h, 16U, [&](std::size_t begin, std::size_t end) {
+            std::vector<std::uint8_t> strip(static_cast<std::size_t>(width) * 16U);
+            for (std::size_t by = begin; by < end; ++by) {
+                decode_block_row(base, d, width, static_cast<std::uint32_t>(by), strip.data());
+                for (std::size_t r = 0U; r < 4U && by * 4U + r < height; ++r) {
+                    std::memcpy(result.image.rgba8.data() + (by * 4U + r) * width * 4U,
+                                strip.data() + r * width * 4U, static_cast<std::size_t>(width) * 4U);
+                }
+            }
+        });
     } catch (...) {
         return {.ok = false, .image = {}, .mip_level = level, .downscale = 1U,
                 .detail = "DDS preview allocation failed"};
-    }
-    for (std::uint32_t by = 0U; by < blocks_h; ++by) {
-        decode_block_row(base, d, width, by, strip.data());
-        for (std::uint32_t r = 0U; r < 4U; ++r) {
-            const auto y = by * 4U + r;
-            if (y >= height) break;
-            std::memcpy(result.image.rgba8.data() + static_cast<std::size_t>(y) * width * 4U,
-                        strip.data() + static_cast<std::size_t>(r) * width * 4U,
-                        static_cast<std::size_t>(width) * 4U);
-        }
     }
     result.ok = result.image.available();
     result.detail = result.ok ? std::string_view{} : std::string_view{"DDS output failed validation"};

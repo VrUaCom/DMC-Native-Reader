@@ -123,6 +123,7 @@ EXPECTED_CTESTS = (
     "preflight",
     "about",
     "file_map",
+    "work_pool",
     "mcp",
     "video",
     "view_benchmark",

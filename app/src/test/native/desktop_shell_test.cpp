@@ -9,6 +9,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <future>
 #include <iostream>
 
 #if defined(DMC_NATIVE_READER_GPU)
@@ -16,6 +17,7 @@
 #include "gpu.h"
 #endif
 #include "../../main/cpp/desktop/app.h"
+#include "dmcresource/view_gpu.h"
 #include "../../main/cpp/desktop/png_io.h"
 
 using namespace dmc_desktop;
@@ -55,6 +57,8 @@ struct TestHost final : Host {
     fs::path data_dir() override { fs::create_directories(root / "data"); return root / "data"; }
     fs::path pictures_dir() override { return root / "pictures"; }
     const char* platform_name() const override { return "test"; }
+    bool draws_aside() const override { return aside; }
+    bool aside{};
 
     fs::path root, saved, folder_answer;
     std::optional<fs::path> forced_save;
@@ -470,6 +474,59 @@ std::vector<std::uint8_t> make_volume(const std::vector<std::pair<std::string, s
 }
 
 // Files inside an NBZ volume: listed, found by typing, opened with what comes with them; the volume stays as it was.
+// A frame that takes long: the window goes on, and the picture comes with a later tick.
+void slow_frame(const fs::path& root) {
+    write(root / "one.mod", make_mod());
+    TestHost host{root};
+    host.aside = true;
+    App app(host, 1000, 700);
+    app.open(root / "one.mod");
+    const auto until_drawn = [&] { for (int i = 0; i < 400; ++i) app.tick(0.016F); };
+    until_drawn();
+    const auto picture = [&] {
+        std::uint64_t sum = 0;
+        for (int y = 200; y < 500; ++y)
+            for (int x = 300; x < 700; ++x) sum = sum * 31U + app.canvas().data()[y * app.canvas().width() + x];
+        return sum;
+    };
+    const auto before = picture();
+    // A graphics chip that thinks for as long as it is told to, then draws as the one there is.
+    struct Slow final : dmcresource::GpuViewBackend {
+        bool draw(const dmcresource::GpuViewFrame& frame, dmcresource::RgbaImage& image) override {
+            if (slow.exchange(false)) {
+                held.set_value();
+                let_go.get_future().wait();
+            }
+            return own != nullptr && own->draw(frame, image);
+        }
+        std::string describe() override { return "slow"; }
+        dmcresource::GpuViewBackend* own = dmcresource::gpu_view_backend();
+        std::atomic<bool> slow{true};
+        std::promise<void> held, let_go;
+    } chip;
+    dmcresource::set_gpu_view_backend(&chip);
+    app.wheel(500, 350, 3.0F);
+    app.tick(0.016F);
+    chip.held.get_future().wait();
+    const int shown = host.frames;
+    for (int i = 0; i < 5; ++i) {
+        app.mouse_moved(200 + i * 60, 10);  // over the buttons: they answer
+        app.tick(0.016F);
+    }
+    assert(host.frames >= shown + 5 && picture() == before);
+    chip.let_go.set_value();
+    until_drawn();
+    dmcresource::set_gpu_view_backend(chip.own);
+    until_drawn();
+    assert(picture() != before);
+    // Another file while a frame is on its way: nothing of the old one comes after it.
+    app.wheel(500, 350, -3.0F);
+    app.tick(0.016F);
+    app.open(root / "one.mod");
+    until_drawn();
+    assert(app.has_session() && picture() == before);
+}
+
 void volumes(const fs::path& root) {
     const auto model = make_mod();
     const fs::path volume = root / "nbz" / "DMC3-0.nbz";
@@ -737,6 +794,7 @@ int main(int argc, char** argv) {
     fs::create_directories(root / "made");
     made_files(root / "made");
     volumes(root / "made");
+    slow_frame(root / "made");
     if (argc > 1) {
         fs::remove_all(root / "game");
         fs::create_directories(root / "game");

@@ -3,6 +3,7 @@
 #include "dmcresource/game_material.h"
 #include "dmcresource/matrix_ops.h"
 #include "dmcresource/view_gpu.h"
+#include "dmcresource/work_pool.h"
 #include "dmcresource/raster_card.h"
 
 #include <algorithm>
@@ -13,7 +14,6 @@
 #include <memory>
 #include <type_traits>
 #include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <cmath>
 #include <cstddef>
@@ -37,14 +37,20 @@ float edge(const P2& a, const P2& b, float x, float y) {
 // body joint 9 of the sword state-2 record, is on -X of a model facing +Z)
 // while this camera looks down +Z with +X to the right, so X is mirrored
 // first; without it every model and stage showed as its mirror image.
-P3 rotate(const Vec3& world, float yaw, float pitch) {
+// A view turns thousands of points by the same two angles.
+struct Turn final {
+    float cy, sy, cp, sp;
+    Turn(float yaw, float pitch) noexcept
+        : cy(std::cos(yaw)), sy(std::sin(yaw)), cp(std::cos(pitch)), sp(std::sin(pitch)) {}
+};
+P3 rotate(const Vec3& world, const Turn& turn) {
     const Vec3 v{-world.x, world.y, world.z};
-    const float cy = std::cos(yaw), sy = std::sin(yaw);
-    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    const float cy = turn.cy, sy = turn.sy, cp = turn.cp, sp = turn.sp;
     const float x1 = cy * v.x + sy * v.z;
     const float z1 = -sy * v.x + cy * v.z;
     return {x1, cp * v.y - sp * z1, sp * v.y + cp * z1};
 }
+P3 rotate(const Vec3& world, float yaw, float pitch) { return rotate(world, Turn{yaw, pitch}); }
 
 // Mesh-centered pinhole camera framing, factored out of render_view so
 // project_hierarchy_points() can reproduce the exact same screen position for
@@ -106,11 +112,11 @@ CameraFrame compute_camera_frame(std::span<const Vec3> vertices, int width, int 
     return frame;
 }
 
-P2 project_in_frame(const CameraFrame& frame, const Vec3& world, float yaw, float pitch,
+P2 project_in_frame(const CameraFrame& frame, const Vec3& world, const Turn& turn,
                     float zoom, int width, int height) {
     const Vec3 local{
         world.x - frame.center.x, world.y - frame.center.y, world.z - frame.center.z};
-    const auto r = rotate(local, yaw, pitch);
+    const auto r = rotate(local, turn);
     const float z_cam = r.z + frame.camera_distance;
     const float inv_z = 1.0F / std::max(z_cam, 1.0e-3F);
     const Vec3 c = roll_camera(frame, r.x - frame.pan_x, r.y - frame.pan_y, r.z);
@@ -118,6 +124,12 @@ P2 project_in_frame(const CameraFrame& frame, const Vec3& world, float yaw, floa
            static_cast<float>(height) * 0.5F + frame.principal_y - zoom * frame.focal_px * c.y * inv_z,
            r.z};
 }
+P2 project_in_frame(const CameraFrame& frame, const Vec3& world, float yaw, float pitch,
+                    float zoom, int width, int height) {
+    return project_in_frame(frame, world, Turn{yaw, pitch}, zoom, width, height);
+}
+// Fewer points than this are not worth another thread.
+constexpr std::size_t kLeastVertices = 2048U;
 
 // The camera of a view: framed on the rest pose (or the mesh), then moved by
 // the follow shift and the gesture pan. A fly camera keeps the framing's
@@ -727,12 +739,15 @@ constexpr float kNormalLessLight = 0.9F;
 // Light: two-sided, from the camera, up-left.
 [[nodiscard]] std::vector<float> vertex_light(const std::vector<Vec3>& normals, float yaw, float pitch) {
     std::vector<float> out(normals.size(), kNormalLessLight);
-    for (std::size_t v = 0U; v < normals.size(); ++v) {
-        const auto& a = normals[v];
-        if (a.x == 0.0F && a.y == 0.0F && a.z == 0.0F) continue;
-        const auto r = rotate(a, yaw, pitch);
-        out[v] = std::fabs(r.x * kLightX + r.y * kLightY + r.z * kLightZ);
-    }
+    const Turn turn{yaw, pitch};
+    work::ranges(normals.size(), kLeastVertices, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t v = begin; v < end; ++v) {
+            const auto& a = normals[v];
+            if (a.x == 0.0F && a.y == 0.0F && a.z == 0.0F) continue;
+            const auto r = rotate(a, turn);
+            out[v] = std::fabs(r.x * kLightX + r.y * kLightY + r.z * kLightZ);
+        }
+    });
     return out;
 }
 
@@ -829,6 +844,7 @@ struct RoomTri {
     bool translucent{};
     bool colored{};
     std::uint8_t blend{};  // 2 additive, 3 subtractive (vertex blend channel); 0 alpha / opaque
+    bool solid{};  // no texel of it lets anything through
 };
 
 struct RoomFrame {
@@ -836,15 +852,22 @@ struct RoomFrame {
     std::vector<RoomTri> translucent;  // back to front
 };
 
+// std::floor without the call it is on the oldest processors of a platform.
+[[nodiscard]] inline float floor_of(float x) noexcept {
+    if (!(std::fabs(x) < 8388608.0F)) return std::floor(x);  // whole already
+    const auto whole = static_cast<float>(static_cast<std::int32_t>(x));
+    return whole > x ? whole - 1.0F : whole;
+}
+
 // Integer bilinear sample (8-bit weights, wrapping); rgba out 0..255.
 [[nodiscard]] inline bool sample_bilinear_fast(const ImagePreview& texture, float u, float v,
                                                int* rgba) noexcept {
     if (!std::isfinite(u) || !std::isfinite(v)) return false;
     const int w = static_cast<int>(texture.width);
     const int h = static_cast<int>(texture.height);
-    const float fx = (u - std::floor(u)) * static_cast<float>(w) - 0.5F;
-    const float fy = (v - std::floor(v)) * static_cast<float>(h) - 0.5F;
-    const float flx = std::floor(fx), fly = std::floor(fy);
+    const float fx = (u - floor_of(u)) * static_cast<float>(w) - 0.5F;
+    const float fy = (v - floor_of(v)) * static_cast<float>(h) - 0.5F;
+    const float flx = floor_of(fx), fly = floor_of(fy);
     const int wx = static_cast<int>((fx - flx) * 256.0F);
     const int wy = static_cast<int>((fy - fly) * 256.0F);
     int x0 = static_cast<int>(flx), y0 = static_cast<int>(fly);
@@ -902,6 +925,36 @@ std::atomic<bool> g_game_lights{true};
     return view.room_colours != nullptr && view.room_colours->size() == own.size() ? *view.room_colours : own;
 }
 
+GpuRoomKey room_key(const ViewState& view);
+
+// The alpha from which a texel of a soft texture hides what is behind it, and
+// the one below which a texel of any other is a hole.
+constexpr int kOpaqueTexel = 240, kCutTexel = 32;
+
+// The lowest alpha in each of the room's textures; kept while the room is the
+// same one (room_key, as the GPU backends know it).
+[[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> lowest_alphas(const ViewState& view) {
+    static std::mutex lock;
+    static GpuRoomKey known;
+    static std::shared_ptr<const std::vector<std::uint8_t>> kept;
+    auto key = room_key(view);
+    key.colours = {};  // a light is no texture
+    const std::lock_guard guard{lock};
+    if (kept != nullptr && known == key) return kept;
+    auto made = std::make_shared<std::vector<std::uint8_t>>(key.texture_count, std::uint8_t{0U});
+    work::ranges(key.texture_count, 1U, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+            const auto& texture = (*view.room_textures)[i];
+            std::uint8_t lowest = texture.available() ? 255U : 0U;
+            for (std::size_t at = 3U; lowest != 0U && at < texture.rgba8.size(); at += 4U) lowest = std::min(lowest, texture.rgba8[at]);
+            (*made)[i] = lowest;
+        }
+    });
+    known = key;
+    kept = made;
+    return made;
+}
+
 [[nodiscard]] RoomFrame prepare_room(const ViewState& view, const CameraFrame& frame, float zoom, int width,
                                      int height) {
     RoomFrame out;
@@ -930,10 +983,11 @@ std::atomic<bool> g_game_lights{true};
     };
     // Every room vertex into camera space once.
     std::vector<Cv> cam(rm.vertices.size());
-    for (std::size_t i = 0U; i < rm.vertices.size(); ++i) {
+    const Turn turn{view.yaw_radians, view.pitch_radians};
+    work::ranges(rm.vertices.size(), kLeastVertices, [&](std::size_t begin, std::size_t end) {
+    for (std::size_t i = begin; i < end; ++i) {
         const auto w = room_place(view, rm.vertices[i]);
-        const auto r = rotate({w.x - frame.center.x, w.y - frame.center.y, w.z - frame.center.z},
-                              view.yaw_radians, view.pitch_radians);
+        const auto r = rotate({w.x - frame.center.x, w.y - frame.center.y, w.z - frame.center.z}, turn);
         const Vec3 rc = roll_camera(frame, r.x - frame.pan_x, r.y - frame.pan_y, r.z + cd);
         Cv c{rc.x, rc.y, rc.z, 0.0F, 0.0F, 128.0F, 128.0F, 128.0F, 128.0F};
         if (uv) {
@@ -948,6 +1002,7 @@ std::atomic<bool> g_game_lights{true};
         }
         cam[i] = c;
     }
+    });
     const auto mix = [](const Cv& a, const Cv& b, float t) {
         const auto l = [t](float p, float q) { return p + (q - p) * t; };
         return Cv{l(a.x, b.x), l(a.y, b.y), l(a.z, b.z), l(a.u, b.u), l(a.v, b.v),
@@ -955,6 +1010,10 @@ std::atomic<bool> g_game_lights{true};
     };
 
     out.opaque.reserve(rm.indices.size() / 3U);
+    const auto lowest = lowest_alphas(view);
+    const auto finite_uv = [](const RoomTri& tri) {
+        return std::isfinite(tri.a.uz + tri.b.uz + tri.c.uz) && std::isfinite(tri.a.vz + tri.b.vz + tri.c.vz);
+    };
     Cv clipped[4];
     for (std::size_t t = 0U; t + 2U < rm.indices.size(); t += 3U) {
         const std::uint32_t idx[3] = {rm.indices[t], rm.indices[t + 1U], rm.indices[t + 2U]};
@@ -978,7 +1037,7 @@ std::atomic<bool> g_game_lights{true};
             const Vec3 n{rm.normal0[idx[0]].x + rm.normal0[idx[1]].x + rm.normal0[idx[2]].x,
                          rm.normal0[idx[0]].y + rm.normal0[idx[1]].y + rm.normal0[idx[2]].y,
                          rm.normal0[idx[0]].z + rm.normal0[idx[1]].z + rm.normal0[idx[2]].z};
-            const auto nr = rotate(room_turn(view, n), view.yaw_radians, view.pitch_radians);
+            const auto nr = rotate(room_turn(view, n), turn);
             const float nl = std::sqrt(nr.x * nr.x + nr.y * nr.y + nr.z * nr.z);
             const float pl = std::sqrt(poly[0].x * poly[0].x + poly[0].y * poly[0].y + poly[0].z * poly[0].z);
             if (nl > 0.0F && pl > 0.0F) {
@@ -1041,7 +1100,9 @@ std::atomic<bool> g_game_lights{true};
         }
         for (int k = 1; k + 1 < count; ++k) {
             RoomTri tri{s[0], s[k], s[k + 1], texture, light, nearest, translucent || blended,
-                        colored && !neutral, static_cast<std::uint8_t>(blended ? blend_mode : 0U)};
+                        colored && !neutral, static_cast<std::uint8_t>(blended ? blend_mode : 0U), false};
+            tri.solid = !blended && finite_uv(tri) &&
+                (texture == nullptr || (!neutral && (*lowest)[(*view.room_texture_slots)[t / 3U]] >= (translucent ? kOpaqueTexel : kCutTexel)));
             if (blended) {
                 // Light shafts add to what is behind them and never hide it.
                 out.translucent.push_back(tri);
@@ -1063,8 +1124,27 @@ std::atomic<bool> g_game_lights{true};
 
 // One room triangle inside rows [row_begin, row_end). Opaque triangles write
 // depth; translucent ones blend their soft texels without writing it.
+// The farthest depth in kCell pixels of a row: a triangle that is all behind
+// it is not looked at pixel by pixel. Counted anew only after a change.
+constexpr int kCell = 16;
+struct RoomCell final {
+    float farthest{std::numeric_limits<float>::infinity()};
+    bool changed{true};
+};
+
+// The solid triangle in front at each pixel of a band, and where in it: what
+// is hidden later is never textured or lit, only what stays is.
+struct RoomFront final {
+    static constexpr std::uint32_t kNone = 0xFFFFFFFFU;
+    struct Place final { float w0, w1, w2; };
+    std::vector<std::uint32_t> triangle;
+    std::vector<Place> place;
+    std::size_t first{};  // the band's first pixel in the picture
+};
+
 void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float cd, int row_begin, int row_end,
-                 RgbaImage& image, std::vector<float>& depth) {
+                 RgbaImage& image, std::vector<float>& depth, std::vector<RoomCell>& cells,
+                 RoomFront* front = nullptr, std::uint32_t number = 0U) {
     const RoomSv& a = tri.a;
     const RoomSv& b = tri.b;
     const RoomSv& c = tri.c;
@@ -1079,6 +1159,8 @@ void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float c
     if (bx0 > bx1) return;
     const float inv_area = 1.0F / area;
     const float light = tri.light;
+    // No point of it is nearer than its nearest corner; a little room for rounding.
+    const float ahead = tri.nearest * 0.999F - cd;
     // The normalised barycentrics are linear in the pixel centre:
     // w_i(x, y) = ax_i * x + ay_i * y + k_i.
     const auto coeffs = [&](const P2& p, const P2& q, float* ax, float* ay, float* k) {
@@ -1116,7 +1198,26 @@ void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float c
         float w1 = row[1][0] * px + row[1][1];
         float w2 = row[2][0] * px + row[2][1];
         const auto rowbase = static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width);
+        auto* const row_cells = cells.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>((image.width + kCell - 1) / kCell);
         for (int x = x0; x <= x1; ++x, w0 += ax0, w1 += ax1, w2 += ax2) {
+            if (x % kCell == 0 || x == x0) {
+                auto& cell = row_cells[x / kCell];
+                if (cell.changed) {
+                    const auto* const from = depth.data() + rowbase + static_cast<std::size_t>(x / kCell * kCell);
+                    cell.farthest = *std::max_element(from, from + std::min(kCell, image.width - x / kCell * kCell));
+                    cell.changed = false;
+                }
+                if (ahead >= cell.farthest) {
+                    // All of it is behind: only the weights go on, added up as before.
+                    const int last = std::min(x1, x / kCell * kCell + kCell - 1);
+                    for (; x < last; ++x) {
+                        w0 += ax0;
+                        w1 += ax1;
+                        w2 += ax2;
+                    }
+                    continue;
+                }
+            }
             if (w0 < 0.0F || w1 < 0.0F || w2 < 0.0F) continue;
             const float iz = w0 * a.iz + w1 * b.iz + w2 * c.iz;
             if (!(iz > 0.0F)) continue;
@@ -1124,6 +1225,15 @@ void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float c
             const float dz = zc - cd;
             const auto pi = rowbase + static_cast<std::size_t>(x);
             if (dz >= depth[pi]) continue;
+            if (front != nullptr) {
+                if (tri.solid) {
+                    front->triangle[pi - front->first] = number;
+                    front->place[pi - front->first] = {w0, w1, w2};
+                    depth[pi] = dz;
+                    row_cells[x / kCell].changed = true;
+                    continue;
+                }
+            }
             const auto at = [&](float p, float q, float r) { return (w0 * p + w1 * q + w2 * r) * zc; };
             int texel[4] = {128, 128, 128, 255};
             if (tri.texture != nullptr) {
@@ -1141,9 +1251,9 @@ void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float c
                 }
             }
             if (texel[3] < 8) continue;
-            const bool opaque = tri.blend == 0U && (texel[3] >= 240 || !tri.translucent);
+            const bool opaque = tri.blend == 0U && (texel[3] >= kOpaqueTexel || !tri.translucent);
             if (opaque == translucent_pass) continue;
-            if (!tri.translucent && texel[3] < 32) continue;  // alpha-tested cut-outs
+            if (!tri.translucent && texel[3] < kCutTexel) continue;  // alpha-tested cut-outs
             float cr = static_cast<float>(texel[0]), cg = static_cast<float>(texel[1]), cb = static_cast<float>(texel[2]);
             if (tri.colored) {
                 // PS2 modulate: texel x vertex colour / 0x80.
@@ -1181,11 +1291,47 @@ void raster_room(const RoomTri& tri, bool translucent_pass, bool smooth, float c
                 continue;
             }
             depth[pi] = dz;
+            row_cells[x / kCell].changed = true;
+            if (front != nullptr) front->triangle[pi - front->first] = RoomFront::kNone;
             image.pixels[o + 0U] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(cr * light), 0, 255));
             image.pixels[o + 1U] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(cg * light), 0, 255));
             image.pixels[o + 2U] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(cb * light), 0, 255));
             image.pixels[o + 3U] = 255U;
         }
+    }
+}
+
+// The texture and light of the solid pixels that stayed in front, as raster_room has them.
+void paint_front(const RoomFront& front, const std::vector<RoomTri>& triangles, bool smooth, RgbaImage& image) {
+    for (std::size_t i = 0U; i < front.triangle.size(); ++i) {
+        if (front.triangle[i] == RoomFront::kNone) continue;
+        const RoomTri& tri = triangles[front.triangle[i]];
+        const auto& [w0, w1, w2] = front.place[i];
+        const RoomSv& a = tri.a;
+        const RoomSv& b = tri.b;
+        const RoomSv& c = tri.c;
+        const float zc = 1.0F / (w0 * a.iz + w1 * b.iz + w2 * c.iz);
+        const auto at = [&](float p, float q, float r) { return (w0 * p + w1 * q + w2 * r) * zc; };
+        int texel[4] = {128, 128, 128, 255};
+        if (tri.texture != nullptr) {
+            const float u = at(a.uz, b.uz, c.uz), v = at(a.vz, b.vz, c.vz);
+            if (smooth) {
+                (void)sample_bilinear_fast(*tri.texture, u, v, texel);
+            } else {
+                std::uint8_t t[4] = {128U, 128U, 128U, 255U};
+                (void)sample_texture(*tri.texture, u, v, &t[0], &t[1], &t[2], &t[3]);
+                for (int k = 0; k < 3; ++k) texel[k] = t[k];
+            }
+        }
+        float colour[3] = {static_cast<float>(texel[0]), static_cast<float>(texel[1]), static_cast<float>(texel[2])};
+        if (tri.colored) {
+            colour[0] *= at(a.rz, b.rz, c.rz) * (1.0F / 128.0F);
+            colour[1] *= at(a.gz, b.gz, c.gz) * (1.0F / 128.0F);
+            colour[2] *= at(a.bz, b.bz, c.bz) * (1.0F / 128.0F);
+        }
+        auto* const out = &image.pixels[(front.first + i) * 4U];
+        for (int k = 0; k < 3; ++k) out[k] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(colour[k] * tri.light), 0, 255));
+        out[3] = 255U;
     }
 }
 
@@ -1636,34 +1782,34 @@ void draw_overlays(const OverlayPen& pen, const HierarchyOverlay* hierarchy) {
     }
 }
 
-// Runs band(row_begin, row_end) over the image rows on several cores (row
-// chunks handed out in order; every pixel belongs to exactly one band, so
-// the result is the same as a single-threaded pass).
+// Runs band(row_begin, row_end) over the image rows on the machine's cores
+// (every pixel belongs to exactly one band, so the result is the same as a
+// single-threaded pass).
+constexpr int kBandRows = 32;
 template <class Band>
 void for_row_bands(int height, Band&& band) {
-    constexpr int kRows = 32;
-    const int chunks = (height + kRows - 1) / kRows;
-    const unsigned hardware = std::thread::hardware_concurrency();
-    const int threads = std::min(chunks, std::clamp(hardware == 0U ? 2 : static_cast<int>(hardware), 1, 8));
-    if (threads <= 1) {
-        band(0, height);
-        return;
+    work::each((height + kBandRows - 1) / kBandRows,
+               [&](int chunk) { band(chunk * kBandRows, std::min(height, (chunk + 1) * kBandRows)); });
+}
+
+// visit(band) for each band that the rows [low, high] touch.
+template <class Visit>
+void bands_of(float low, float high, int height, Visit&& visit) {
+    if (!(high >= 0.0F) || !(low < static_cast<float>(height))) return;
+    const int last = static_cast<int>(std::min(high, static_cast<float>(height - 1))) / kBandRows;
+    for (int band = static_cast<int>(std::max(low, 0.0F)) / kBandRows; band <= last; ++band) visit(static_cast<std::size_t>(band));
+}
+
+// The room's triangles by the band of rows they touch, in their own order: a
+// band looks at its own and not at every triangle of the room.
+[[nodiscard]] std::vector<std::vector<std::uint32_t>> by_band(const std::vector<RoomTri>& triangles, int height) {
+    std::vector<std::vector<std::uint32_t>> out(static_cast<std::size_t>((height + kBandRows - 1) / kBandRows));
+    for (std::size_t i = 0U; i < triangles.size(); ++i) {
+        const auto& t = triangles[i];
+        bands_of(std::floor(std::min({t.a.y, t.b.y, t.c.y})), std::ceil(std::max({t.a.y, t.b.y, t.c.y})), height,
+                 [&](std::size_t band) { out[band].push_back(static_cast<std::uint32_t>(i)); });
     }
-    std::atomic<int> next{0};
-    const auto work = [&] {
-        for (int chunk = next.fetch_add(1); chunk < chunks; chunk = next.fetch_add(1)) {
-            band(chunk * kRows, std::min(height, (chunk + 1) * kRows));
-        }
-    };
-    std::vector<std::thread> pool;
-    pool.reserve(static_cast<std::size_t>(threads - 1));
-    try {
-        for (int i = 1; i < threads; ++i) pool.emplace_back(work);
-    } catch (...) {
-        // No more threads: the ones started and this one finish the work.
-    }
-    work();
-    for (auto& thread : pool) thread.join();
+    return out;
 }
 
 }  // namespace
@@ -1712,8 +1858,9 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
     const float zoom = std::clamp(view.zoom, 0.05F, 64.0F);
     const float radius = frame.radius;
 
+    const Turn turn{view.yaw_radians, view.pitch_radians};
     const auto project = [&](const Vec3& world) -> P2 {
-        return project_in_frame(frame, world, view.yaw_radians, view.pitch_radians, zoom,
+        return project_in_frame(frame, world, turn, zoom,
                                 image.width, image.height);
     };
 
@@ -1724,11 +1871,10 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
         pen.line3(a, b, r, g, bl, alpha, line_px, cap_background);
     };
 
-    std::vector<P2> p;
-    p.reserve(mesh.vertices.size());
-    for (const auto& v : mesh.vertices) {
-        p.push_back(project(v));
-    }
+    std::vector<P2> p(mesh.vertices.size());
+    work::ranges(p.size(), kLeastVertices, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t v = begin; v < end; ++v) p[v] = project(mesh.vertices[v]);
+    });
 
     const bool textured = textures != nullptr && triangle_texture_slots != nullptr &&
         mesh.has_uv0() && mesh.indices.size() % 3U == 0U &&
@@ -1860,7 +2006,7 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
         ModelVertex out;
         const auto& w = mesh.vertices[i];
         const Vec3 local{w.x - frame.center.x, w.y - frame.center.y, w.z - frame.center.z};
-        const auto r = rotate(local, view.yaw_radians, view.pitch_radians);
+        const auto r = rotate(local, turn);
         out.cam = roll_camera(frame, r.x - frame.pan_x, r.y - frame.pan_y, r.z + cd);
         out.s = p[i];
         if (mesh.has_uv0()) {
@@ -1889,8 +2035,25 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
     };
 
     // The model's triangles inside rows [row_begin, row_end).
+    // Every vertex once, and the triangles by the band of rows they touch.
+    std::vector<ModelVertex> posed(view.wireframe ? 0U : mesh.vertices.size());
+    work::ranges(posed.size(), kLeastVertices / 2U, [&](std::size_t begin, std::size_t end) {
+        for (std::size_t v = begin; v < end; ++v) posed[v] = model_vertex(static_cast<std::uint32_t>(v));
+    });
+    std::vector<std::vector<std::uint32_t>> model_rows(static_cast<std::size_t>((image.height + kBandRows - 1) / kBandRows));
+    for (std::size_t t = 0U; !view.wireframe && t + 2U < mesh.indices.size(); t += 3U) {
+        const auto ia = mesh.indices[t], ib = mesh.indices[t + 1U], ic = mesh.indices[t + 2U];
+        if (ia >= p.size() || ib >= p.size() || ic >= p.size()) continue;
+        float low = 0.0F, high = static_cast<float>(image.height);
+        // One that reaches the near plane is cut there: it can be in any row.
+        if (!behind_near(p[ia]) && !behind_near(p[ib]) && !behind_near(p[ic])) {
+            low = std::floor(std::min({p[ia].y, p[ib].y, p[ic].y}));
+            high = std::ceil(std::max({p[ia].y, p[ib].y, p[ic].y}));
+        }
+        bands_of(low, high, image.height, [&](std::size_t band) { model_rows[band].push_back(static_cast<std::uint32_t>(t)); });
+    }
     const auto model_band = [&](int row_begin, int row_end) {
-        for (std::size_t t = 0U; t + 2U < mesh.indices.size(); t += 3U) {
+        for (const std::size_t t : model_rows[static_cast<std::size_t>(row_begin / kBandRows)]) {
             const auto ia = mesh.indices[t + 0U];
             const auto ib = mesh.indices[t + 1U];
             const auto ic = mesh.indices[t + 2U];
@@ -1935,7 +2098,7 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
             ModelVertex poly[4];
             int count = 0;
             {
-                const ModelVertex in[3] = {model_vertex(ia), model_vertex(ib), model_vertex(ic)};
+                const ModelVertex in[3] = {posed[ia], posed[ib], posed[ic]};
                 for (int k = 0; k < 3; ++k) {
                     const auto& a = in[k];
                     const auto& b = in[(k + 1) % 3];
@@ -1960,10 +2123,24 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
                 const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x, b.x, c.x}))));
                 const int x1 = std::min(image.width - 1, static_cast<int>(std::ceil(std::max({a.x, b.x, c.x}))));
 
+                // Where a row meets the triangle, with room to spare: the test
+                // of each pixel below stays the exact one.
+                const auto reach = [&](const P2& from, const P2& to, float py, float* lo, float* hi) {
+                    const float rise = (to.y - from.y) / area;
+                    if (std::fabs(rise) < 1.0e-6F) return;
+                    const float at = from.x + (py - from.y) * ((to.x - from.x) / (to.y - from.y));
+                    if (rise > 0.0F) *lo = std::max(*lo, at - 2.0F - std::fabs(at) * 1.0e-4F);
+                    else *hi = std::min(*hi, at + 2.0F + std::fabs(at) * 1.0e-4F);
+                };
                 for (int y = y0; y <= y1; ++y) {
-                    for (int x = x0; x <= x1; ++x) {
+                    const float py = static_cast<float>(y) + 0.5F;
+                    float lo = static_cast<float>(x0), hi = static_cast<float>(x1);
+                    reach(b, c, py, &lo, &hi);
+                    reach(c, a, py, &lo, &hi);
+                    reach(a, b, py, &lo, &hi);
+                    if (!(lo <= hi)) continue;
+                    for (int x = static_cast<int>(lo), end = static_cast<int>(hi); x <= end; ++x) {
                         const float px = static_cast<float>(x) + 0.5F;
-                        const float py = static_cast<float>(y) + 0.5F;
                         const float w0 = edge(b, c, px, py) / area;
                         const float w1 = edge(c, a, px, py) / area;
                         const float w2 = edge(a, b, px, py) / area;
@@ -2077,17 +2254,36 @@ RgbaImage render_view_software(const Mesh& mesh, int width, int height,
     } else {
         // Per band: opaque room (front to back), floor, model, soft room
         // texels (back to front), then the shadow footprint.
+        const auto opaque_rows = by_band(room_frame.opaque, image.height), soft_rows = by_band(room_frame.translucent, image.height);
+        std::vector<RoomCell> cells(room ? static_cast<std::size_t>(image.height) * static_cast<std::size_t>((image.width + kCell - 1) / kCell) : 0U);
         for_row_bands(image.height, [&](int row_begin, int row_end) {
-            for (const auto& tri : room_frame.opaque) {
-                raster_room(tri, false, smooth_room, cd, row_begin, row_end, image, depth);
+            const auto band = static_cast<std::size_t>(row_begin / kBandRows);
+            if (!opaque_rows[band].empty()) {
+                // Kept by the thread from band to band.
+                static thread_local RoomFront kept;
+                RoomFront& front = kept;
+                const auto across = static_cast<std::size_t>(image.width);
+                front.first = static_cast<std::size_t>(row_begin) * across;
+                front.triangle.assign(static_cast<std::size_t>(row_end - row_begin) * across, RoomFront::kNone);
+                front.place.resize(front.triangle.size());
+                for (const auto i : opaque_rows[band]) {
+                    raster_room(room_frame.opaque[i], false, smooth_room, cd, row_begin, row_end, image, depth, cells, &front, i);
+                }
+                paint_front(front, room_frame.opaque, smooth_room, image);
             }
             if (floor && !room) {
                 fill(floor_quad[0], floor_quad[1], floor_quad[2], row_begin, row_end, floor_pixel);
                 fill(floor_quad[0], floor_quad[2], floor_quad[3], row_begin, row_end, floor_pixel);
             }
             model_band(row_begin, row_end);
-            for (const auto& tri : room_frame.translucent) {
-                raster_room(tri, true, smooth_room, cd, row_begin, row_end, image, depth);
+            // The model and the floor are in the depth now: the cells start anew.
+            if (!soft_rows[band].empty()) {
+                const auto across = static_cast<std::size_t>((image.width + kCell - 1) / kCell);
+                std::fill(cells.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(row_begin) * across),
+                          cells.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(row_end) * across), RoomCell{});
+            }
+            for (const auto i : soft_rows[band]) {
+                raster_room(room_frame.translucent[i], true, smooth_room, cd, row_begin, row_end, image, depth, cells);
             }
             for (std::size_t t = 0U; t + 2U < shadow.size(); t += 3U) {
                 fill(shadow[t], shadow[t + 1U], shadow[t + 2U], row_begin, row_end, shadow_pixel);
@@ -2359,33 +2555,36 @@ GpuGeometry build_model_geometry(const Mesh& mesh, const ViewState& view,
                           [](const Bucket& b) { return b.batch.kind == GpuBatchKind::model; });
     std::size_t total = 0U;
     for (const auto& b : buckets) total += b.triangles.size() * 3U;
-    out.vertices.reserve(total);
+    out.vertices.resize(total);
+    std::size_t first = 0U;
     for (auto& b : buckets) {
-        b.batch.first = static_cast<std::uint32_t>(out.vertices.size());
-        for (const auto t : b.triangles) {
-            for (std::size_t k = 0U; k < 3U; ++k) {
-                const auto i = mesh.indices[t + k];
-                GpuVertex v;
-                v.x = mesh.vertices[i].x;
-                v.y = mesh.vertices[i].y;
-                v.z = mesh.vertices[i].z;
-                if (uv) {
-                    v.u = mesh.uv0[i].u;
-                    v.v = mesh.uv0[i].v;
+        b.batch.first = static_cast<std::uint32_t>(first);
+        b.batch.count = static_cast<std::uint32_t>(b.triangles.size() * 3U);
+        work::ranges(b.triangles.size(), kLeastVertices, [&](std::size_t begin, std::size_t end) {
+            for (std::size_t n_th = begin; n_th < end; ++n_th) {
+                for (std::size_t k = 0U; k < 3U; ++k) {
+                    const auto i = mesh.indices[b.triangles[n_th] + k];
+                    GpuVertex& v = out.vertices[first + n_th * 3U + k];
+                    v.x = mesh.vertices[i].x;
+                    v.y = mesh.vertices[i].y;
+                    v.z = mesh.vertices[i].z;
+                    if (uv) {
+                        v.u = mesh.uv0[i].u;
+                        v.v = mesh.uv0[i].v;
+                    }
+                    if (colored) v.rgba = mesh.color0[i];
+                    v.light = lights.empty() ? 0.0F : lights[i];
+                    if (!normals.empty()) {
+                        const auto& nm = normals[i];
+                        const bool none = nm.x == 0.0F && nm.y == 0.0F && nm.z == 0.0F;
+                        v.nx = none ? normal_less.x : nm.x;
+                        v.ny = none ? normal_less.y : nm.y;
+                        v.nz = none ? normal_less.z : nm.z;
+                    }
                 }
-                if (colored) v.rgba = mesh.color0[i];
-                v.light = lights.empty() ? 0.0F : lights[i];
-                if (!normals.empty()) {
-                    const auto& nm = normals[i];
-                    const bool none = nm.x == 0.0F && nm.y == 0.0F && nm.z == 0.0F;
-                    v.nx = none ? normal_less.x : nm.x;
-                    v.ny = none ? normal_less.y : nm.y;
-                    v.nz = none ? normal_less.z : nm.z;
-                }
-                out.vertices.push_back(v);
             }
-        }
-        b.batch.count = static_cast<std::uint32_t>(out.vertices.size()) - b.batch.first;
+        });
+        first += b.triangles.size() * 3U;
         out.batches.push_back(b.batch);
     }
     return out;
@@ -2605,14 +2804,23 @@ GpuViewFrame build_gpu_frame(const Mesh& mesh, int width, int height, const View
     }
 
     float far_z = frame.camera_distance + frame.radius;
-    for (const auto& v : mesh.vertices) far_z = std::max(far_z, camera_z(out.model_view, v));
+    const auto reach = [&far_z](const auto& matrix, const std::vector<Vec3>& vertices) {
+        std::mutex lock;
+        work::ranges(vertices.size(), kLeastVertices * 4U, [&](std::size_t begin, std::size_t end) {
+            float farthest = -std::numeric_limits<float>::infinity();
+            for (std::size_t v = begin; v < end; ++v) farthest = std::max(farthest, camera_z(matrix, vertices[v]));
+            const std::lock_guard guard{lock};
+            far_z = std::max(far_z, farthest);
+        });
+    };
+    reach(out.model_view, mesh.vertices);
 
     out.room = view.room_mesh != nullptr && view.room_mesh->indices.size() >= 3U;
     if (out.room) {
         out.room_view = camera_matrix(frame, view, true);
         out.room_key = room_key(view);
         out.build_room = [&view] { return build_room_geometry(view); };
-        for (const auto& v : view.room_mesh->vertices) far_z = std::max(far_z, camera_z(out.room_view, v));
+        reach(out.room_view, view.room_mesh->vertices);
         if (view.room_time != 0.0F) {
             for (const auto& scroll : view.room_scrolls) {
                 bool seen = false;

@@ -344,6 +344,7 @@ void App::record_frame() {
         ++video_frames_;
     }
     // The recorded frame is also what the window shows.
+    painter_.forget();
     frame_ = {video_width_, video_height_, std::move(rgba)};
     frame_result_ = 1;
     if (!written || (video_limit_ > 0 && video_frames_ >= video_limit_)) toggle_recording();
@@ -390,6 +391,7 @@ int App::hitbox_view() const {
 // ---- The bar of view tools ------------------------------------------------------
 
 void App::build_tools() {
+    if (painter_.busy()) return;  // the ones there are
     tools_.clear();
     dmc_tool_facts facts{};
     facts.uv_view = has(kBitUvMapView);
@@ -1519,6 +1521,19 @@ void App::layout() {
 }
 
 void App::draw_view() {
+    if (session_ && !picture_ && frame_dirty_ && !recording_) ask_frame();
+    if (painter_.busy()) {
+        // The view stays as it is: what lies over it is asked of the session, which is at work.
+        half_drawn_ = true;
+        if (view_rect_ == view_drawn_) return;
+        canvas_.fill(view_rect_, kView);
+        canvas_.clip(view_rect_);
+        if (!frame_.rgba.empty()) canvas_.picture(view_rect_, frame_.width, frame_.height, frame_.rgba.data());
+        canvas_.unclip();
+        view_drawn_ = view_rect_;
+        return;
+    }
+    view_drawn_ = view_rect_;
     canvas_.fill(view_rect_, kView);
     canvas_.clip(view_rect_);
     if (!session_) {
@@ -1538,16 +1553,6 @@ void App::draw_view() {
                          static_cast<int>(std::lround(at[2])), static_cast<int>(std::lround(at[3]))},
                         picture_->width, picture_->height, picture_->rgba.data(), true);
     } else {
-        if (frame_dirty_ && !recording_) {
-            int width = 0, height = 0;
-            frame_size(&width, &height);
-            frame_.width = width;
-            frame_.height = height;
-            frame_.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
-            const dmc_view view = frame_view();
-            frame_result_ = dmc_render(session_.get(), width, height, &view, frame_.rgba.data(), frame_.rgba.size());
-            if (frame_result_ == 0) frame_.rgba.clear();
-        }
         if (!frame_.rgba.empty()) {
             canvas_.picture(recording_ ? fit(view_rect_, frame_.width, frame_.height) : view_rect_, frame_.width, frame_.height, frame_.rgba.data());
             draw_overlays();
@@ -1556,6 +1561,22 @@ void App::draw_view() {
         }
     }
     canvas_.unclip();
+}
+
+// A frame that is done at once is shown at once; for a longer one the window
+// does not wait, it comes with a later tick.
+void App::ask_frame() {
+    int width = 0, height = 0;
+    frame_size(&width, &height);
+    const bool aside = host_.draws_aside() && !draw_here_;
+    if (!aside) {
+        painter_.finish();
+    } else if (painter_.busy()) {
+        frame_wanted_ = true;
+        return;
+    }
+    painter_.ask(session_, width, height, frame_view());
+    (void)painter_.take(aside ? std::chrono::milliseconds{8} : std::chrono::hours{1}, &frame_.width, &frame_.height, &frame_.rgba, &frame_result_);
 }
 
 void App::draw_overlays() {
@@ -1623,7 +1644,7 @@ void App::draw_files() {
     constexpr int tile = 46;
     const int most = std::max(0, static_cast<int>(children_.size()) * tile - files_rect_.h);
     files_scroll_ = std::clamp(files_scroll_, 0, most);
-    int decoded = 0;
+    int decoded = painter_.busy() ? 4 : 0;  // a thumbnail waits for the session
     for (std::size_t i = static_cast<std::size_t>(files_scroll_ / tile); i < children_.size(); ++i) {
         const Rect r{files_rect_.x + 4, files_rect_.y + static_cast<int>(i) * tile - files_scroll_ + 2, files_rect_.w - 8, tile - 4};
         if (r.y >= files_rect_.y + files_rect_.h) break;
@@ -1718,7 +1739,9 @@ void App::draw_panel() {
 
     const Rect body{head.x, head.y + head.h, head.w, panel_rect_.h - head.h};
     canvas_.clip(body);
-    const std::vector<Row> rows = panel.build();
+    if (!painter_.busy() || panel_known_ != panel.title) panel_known_rows_ = panel.build();
+    panel_known_ = panel.title;
+    const std::vector<Row>& rows = panel_known_rows_;
     const auto tall = [this](const Row& row) {
         return row.kind == Row::Kind::Code ? std::max(120, std::min(panel_rect_.w - 24, 300)) : row.kind == Row::Kind::Picture ? 58 : row.kind == Row::Kind::Note ? 15 : row.kind == Row::Kind::Heading ? 26 : kRow + 2;
     };
@@ -2120,8 +2143,13 @@ bool App::choose(std::string_view label) {
 
 bool App::tick(float seconds) {
     seconds = std::clamp(seconds, 0.0F, 0.1F);
+    // Time standing still: the window's border is being dragged, and no other tick will come.
+    draw_here_ = seconds <= 0.0F;
+    if (draw_here_) painter_.finish();
+    const bool arrived = painter_.take(std::chrono::milliseconds{0}, &frame_.width, &frame_.height, &frame_.rgba, &frame_result_);
+    if (!painter_.busy() && std::exchange(half_drawn_, false)) dirty_ = true;
     const bool asked = frame_dirty_;  // from outside: something was changed, not only played
-    bool stepped = false;
+    bool stepped = arrived;
     if (message_left_ > 0.0F && (message_left_ -= seconds) <= 0.0F) {
         message_.clear();
         dirty_ = true;
@@ -2141,6 +2169,18 @@ bool App::tick(float seconds) {
             hold(drag_.start_x, drag_.start_y);
         }
     }
+    if (painter_.busy()) {
+        // The session is at work on a frame. The window goes on; the clocks wait for it.
+        painted_seconds_ += seconds;
+        frame_wanted_ = frame_wanted_ || frame_dirty_;
+        frame_dirty_ = false;
+        if (!dirty_ && !asked) return false;
+        dirty_ = false;
+        draw(true);
+        return true;
+    }
+    seconds = std::min(seconds + std::exchange(painted_seconds_, 0.0F), 0.1F);
+    if (std::exchange(frame_wanted_, false)) frame_dirty_ = stepped = true;
     if (spinning_ && session_) {
         spinning_ = dmc_spin_step(&view_, &spin_, seconds);
         frame_dirty_ = stepped = true;
@@ -2178,7 +2218,7 @@ bool App::tick(float seconds) {
         record_frame();
         dirty_ = true;
     }
-    if (!dirty_ && !frame_dirty_) return false;
+    if (!dirty_ && !frame_dirty_ && !arrived) return false;
     const bool whole = dirty_ || asked || !stepped;
     dirty_ = false;
     draw(whole);
