@@ -7,25 +7,7 @@ import struct, sys
 import numpy as np
 from scipy.spatial import ConvexHull
 
-def u32(b, o): return struct.unpack_from('<I', b, o)[0]
-
-def pac_slots(b):
-    assert b[:4] == b'PAC\0'
-    n = u32(b, 4); offs = [u32(b, 8 + 4 * i) for i in range(n)]
-    ends = sorted(set(offs + [len(b)]))
-    return [b[o:min(x for x in ends if x > o)] for o in offs]
-
-def build_pac(slots):
-    n = len(slots)
-    head = 8 + 4 * n
-    first = (head + 15) & ~15
-    out = bytearray(first)
-    out[0:4] = b'PAC\0'; struct.pack_into('<I', out, 4, n)
-    for i, s in enumerate(slots):
-        while len(out) % 16: out.append(0)
-        struct.pack_into('<I', out, 8 + 4 * i, len(out))
-        out += s
-    return bytes(out)
+from pac import build_pac, pac_slots, u32
 
 # ---------------------------------------------------------------- DXT5 ----
 def rgb565(c):

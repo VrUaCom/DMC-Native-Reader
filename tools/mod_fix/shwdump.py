@@ -1,5 +1,5 @@
 import struct,sys
-exec(open('ptxcheck.py').read().split('def mips')[0])
+from pac import pac_slots
 def dump(shw,label):
     print('==',label,len(shw),'bytes; header', shw[:0x20].hex(' '))
     n=shw[0x10]

@@ -1,13 +1,5 @@
 import struct, sys
-def u32(b,o): return struct.unpack_from('<I',b,o)[0]
-def pac_slots(b):
-    assert b[:4]==b'PAC\0'
-    n=u32(b,4); offs=[u32(b,8+4*i) for i in range(n)]
-    ends=sorted(set(offs+[len(b)]))
-    out=[]
-    for o in offs:
-        e=min(x for x in ends if x>o); out.append(b[o:e])
-    return out
+from pac import pac_slots, u32
 def mips(w,h):
     d=max(w,h); c=1
     while d>1: d//=2; c+=1

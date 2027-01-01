@@ -30,7 +30,8 @@ import struct
 import sys
 
 import numpy as np
-from fixmod import build_pac, pac_slots, shw_for
+from fixmod import shw_for
+from pac import build_pac, pac_slots
 from modwriter import Mesh, Mod, Obj, read_mod, transform_record, write_mod
 
 ROOT_JOINT = 14
