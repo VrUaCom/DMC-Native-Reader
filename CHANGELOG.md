@@ -2,6 +2,14 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## 2.2.0 — for testing
+
+- **A phone in a headset** (Android, *⋮ → In a headset…*): the scene through two lenses, a picture for each eye, the head as the camera, and with ARCore
+  the steps, too. Headset, distances, size of the world and sharpness are chosen before. The chip bends the picture for the lenses and takes the head's turn
+  once more as it goes to the glass (`spider/headset.h`). Not tried in a real headset yet; hands are not seen yet;
+- **Compare with another file**, in every shell, as `compare` on the command line and as `dmc_compare`: which files inside two copies differ and in what;
+- the file check knows a texture set that another tool rewrote by its pictures.
+
 ## 2.1.2 — for testing
 
 - Archives with effects open at once. Every record's picture was drawn while the file opened, for hundreds of them, whether anybody looked or not; now

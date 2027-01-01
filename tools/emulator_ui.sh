@@ -114,19 +114,18 @@ tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender
 $ADB shell input keyevent BACK; sleep 2; look after-blender
 # In a headset: across the whole glass, two round pictures, dark between them; Back takes it off.
 tap "Add or attach DMC resource"; look menu; tap "In a headset"; look headset; has "Headset: "; has "Size: life"
-tap "Size: life"; look headset-size; has "Size: twice life"; tap "Size: twice life"; tap "Size: a figure"; tap "Size: half"; look headset-again; has "Size: life"
-tap "PUT IT IN"; sleep 6; $ADB exec-out screencap -p > "$SHOTS/worn.png"
-if python3 - "$SHOTS/worn.png" <<'P'
-import sys
-try:
-    from PIL import Image
-except ImportError:
-    import subprocess
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=True)
-    from PIL import Image
-p = Image.open(sys.argv[1]).convert("RGB")
-w, h = p.size
-at = lambda x, y: sum(p.getpixel((int(w * x), int(h * y))))
+for at in "life" "twice life" "a figure on a table" "half of life"; do tap "Size: $at"; look "headset-size"; done; has "Size: life"
+# Android's own hint about full screen, once in a phone's life, would lie over it.
+$ADB shell settings put secure immersive_mode_confirmations confirmed
+tap "PUT IT IN"; sleep 6; $ADB exec-out screencap -p > "$SHOTS/worn.png"; $ADB exec-out screencap > /tmp/worn.raw
+if python3 - /tmp/worn.raw <<'P'
+import struct, sys
+a = open(sys.argv[1], "rb").read()
+w, h = struct.unpack_from("<2I", a)
+start = len(a) - w * h * 4
+def at(x, y):
+    i = start + 4 * (int(h * y) * w + int(w * x))
+    return sum(a[i:i + 3])
 print(w, h, "corners", at(0.01, 0.02), at(0.99, 0.02), "between", at(0.5, 0.02), "eyes", at(0.3, 0.3), at(0.7, 0.3))
 raise SystemExit(not (w > h and max(at(0.01, 0.02), at(0.99, 0.02), at(0.5, 0.02)) < 15 and min(at(0.3, 0.3), at(0.7, 0.3)) > 30))
 P

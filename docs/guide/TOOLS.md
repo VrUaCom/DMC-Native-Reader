@@ -35,6 +35,8 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | Attach PTX | textures for a model opened alone |
 | Belongs with\* | the files of the archive this one works with |
 | File check | every file inside, how it was recognised, SHA-256 |
+| Compare with another file\* | which files inside two copies differ and in what: vertices, textures, motions; added, removed, moved |
+| In a headset\* | an Android phone behind lenses: a picture for each eye, the head turns the view |
 | Phone as camera\* | a QR code; the phone or tablet that scans it shows the view and moves it with its fingers, or, with the Reader on it, is the camera in your hand; no file needed there |
 | Open in Blender\* | a copy as glTF: model, textures, skeleton, the motion that is on; phones save the `.glb` |
 | Save as / texture format | the textures in another block format, as a **new** file |
@@ -49,6 +51,7 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | --- | --- |
 | `inspect <file> [uv \| mesh \| hierarchy \| all]` | the description as text |
 | `preflight <file> [--json]` | the file check; with `--json` also what is not known of the engine and the game |
+| `compare <file> <other copy>`\* | which files inside differ and in what; exit code 0 for the same bytes, 2 for others |
 | `blender <file> <folder> [motion number] [--open]`\* | the copy for Blender, into a folder; with `--open` started in Blender |
 | `collision <file> [--attack]` | the collision report |
 | `report <file> --json <out.json>` | one file as JSON |

@@ -61,6 +61,10 @@ you can see whether a file is whole or has been changed.
 
 ![File check](pictures/file-check.png)
 
+**Compare with another file**\* (the same menu) takes a second copy, such as the game's own file beside a changed one, and says which files inside
+differ and in what: vertices, bones, the size and format of each texture, the length of a motion; what was added, removed or moved; and what in the
+second cannot be read. Neither file is changed.
+
 **Belongs with**\* (the same menu, with a file from an archive open) leads to the files it works with: from a model to its textures, shadow,
 cloth, hit shapes, motions and actions, and from each of them back.
 
@@ -176,6 +180,16 @@ itself, so nothing waits for the network, and what you pick on either happens on
 settings are not shared then.
 
 The pictures travel through your own Wi-Fi without encryption; files are never sent. The code works once and for two minutes; a second phone gets nothing.
+
+### The phone in a headset\*
+
+On an Android phone: *⋮ → In a headset…*, for a headset with lenses that holds the phone (Google Cardboard and the like). You stand in the scene and look
+by turning your head; each eye has its own picture, so the figure has depth. Choose the headset first; if the picture is double or bent at the
+edges, change *Between the lenses* and *From the lenses to the screen* one step at a time. *Size* makes the scene a figure on a table or twice life.
+
+Press **Put it in**, answer Android's hint about the full screen, if it shows one, and put the phone in sideways. The headset's button, or a touch of the glass: once plays or
+pauses, twice makes what you face *ahead* again, held takes the next motion. *Back* ends it. **With steps** also follows where you walk (ARCore); the headset must
+leave the phone's camera free. Sit or keep the floor clear, and stop when you feel unwell.
 
 ## 9. Blender\*
 
