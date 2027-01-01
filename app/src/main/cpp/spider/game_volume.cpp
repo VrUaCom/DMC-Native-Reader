@@ -455,18 +455,21 @@ Origin origin(std::string_view path) {
     return {held->volume->name, held->volume->folder, held->volume->members[found->second].path};
 }
 
-bool verify(std::string_view path, std::string* why) {
+bool read(std::string_view path, std::vector<std::uint8_t>* out, std::string* why) {
     const auto parts = split(path);
     const auto held = parts ? held_for(parts->first, path) : nullptr;
     const auto found = held != nullptr ? held->by_safe.find(lowered(parts->second)) : decltype(held->by_safe)::const_iterator{};
     std::string reason = "it is no volume's file";
     if (held != nullptr && found != held->by_safe.end()) {
         reason.clear();
-        (void)member_bytes(*held->source, held->volume->members[found->second], &reason);
+        auto bytes = member_bytes(*held->source, held->volume->members[found->second], &reason);
+        if (reason.empty() && out != nullptr) *out = std::move(bytes);
     }
     if (why != nullptr) *why = reason;
     return reason.empty();
 }
+
+bool verify(std::string_view path, std::string* why) { return read(path, nullptr, why); }
 
 bool fetch(std::string_view path, std::string* why) {
     std::string reason;

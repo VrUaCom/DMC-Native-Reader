@@ -58,7 +58,20 @@ MOD parts look like the same problem and are not: the open session already holds
 propose; `spider::actions::add_models` makes the next model out of the open one and the new files. Prefer this whenever the state is in the
 session: a shell that keeps file names to rebuild what the core still has is a second source of truth.
 
-## Spider Tarantula — future workflow/scripting role
+## Spider Tarantula — one long job over many things
+
+In the Reader (`spider/tarantula.h`): the same work for each of many things, some at a time, a place to stop, and one result for each, in the order
+given. What fails is a result like any other; it never ends the job. Three rules keep it apart from its relatives:
+
+- a few steps in a fixed order are **Crusader's**;
+- Tarantula does not know what a file is: the work is a function it is given (`spider/many_files.h` is the first user);
+- it is never used in drawing, motion or a single opened file.
+
+Its first jobs, for a folder or an NBZ volume alike: `check-all` (every file through the file check) and `compare-all` (two sets, file by file).
+No window uses them yet.
+
+### Tarantula in DMC Rengine
+
 
 Tarantula is a planned compact C++20 workflow/scripting layer for higher-level tasks that might otherwise be implemented as Python orchestration.
 

@@ -31,6 +31,7 @@
 #include "desktop/png_io.h"
 #include "dmcresource/motion/motion_player.h"
 #include "dmcresource/preflight.h"
+#include "dmcresource/spider/many_files.h"
 #include "dmcresource/spider/blender.h"
 #include "dmcresource/spider/session_actions.h"
 #include "dmcresource/dmc_resource.h"
@@ -938,6 +939,40 @@ int CmdSurvey(const fs::path& folder, const fs::path& out_path) {
     return 0;
 }
 
+// Every game file of a folder or volume, or two such sets against each other
+// (spider/many_files.h). 0: nothing broken (or all the same), 2: something is, 1: not done.
+dmcresource::spider::tarantula::Control SayProgress() {
+    return {[](const dmcresource::spider::tarantula::Progress& at) {
+        if (at.done == at.total || at.done % 25U == 0U) std::cerr << "\r" << at.done << " of " << at.total << (at.done == at.total ? "\n" : "") << std::flush;
+        return true;
+    }};
+}
+
+int CmdCheckAll(const std::string& path, const fs::path& json_path) {
+    namespace many = dmcresource::spider::many_files;
+    const auto set = many::gather(path);
+    const auto checked = many::check(set, SayProgress());
+    if (!json_path.empty()) {
+        std::ofstream out(json_path, std::ios::binary);
+        out << many::json(set, checked);
+        if (!out.flush()) {
+            std::cerr << "error: could not write " << json_path.string() << "\n";
+            return 1;
+        }
+    }
+    std::cout << many::text(set, checked);
+    return !set.error.empty() ? 1 : checked.broken > 0U ? 2 : 0;
+}
+
+int CmdCompareAll(const std::string& first, const std::string& second) {
+    namespace many = dmcresource::spider::many_files;
+    const auto a = many::gather(first), b = many::gather(second);
+    const auto found = many::compare(a, b, SayProgress());
+    std::cout << found.text;
+    if (!a.error.empty() || !b.error.empty() || found.unread > 0U) return 1;
+    return found.changed + found.only_first + found.only_second > 0U ? 2 : 0;
+}
+
 // The files of an NBZ volume; with "--check" each is read and its checksum compared.
 int CmdVolume(const fs::path& path, const std::string& words, bool check) {
     using namespace dmcresource::spider;
@@ -965,6 +1000,8 @@ void PrintUsage() {
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  preflight <file> [--json]\n"
               << "  compare <file> <other copy>\n"
+              << "  check-all <folder | volume.nbz> [--json <out.json>]\n"
+              << "  compare-all <folder | volume.nbz> <another>\n"
               << "  blender <file> <folder> [motion number, -1: none] [--open | --open-hidden]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
@@ -1006,6 +1043,8 @@ int main(int argc, char** argv) {
         const std::string topic = (argc >= 4) ? argv[3] : "";
         return CmdInspect(fs::path(argv[2]), topic);
     }
+    if (command == "check-all" && argc >= 3) return CmdCheckAll(argv[2], argc >= 5 && std::string{argv[3]} == "--json" ? fs::path(argv[4]) : fs::path{});
+    if (command == "compare-all" && argc >= 4) return CmdCompareAll(argv[2], argv[3]);
     if (command == "compare" && argc >= 4) return CmdCompare(fs::path(argv[2]), fs::path(argv[3]));
     if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
     if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1, std::string_view(argv[argc - 1]).starts_with("--open"), std::string_view(argv[argc - 1]) != "--open-hidden");

@@ -238,6 +238,18 @@ std::string changes(const std::vector<std::shared_ptr<const Receipt>>& before, c
     return out;
 }
 
+std::string_view state_name(SlotRoute::State state) noexcept {
+    switch (state) {
+        case SlotRoute::State::routed: return "routed";
+        case SlotRoute::State::unknown: return "unknown";
+        case SlotRoute::State::empty: return "empty";
+        case SlotRoute::State::alias: return "alias";
+        default: return "broken";
+    }
+}
+
+}  // namespace
+
 std::string json_text(std::string_view value) {
     std::string out = "\"";
     for (const char c : value) {
@@ -251,18 +263,6 @@ std::string json_text(std::string_view value) {
     }
     return out + '"';
 }
-
-std::string_view state_name(SlotRoute::State state) noexcept {
-    switch (state) {
-        case SlotRoute::State::routed: return "routed";
-        case SlotRoute::State::unknown: return "unknown";
-        case SlotRoute::State::empty: return "empty";
-        case SlotRoute::State::alias: return "alias";
-        default: return "broken";
-    }
-}
-
-}  // namespace
 
 std::string_view status_name(Status status) noexcept {
     return status == Status::pass ? "PASS" : status == Status::fail ? "FAIL" : "UNKNOWN";
@@ -340,6 +340,16 @@ std::string sizes(std::uint64_t first, std::uint64_t second) {
                            : std::to_string(first) + " \xE2\x86\x92 " + std::to_string(second) + " bytes";
 }
 
+std::vector<std::string> split_lines(const std::string& text) {
+    std::vector<std::string> out;
+    for (std::size_t at = 0; at < text.size();) {
+        const auto end = std::min(text.find('\n', at), text.size());
+        if (end > at) out.push_back(text.substr(at, end - at));
+        at = end + 1U;
+    }
+    return out;
+}
+
 std::string kind_of(const SlotRoute& slot) {
     return slot.route.empty() ? std::string{"no known kind"} : spider::labelled(slot.route);
 }
@@ -366,12 +376,15 @@ Difference compare(const Receipt& first, const Receipt& second) {
     if (first.route != second.route) {
         out.changed = 1U;
         const auto what = [](const Receipt& file) { return file.route.empty() ? std::string{"no known kind"} : spider::labelled(file.route); };
+        out.brief = "files of two kinds: " + what(first) + " and " + what(second);
         out.text += "\nFiles of two kinds: " + what(first) + " and " + what(second) + ".\n" + wrong;
         return out;
     }
     if (first.slots.empty() || second.slots.empty()) {
         out.changed = 1U;
         const auto facts = other_facts(first.facts, second.facts, "");
+        out.brief = sizes(first.size, second.size);
+        for (const auto& line : split_lines(facts)) out.brief += "; " + line;
         out.text += "\nSize: " + sizes(first.size, second.size) + "\n" +
                     (facts.empty() ? "What the Reader counts in them is alike; the contents are not.\n" : facts) + wrong;
         return out;
@@ -426,6 +439,17 @@ Difference compare(const Receipt& first, const Receipt& second) {
         fresh += slot.path + "  " + kind_of(slot) + ", " + std::to_string(slot.size) + " bytes\n";
         for (const auto& fact : slot.facts)
             if (fact.digest == 0U) fresh += "    " + fact.name + ": " + fact.value + "\n";
+    }
+    {
+        std::string where;
+        std::size_t named = 0;
+        for (const auto& line : split_lines(changed + gone + fresh)) {
+            if (line.starts_with(' ')) continue;
+            if (named++ < 8U) where += (where.empty() ? "" : ", ") + line.substr(0, line.find(' '));
+        }
+        if (named > 8U) where += ", ...";
+        out.brief = number(out.changed, "file inside differs", "files inside differ") + ", " + std::to_string(out.only_first) + " gone, " + std::to_string(out.only_second) + " new" +
+                    (where.empty() ? "" : " (slots " + where + ")");
     }
     out.text += "\n" + number(out.same, "file is", "files are") + " the same, " + number(out.changed, "differs", "differ") + ", " +
                 std::to_string(out.only_first) + " only in " + a + ", " + std::to_string(out.only_second) + " only in " + b + ".\n";

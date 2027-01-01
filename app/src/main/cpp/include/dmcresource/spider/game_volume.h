@@ -60,6 +60,9 @@ struct Origin final {
 // well when `path` is no volume's file: there is nothing to bring.
 [[nodiscard]] bool fetch(std::string_view path, std::string* why);
 
+// The bytes of the file `path` names, checked the same way, kept nowhere.
+[[nodiscard]] bool read(std::string_view path, std::vector<std::uint8_t>* out, std::string* why);
+
 // Reads the file `path` names and compares its checksum, keeping nothing.
 [[nodiscard]] bool verify(std::string_view path, std::string* why);
 

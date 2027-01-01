@@ -52,6 +52,8 @@ In the menus (computers: *Model*, *Scene*, *Inspect*, *Camera*, *Textures*, *Set
 | `inspect <file> [uv \| mesh \| hierarchy \| all]` | the description as text |
 | `preflight <file> [--json]` | the file check; with `--json` also what is not known of the engine and the game |
 | `compare <file> <other copy>`\* | which files inside differ and in what; exit code 0 for the same bytes, 2 for others |
+| `check-all <folder or volume.nbz> [--json <out.json>]`\* | every game file checked: good, worth a look, broken, and why; exit code 2 when one is broken |
+| `compare-all <folder or volume.nbz> <another>`\* | two whole sets, file by file: the same, changed (which slots), only in one; exit code 2 when they differ |
 | `blender <file> <folder> [motion number] [--open]`\* | the copy for Blender, into a folder; with `--open` started in Blender |
 | `collision <file> [--attack]` | the collision report |
 | `report <file> --json <out.json>` | one file as JSON |

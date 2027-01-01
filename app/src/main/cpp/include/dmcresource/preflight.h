@@ -75,6 +75,7 @@ struct Receipt final {
 struct Difference final {
     bool same_bytes{};
     std::size_t same{}, changed{}, only_first{}, only_second{};  // files (slots)
+    std::string brief;  // one line, for a list of many files
     std::string text;
 };
 [[nodiscard]] Difference compare(const Receipt& first, const Receipt& second);
@@ -102,6 +103,8 @@ struct Report final {
 [[nodiscard]] Report check(Session* session);
 
 [[nodiscard]] std::string text(const Report& report);
+// A value as JSON writes it, in its quotes.
+[[nodiscard]] std::string json_text(std::string_view value);
 [[nodiscard]] std::string json(const Report& report);
 [[nodiscard]] std::string_view status_name(Status status) noexcept;
 

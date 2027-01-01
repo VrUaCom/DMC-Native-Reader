@@ -77,6 +77,7 @@ EXPECTED_CTESTS = (
     "base_rooms",
     "orb_weaver",
     "headset",
+    "tarantula",
     "bcn_formats",
     "c_api",
     "c_api_payload",

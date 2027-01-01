@@ -4,6 +4,8 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## Next
 
+- **Spider Tarantula** (`spider/tarantula.h`): one long job over many files. On the command line: `check-all` and `compare-all` for a folder or an NBZ volume.
+
 - **File check** says what is in a file and not only that it was read: objects, meshes, vertices, bones and size of a model, every motion's length, pictures of
   a texture set, the shapes of a shadow; what all of it comes to; and under *Worth a look* what the bytes themselves prove: a picture without smaller copies,
   a texture number that no set beside the model has, a shadow that is not closed. A model, picture or shadow that cannot be read makes the check fail
