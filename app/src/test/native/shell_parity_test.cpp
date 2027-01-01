@@ -98,8 +98,8 @@ constexpr Feature kFeatures[] = {
      "motion_strip_build load_library_motion load_scripted_motion load_motion",
      "motionStrip loadLibraryMotion loadLibraryMotionScript loadMotion"},
     {"What an opened file is, in plain words, and the file check",
-     "about_line preflight",
-     "aboutLine preflight"},
+     "about_line preflight compare",
+     "aboutLine preflight compareWith"},
     {"The clock of a playing motion",
      "playback_bind playback_start playback_seek playback_advance",
      "playbackBind playbackStart playbackSeek playbackAdvance"},
@@ -321,6 +321,14 @@ std::string without_comments(const std::string& text) {
             i = text.find('\n', i);
             if (i == std::string::npos) break;
             out += '\n';
+        } else if (text[i] == '"') {
+            // Text on one line: a "*/*" in it is no comment.
+            const auto end = text.find_first_of("\"\n", i + 1U);
+            std::size_t stop = end;
+            while (stop != std::string::npos && text[stop] == '"' && text[stop - 1U] == '\\') stop = text.find_first_of("\"\n", stop + 1U);
+            if (stop == std::string::npos) break;
+            out.append(text, i, stop - i + 1U);
+            i = stop;
         } else {
             out += text[i];
         }

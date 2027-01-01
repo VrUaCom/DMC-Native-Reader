@@ -172,6 +172,7 @@ CompanionMenu companion_menu(const Session* session, const ShellFacts& facts) {
     add(menu.rows, Companion::OpenFile, "Open / replace resource");
     add(menu.rows, Companion::Diagnostics, "Diagnostics / build info\xE2\x80\xA6");
     if (open) add(menu.rows, Companion::Preflight, "File check\xE2\x80\xA6");
+    if (open && !session->receipts.empty()) add(menu.rows, Companion::Compare, "Compare with another file\xE2\x80\xA6");
     if (!file_links::related(session).empty()) add(menu.rows, Companion::BelongsWith, "Belongs with\xE2\x80\xA6");
     if (has(widow::StateFlag::CanRender)) {
         add(menu.rows, Companion::Blender, "Open in Blender\xE2\x80\xA6");

@@ -33,6 +33,13 @@ inline constexpr std::string_view kRules = "nr-preflight-1";
 inline constexpr std::string_view kProfile = "dmc3-hd-pc/view";
 inline constexpr std::string_view kSchema = "dmc.preflight/1";
 
+// Something a file says of itself that a comparison can name: "Vertices",
+// "5212"; `digest` of the bytes behind it, 0 where the value says it all.
+struct Fact final {
+    std::string name, value;
+    std::uint64_t digest{};
+};
+
 struct SlotRoute final {
     enum class State : std::uint8_t { routed, unknown, empty, alias, broken };
     std::string path;         // slot chain in the archive: "12", "3/0"
@@ -42,6 +49,8 @@ struct SlotRoute final {
     bool compressed{};        // a zlib stream; the route is its contents'
     std::string route;        // the format's id ("MOD"), empty without one
     std::string reason;
+    std::uint64_t digest{};   // of its contents, unpacked; 0 without any
+    std::vector<Fact> facts;  // models, texture sets, pictures, motions
 };
 
 // One file as it was handed over: made when it is opened, because its bytes
@@ -52,6 +61,7 @@ struct Receipt final {
     std::uint64_t size{};
     std::string sha256;
     std::string route;  // the file's own format id
+    std::vector<Fact> facts;
     bool recognized{};
     file_health::Report health;
     std::vector<SlotRoute> slots;
@@ -63,6 +73,18 @@ struct Receipt final {
 // The slots whose contents name no format, by what the reader of the whole
 // archive made of them (a player's tables go by their slot).
 [[nodiscard]] std::shared_ptr<const Receipt> placed(std::shared_ptr<const Receipt> file, const Session& session) noexcept;
+
+// Two files as they were handed over, in words: the same bytes, or which
+// slots differ and in what, which are only in one of them, and what is wrong
+// with the second. For a file of the game and a changed copy of it.
+struct Difference final {
+    bool same_bytes{};
+    std::size_t same{}, changed{}, only_first{}, only_second{};  // files (slots)
+    std::string text;
+};
+[[nodiscard]] Difference compare(const Receipt& first, const Receipt& second);
+// What is open against a file's bytes, for the shells.
+[[nodiscard]] std::string compare_with(const Session* session, std::string_view name, std::span<const std::uint8_t> bytes);
 
 enum class Status : std::uint8_t { pass, fail, unknown };
 

@@ -8,7 +8,10 @@
 
 #include "dmc_rengine/core/sha256.hpp"
 #include "dmcresource/demo_session.h"
+#include "dmc_rengine/formats/model_texture_companion.hpp"
+#include "dmcresource/dds_bcn.h"
 #include "dmcresource/dmc_resource.h"
+#include "dmcresource/motion/motion_player.h"
 #include "dmcresource/resource_limits.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/slot_inflate.h"
@@ -30,8 +33,73 @@ std::uint32_t u32(std::span<const std::uint8_t> b, std::size_t at) noexcept {
            static_cast<std::uint32_t>(b[at + 2U]) << 16U | static_cast<std::uint32_t>(b[at + 3U]) << 24U;
 }
 
+// Quick and only for telling bytes apart here; files go by their SHA-256.
+std::uint64_t digest_of(std::span<const std::uint8_t> b) noexcept {
+    std::uint64_t h = 0x9E3779B97F4A7C15ULL ^ b.size();
+    std::size_t i = 0;
+    for (; i + 8U <= b.size(); i += 8U) {
+        std::uint64_t v = 0;
+        std::memcpy(&v, b.data() + i, 8U);
+        h = (h ^ v) * 0xFF51AFD7ED558CCDULL;
+        h ^= h >> 32U;
+    }
+    std::uint64_t v = 0;
+    if (i < b.size()) std::memcpy(&v, b.data() + i, b.size() - i);
+    h = (h ^ v) * 0xC4CEB9FE1A85EC53ULL;
+    h ^= h >> 29U;
+    return h == 0U ? 1U : h;
+}
+
+void picture_fact(std::string name, std::span<const std::uint8_t> dds, std::vector<Fact>* out) {
+    const auto read = dds_bcn::parse(std::as_bytes(dds));
+    std::string value = "not a picture the Reader knows";
+    if (read.ok()) {
+        value = std::to_string(read.document.width) + " \xC3\x97 " + std::to_string(read.document.height) + ", " +
+                std::string{dds_bcn::format_name(read.document.format)};
+    } else if (dds.size() >= 128U && std::memcmp(dds.data(), "DDS ", 4U) == 0) {
+        value = std::to_string(u32(dds, 16U)) + " \xC3\x97 " + std::to_string(u32(dds, 12U)) + ", " + std::to_string(u32(dds, 88U)) + " bits a pixel";
+    }
+    out->push_back({std::move(name), std::move(value), digest_of(dds)});
+}
+
+// From the headers alone: this runs for every slot as a file opens.
+std::vector<Fact> facts_of(Format format, std::span<const std::uint8_t> b) {
+    std::vector<Fact> out;
+    if ((format == Format::Mod || format == Format::Scm) && b.size() >= 0x40U) {
+        std::size_t meshes = 0, vertices = 0;
+        const std::size_t objects = b[0x10];
+        for (std::size_t i = 0; i < objects && 0x80U + i * 0x40U <= b.size(); ++i) {
+            const auto* at = b.data() + 0x40U + i * 0x40U;
+            meshes += at[0];
+            vertices += static_cast<std::size_t>(at[2]) | static_cast<std::size_t>(at[3]) << 8U;
+        }
+        out.push_back({"Objects", std::to_string(objects)});
+        out.push_back({"Meshes", std::to_string(meshes)});
+        out.push_back({"Vertices", std::to_string(vertices)});
+        out.push_back({"Bones", std::to_string(b[0x11])});
+    } else if (format == Format::Ptx) {
+        const auto set = dmc::rengine::formats::model_family::parse_texture_companion(std::as_bytes(b));
+        out.push_back({"Textures", std::to_string(set.texture_count)});
+        for (const auto& entry : set.entries) {
+            const auto end = entry.payload_offset + entry.allocated_size;
+            if (entry.image_offset() >= end || end > b.size()) continue;
+            picture_fact("Texture " + std::to_string(entry.index), b.subspan(entry.image_offset(), end - entry.image_offset()), &out);
+        }
+    } else if (format == Format::Dds) {
+        picture_fact("Picture", b, &out);
+    } else if (format == Format::Mot) {
+        out.push_back({"Frames", std::to_string(static_cast<long>(motion::motion_frames(b)))});
+    }
+    return out;
+}
+
 bool is_archive(std::span<const std::uint8_t> b) noexcept {
     return b.size() >= 8U && (std::memcmp(b.data(), "PAC\0", 4U) == 0 || std::memcmp(b.data(), "PNST", 4U) == 0);
+}
+
+bool holds_pictures(std::span<const std::uint8_t> b) {
+    const auto set = dmc::rengine::formats::model_family::parse_texture_companion(std::as_bytes(b));
+    return set.ok() && !set.entries.empty();
 }
 
 // Every slot of an archive, then of the archives in it.
@@ -95,15 +163,23 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
         }
         // By contents alone: a slot has no name that could speak for it.
         const auto found = probe("slot", file.data(), file.size());
+        slot.digest = digest_of(file);
+        if (found.recognized && found.content_confirmed && !is_archive(file)) slot.facts = facts_of(found.format, file);
         if (found.recognized && found.content_confirmed) {
             slot.route = format_name(found.format);
             slot.reason = "its contents";
         } else if (std::ranges::all_of(file, [](std::uint8_t v) { return v == 0U; })) {
+            slot.digest = 0U;
             slot.state = SlotRoute::State::empty;
             slot.reason = "only zero bytes";
         } else if (bank) {
             slot.route = "effect record";
             slot.reason = "the effect bank around it";
+        } else if (holds_pictures(file)) {
+            // A texture set a tool rewrote: the game's own descriptors are not in it.
+            slot.route = format_name(Format::Ptx);
+            slot.reason = "the pictures in it, written by another tool than the game's";
+            slot.facts = facts_of(Format::Ptx, file);
         } else {
             slot.state = SlotRoute::State::unknown;
             slot.reason = "its contents are no format with an identity of its own";
@@ -263,12 +339,151 @@ std::shared_ptr<const Receipt> receive(std::string_view role, std::string_view n
         const auto found = probe(name, bytes.data(), bytes.size());
         out->recognized = found.recognized;
         if (found.recognized) out->route = format_name(found.format);
+        if (found.recognized && !is_archive(bytes)) out->facts = facts_of(found.format, bytes);
         out->health = file_health::check(name, bytes, found.recognized);
         if (is_archive(bytes)) walk(bytes, {}, 0, found.format == Format::EffectBank, out.get());
         return out;
     } catch (...) {
         return nullptr;
     }
+}
+
+namespace {
+
+// "Vertices: 5212 -> 6040" for each fact that is another one.
+std::string other_facts(const std::vector<Fact>& first, const std::vector<Fact>& second, const std::string& indent) {
+    std::string out;
+    std::size_t told = 0;
+    const auto line = [&](const std::string& text) {
+        if (told++ < 24U) out += indent + text + "\n";
+    };
+    const auto find = [](const std::vector<Fact>& in, const std::string& name) {
+        const auto at = std::ranges::find(in, name, &Fact::name);
+        return at == in.end() ? nullptr : &*at;
+    };
+    for (const auto& a : first) {
+        const auto* b = find(second, a.name);
+        if (b == nullptr) line(a.name + ": " + a.value + " \xE2\x86\x92 gone");
+        else if (a.value != b->value) line(a.name + ": " + a.value + " \xE2\x86\x92 " + b->value);
+        else if (a.digest != b->digest) line(a.name + ": other contents, still " + a.value);
+    }
+    for (const auto& b : second)
+        if (find(first, b.name) == nullptr) line(b.name + ": new, " + b.value);
+    if (told > 24U) out += indent + "and " + std::to_string(told - 24U) + " more\n";
+    return out;
+}
+
+std::string sizes(std::uint64_t first, std::uint64_t second) {
+    return first == second ? std::to_string(first) + " bytes, as many"
+                           : std::to_string(first) + " \xE2\x86\x92 " + std::to_string(second) + " bytes";
+}
+
+std::string kind_of(const SlotRoute& slot) {
+    return slot.route.empty() ? std::string{"no known kind"} : spider::labelled(slot.route);
+}
+
+}  // namespace
+
+Difference compare(const Receipt& first, const Receipt& second) {
+    Difference out;
+    const std::string a = bare(first.name), b = bare(second.name) == a ? "the other " + a : bare(second.name);
+    out.same_bytes = first.sha256 == second.sha256;
+    out.text = "COMPARISON\n" + a + " (open) \xE2\x86\x92 " + b + "\n";
+    if (out.same_bytes) {
+        out.text += "\nThe same file, byte for byte.\n";
+        return out;
+    }
+    const auto wrong = [&] {
+        std::string said;
+        for (const auto& finding : second.health.findings)
+            if (finding.level == file_health::Level::problem) said += "\xE2\x80\xA2 " + finding.title + ". " + finding.detail + "\n";
+        for (const auto& slot : second.slots)
+            if (slot.state == SlotRoute::State::broken) said += "\xE2\x80\xA2 " + slot.path + ": " + slot.reason + "\n";
+        return said.empty() ? said : "\nWRONG IN " + b + "\n" + said;
+    }();
+    if (first.route != second.route) {
+        out.changed = 1U;
+        const auto what = [](const Receipt& file) { return file.route.empty() ? std::string{"no known kind"} : spider::labelled(file.route); };
+        out.text += "\nFiles of two kinds: " + what(first) + " and " + what(second) + ".\n" + wrong;
+        return out;
+    }
+    if (first.slots.empty() || second.slots.empty()) {
+        out.changed = 1U;
+        const auto facts = other_facts(first.facts, second.facts, "");
+        out.text += "\nSize: " + sizes(first.size, second.size) + "\n" +
+                    (facts.empty() ? "What the Reader counts in them is alike; the contents are not.\n" : facts) + wrong;
+        return out;
+    }
+
+    // By place. A file inside a file stands for it: the archive around it is
+    // named only where its own slots say nothing.
+    using Slots = std::map<std::string, const SlotRoute*, std::less<>>;
+    const auto by_place = [](const Receipt& file) {
+        Slots slots;
+        for (const auto& slot : file.slots)
+            if (slot.state != SlotRoute::State::empty) slots.emplace(slot.path, &slot);
+        return slots;
+    };
+    const Slots was = by_place(first), now = by_place(second);
+    const auto inside = [](const Slots& slots, const std::string& path) {
+        const auto next = slots.lower_bound(path + "/");
+        return next != slots.end() && next->first.starts_with(path + "/");
+    };
+    const auto elsewhere = [](const Slots& slots, const Slots& not_in, std::uint64_t digest) {
+        for (const auto& [path, slot] : slots)
+            if (slot->digest == digest && digest != 0U && !not_in.contains(path)) return path;
+        return std::string{};
+    };
+    std::string changed, gone, fresh;
+    for (const auto& slot : first.slots) {
+        if (slot.state == SlotRoute::State::empty) continue;
+        const auto other = now.find(slot.path);
+        if (other == now.end()) {
+            ++out.only_first;
+            const auto moved = elsewhere(now, was, slot.digest);
+            gone += slot.path + "  " + kind_of(slot) + ", " + std::to_string(slot.size) + " bytes" +
+                    (moved.empty() ? "" : "; the same file is " + moved + " there") + "\n";
+            continue;
+        }
+        const auto& there = *other->second;
+        // An alias shares another slot's bytes: as long as it points to the same one.
+        if (slot.state == there.state && slot.digest == there.digest && (slot.state != SlotRoute::State::alias || slot.reason == there.reason)) {
+            ++out.same;
+            continue;
+        }
+        if (inside(was, slot.path) && inside(now, slot.path)) continue;
+        ++out.changed;
+        changed += slot.path + "  " + kind_of(slot) + (slot.route == there.route ? "" : " \xE2\x86\x92 " + kind_of(there)) + ", " +
+                   sizes(slot.size, there.size) + "\n";
+        if (slot.state == SlotRoute::State::alias || there.state == SlotRoute::State::alias) changed += "    " + slot.reason + " \xE2\x86\x92 " + there.reason + "\n";
+        else if (slot.route == there.route) changed += other_facts(slot.facts, there.facts, "    ");
+    }
+    for (const auto& slot : second.slots) {
+        if (slot.state == SlotRoute::State::empty || was.contains(slot.path)) continue;
+        ++out.only_second;
+        fresh += slot.path + "  " + kind_of(slot) + ", " + std::to_string(slot.size) + " bytes\n";
+        for (const auto& fact : slot.facts)
+            if (fact.digest == 0U) fresh += "    " + fact.name + ": " + fact.value + "\n";
+    }
+    out.text += "\n" + number(out.same, "file is", "files are") + " the same, " + number(out.changed, "differs", "differ") + ", " +
+                std::to_string(out.only_first) + " only in " + a + ", " + std::to_string(out.only_second) + " only in " + b + ".\n";
+    if (out.changed + out.only_first + out.only_second == 0U) {
+        out.text += "Every file inside is the same; only how they are laid out or packed is not (" + sizes(first.size, second.size) + ").\n";
+    }
+    if (!changed.empty()) out.text += "\nDIFFER\n" + changed;
+    if (!gone.empty()) out.text += "\nONLY IN " + a + "\n" + gone;
+    if (!fresh.empty()) out.text += "\nONLY IN " + b + "\n" + fresh;
+    if (first.slots_cut || second.slots_cut) out.text += "\nMore slots or deeper archives than were looked at.\n";
+    out.text += wrong;
+    return out;
+}
+
+std::string compare_with(const Session* session, std::string_view name, std::span<const std::uint8_t> bytes) {
+    if (session == nullptr || session->receipts.empty()) {
+        return "COMPARISON\n\nThis is a part of another file or was put together here: open the file itself, then compare it.\n";
+    }
+    const auto other = receive("file", name, bytes);
+    return other == nullptr ? std::string{"COMPARISON\n\nThe other file could not be read.\n"} : compare(*session->receipts.front(), *other).text;
 }
 
 Report check(Session* session) {

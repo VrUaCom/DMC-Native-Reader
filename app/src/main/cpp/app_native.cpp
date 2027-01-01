@@ -2851,6 +2851,17 @@ Java_com_dmcrengine_nativeviewer_NativeBridge_aboutLine(JNIEnv* env, jclass, jlo
     try { return utf(env, dmcresource::spider::about_line(from_handle(handle), to_utf8(env, name))); } catch (...) { return nullptr; }
 }
 
+// The open file against the one of a descriptor (preflight.h compare), as text.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_dmcrengine_nativeviewer_NativeBridge_compareWith(JNIEnv* env, jclass, jlong handle, jint fd, jstring filename) {
+    const SessionLock jni_lock{session_mutex()};
+    try {
+        ReadOnlyMap mapped(fd);
+        if (!mapped.valid()) return nullptr;
+        return utf(env, dmcresource::preflight::compare_with(from_handle(handle), to_utf8(env, filename), {mapped.data(), mapped.size()}));
+    } catch (...) { return nullptr; }
+}
+
 // The file check (preflight.h), as text.
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_dmcrengine_nativeviewer_NativeBridge_preflight(JNIEnv* env, jclass, jlong handle) {

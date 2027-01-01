@@ -296,6 +296,21 @@ int CmdPreflight(const fs::path& path, bool as_json) {
     return report.structure.status == Status::pass ? 0 : report.structure.status == Status::fail ? 2 : 3;
 }
 
+// A file and another copy of it. 0: the same bytes, 2: not, 1: not read.
+int CmdCompare(const fs::path& first, const fs::path& second) {
+    const auto a = ReadFileBytes(first), b = ReadFileBytes(second);
+    if (a.empty() || b.empty()) {
+        std::cerr << "error: could not read " << (a.empty() ? first : second).string() << "\n";
+        return 1;
+    }
+    const auto one = dmcresource::preflight::receive("file", first.filename().string(), a);
+    const auto two = dmcresource::preflight::receive("file", second.filename().string(), b);
+    if (one == nullptr || two == nullptr) return 1;
+    const auto found = dmcresource::preflight::compare(*one, *two);
+    std::cout << found.text;
+    return found.same_bytes ? 0 : 2;
+}
+
 // What the Blender button hands over (blender.h), into a folder; with a motion
 // of the file's library, that motion. `start`: this computer's Blender is
 // started on it, as the button does, and its answer awaited.
@@ -949,6 +964,7 @@ void PrintUsage() {
     std::cerr << "dmc_native_reader_cli <command> [args]\n"
               << "  inspect <file> [topic: uv | mesh | hierarchy | all]\n"
               << "  preflight <file> [--json]\n"
+              << "  compare <file> <other copy>\n"
               << "  blender <file> <folder> [motion number, -1: none] [--open | --open-hidden]\n"
               << "  collision <file> [--attack]\n"
               << "  report <file> --json <out.json>\n"
@@ -990,6 +1006,7 @@ int main(int argc, char** argv) {
         const std::string topic = (argc >= 4) ? argv[3] : "";
         return CmdInspect(fs::path(argv[2]), topic);
     }
+    if (command == "compare" && argc >= 4) return CmdCompare(fs::path(argv[2]), fs::path(argv[3]));
     if (command == "preflight" && argc >= 3) return CmdPreflight(fs::path(argv[2]), argc >= 4 && std::string_view(argv[3]) == "--json");
     if (command == "blender" && argc >= 4) return CmdBlender(fs::path(argv[2]), fs::path(argv[3]), argc >= 5 ? std::atoi(argv[4]) : -1, std::string_view(argv[argc - 1]).starts_with("--open"), std::string_view(argv[argc - 1]) != "--open-hidden");
     if (command == "report" && argc >= 5 && std::string_view(argv[3]) == "--json") {

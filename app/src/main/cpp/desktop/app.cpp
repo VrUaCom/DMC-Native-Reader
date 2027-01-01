@@ -663,6 +663,12 @@ void App::run_companion(int id) {
         case kStageOther: return stage_files("Other");
         case kDiagnostics: return show_text("Diagnostics", take(dmc_diagnostics(session_.get())));
         case kPreflight: return show_text("File check", take(dmc_preflight(session_.get(), false)));
+        case kCompare:
+            return choose_files("The file to compare the open one with", false, [this](const auto& p) {
+                const auto bytes = read_file(p.front());
+                if (!bytes) return say("Could not read " + utf8(p.front().filename()));
+                show_text("Comparison", take(dmc_compare(session_.get(), utf8(p.front().filename()).c_str(), bytes->data(), bytes->size())));
+            });
         case kPhoneCamera: return show_phone();
         case kBlender: return open_in_blender();
         case kPhoto: return take_photo(false);

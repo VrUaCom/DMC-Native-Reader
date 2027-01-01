@@ -67,6 +67,8 @@ enum class Companion : int {
     PhoneCamera = 36,
     // rows: what is open, in Blender (blender.h)
     Blender = 37,
+    // rows: the open file and another copy of it (preflight.h compare)
+    Compare = 40,
     // rows: a phone in a headset with lenses (headset.h)
     Headset = 39,
     // rows: every action of the archive's scripts (stage_actions.h action_menu)

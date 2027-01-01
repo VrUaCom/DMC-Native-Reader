@@ -216,6 +216,9 @@ int dmc_file_health(const dmc_session* session, const char* filename, char** rep
  * apart: structure, engine, original game. As text, or as JSON of the schema
  * "dmc.preflight/1". */
 char* dmc_preflight(dmc_session* session, bool as_json);
+/* The open file against another one, such as a file of the game and a changed
+ * copy of it: which files inside differ and in what. Text. */
+char* dmc_compare(const dmc_session* session, const char* name, const uint8_t* bytes, size_t size);
 /* What the opened file is, in one line of plain words, to show as it opens;
  * dmc_info_text begins with the longer form (spider/about.h). */
 char* dmc_about_line(const dmc_session* session, const char* name);
@@ -1484,11 +1487,11 @@ char* dmc_toggle_body_collision(dmc_session* session, int* view);
  * rooms (dmc_base_rooms_*); v9 a phone that looks through this camera and a
  * program with a scene of its own (dmc_phone_*); v10 bare hands (dmc_hands_*); v11 NBZ
  * volumes and the search of a library (dmc_volume_*, dmc_library_search); v12 what is put on around a
- * character (dmc_weave_*) and dmc_add_models. A version check is necessary but not sufficient
+ * character (dmc_weave_*) and dmc_add_models; v13 dmc_compare. A version check is necessary but not sufficient
  * when a shell may be loaded against an older dynamic library that does not
  * export the new symbol: link against the matching library or resolve the
  * symbol weakly before calling it. */
-#define DMC_API_VERSION 12
+#define DMC_API_VERSION 13
 int dmc_api_version(void);
 
 /* ---- Hands before a camera (spider/hands.h) ------------------------------- */

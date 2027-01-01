@@ -49,6 +49,7 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private static final int REQUEST_OPEN = 1001;
     private static final int REQUEST_ATTACH_PTX = 1002;
+    private static final int REQUEST_COMPARE = 1042;
     private static final int REQUEST_EXPORT_SINGLE_PNG = 1003;
     private static final int REQUEST_EXPORT_GALLERY_TREE = 1004;
     private static final int REQUEST_ADD_MOD_PARTS = 1005;
@@ -4464,6 +4465,7 @@ public final class MainActivity extends Activity {
             case CompanionMenu.PREFLIGHT:
                 showPanel("File check", panelText(NativeBridge.preflight(session), 12f), null, null, null);
                 break;
+            case CompanionMenu.COMPARE: chooseFileToCompare(); break;
             case CompanionMenu.PHOTO: takePicture(); break;
             case CompanionMenu.CAMERA_SETTINGS: showCameraSettings(); break;
             case CompanionMenu.VIDEO: if (recorder == null) startRecording(); else stopRecording(); break;
@@ -6108,6 +6110,11 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        if (requestCode == REQUEST_COMPARE) {
+            if (data.getData() != null) compareWith(data.getData());
+            return;
+        }
+
         if (requestCode == REQUEST_ATTACH_PTX) {
             Uri uri = data.getData();
             final int targetPart = pendingPtxPart;
@@ -6564,6 +6571,24 @@ public final class MainActivity extends Activity {
         resetCompositionState();
         activateSession(model, title[0]);
         notice(NativeBridge.compositePartCount(model) + " parts. ⋮ attaches textures to a part and places it", Toast.LENGTH_LONG);
+    }
+
+    private void chooseFileToCompare() {
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQUEST_COMPARE);
+    }
+
+    private void compareWith(Uri uri) {
+        String text = null;
+        try (ParcelFileDescriptor pfd = openReadOnlyDescriptor(uri)) {
+            if (pfd != null) text = NativeBridge.compareWith(session, pfd.getFd(), displayName(uri));
+        } catch (Exception ignored) {
+            // Said below.
+        }
+        if (text == null) notice("Could not read the other file", Toast.LENGTH_LONG);
+        else showPanel("Comparison", panelText(text, 12f), null, null, null);
     }
 
     private void attachPtxUri(Uri uri, int partIndex) {

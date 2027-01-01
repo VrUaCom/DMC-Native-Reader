@@ -21,7 +21,7 @@ enum CompanionID {
     static let browseStagePac = 6, stageEffects = 7, addModParts = 8, compositeParts = 9
     static let placeModPart = 10, resetModPlacement = 11, attachPtx = 12
     static let stageMotion = 13, stageTexture = 14, stagePhysics = 15, stageCloth = 16, stageOther = 17
-    static let stageConfigRemove = 20, diagnostics = 21, preflight = 34, phoneCamera = 36, blender = 37, scriptActions = 38, photo = 26, video = 27, cameraSettings = 28
+    static let stageConfigRemove = 20, diagnostics = 21, preflight = 34, compare = 40, phoneCamera = 36, blender = 37, scriptActions = 38, photo = 26, video = 27, cameraSettings = 28
     static let effects = 30, stageOpsRoom = 31, gameCamera = 33
     static let settings = 100, gestures = 101, roomToggle = 102, nextRoomSpot = 103
 }
@@ -159,6 +159,19 @@ extension ViewerModel {
         case CompanionID.preflight:
             diagnosticsTitle = "File check"
             diagnosticsText = takeString(dmc_preflight(session?.handle, false)) ?? ""
+        case CompanionID.compare:
+            OpenPanel.choose { [weak self] url in
+                guard let self, let session = self.session else { return }
+                guard let data = self.read(url) else {
+                    self.message = "Could not read \(url.lastPathComponent)."
+                    return
+                }
+                let text = data.withUnsafeBytes { raw in
+                    takeString(dmc_compare(session.handle, url.lastPathComponent, raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
+                }
+                self.diagnosticsTitle = "Comparison"
+                self.diagnosticsText = text ?? ""
+            }
         case CompanionID.phoneCamera: phoneShown = true
         case CompanionID.blender: openInBlender()
         case CompanionID.nextRoomSpot: nextSpot()

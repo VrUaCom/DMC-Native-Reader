@@ -296,6 +296,8 @@ public final class NativeBridge {
 
     /** The file check (preflight.h): SHA-256 of the files, every slot's reader, what is open. */
     public static native String preflight(long handle);
+    /** The open file against another one, in words: which files inside differ and in what. */
+    public static native String compareWith(long handle, int fd, String filename);
 
     // The clock of the playing motion, kept here, moved by the core
     // (spider/playback.h): {end, loop start, frame (NaN: no motion), playing, sound}.

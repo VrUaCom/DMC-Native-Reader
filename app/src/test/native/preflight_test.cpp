@@ -138,5 +138,43 @@ int main() {
     named.receipts.push_back(preflight::receive("file", "a\"b.pac", good));
     const auto json = preflight::json(preflight::check(&named));
     assert(json.starts_with("{\"schema\":\"dmc.preflight/1\"") && json.find("a\\\"b.pac") != std::string::npos && json.ends_with("]}\n"));
+
+    // Two copies of a file: what differs, by place, and in what.
+    Bytes model(0x200), larger(0x240);
+    for (Bytes* m : {&model, &larger}) {
+        std::memcpy(m->data(), "MOD ", 4);
+        (*m)[0x10] = 1;
+        (*m)[0x11] = 3;
+        (*m)[0x40] = 2;
+        (*m)[0x42] = 100;
+    }
+    larger[0x42] = 44;
+    larger[0x43] = 1;  // 300
+    auto other_light = light();
+    other_light[0x30] = 7;
+    const auto read = [](std::string_view name, const Bytes& bytes) { return preflight::receive("file", name, bytes); };
+    const auto was = read("game.pac", pac({light(), light(), pac({light(), other_light}), {}}));
+    const auto now = read("mod.pac", pac({light(), other_light, pac({light(), light()}), other_light}));
+    const auto same = preflight::compare(*was, *read("copy.pac", pac({light(), light(), pac({light(), other_light}), {}})));
+    assert(same.same_bytes && same.text.find("byte for byte") != std::string::npos);
+    const auto found = preflight::compare(*was, *now);
+    std::cout << found.text;
+    // 1, 2/1 differ and 3 is new; the archive 2 is told by its slots.
+    assert(!found.same_bytes && found.same == 2U && found.changed == 2U && found.only_first == 0U && found.only_second == 1U);
+    assert(found.text.find("\n2/1  ") != std::string::npos && found.text.find("\n2  ") == std::string::npos);
+    const auto less = preflight::compare(*now, *was);
+    assert(less.only_first == 1U && less.text.find("ONLY IN mod.pac") != std::string::npos);
+    // Files of one kind by what they count; of two kinds, said.
+    const auto models = preflight::compare(*read("a.mod", model), *read("a.mod", larger));
+    std::cout << models.text;
+    assert(models.text.find("Vertices: 100 \xE2\x86\x92 300") != std::string::npos && models.text.find("Bones") == std::string::npos);
+    assert(models.text.find("the other a.mod") != std::string::npos);
+    assert(preflight::compare(*read("a.mod", model), *was).text.find("two kinds") != std::string::npos);
+    // Only laid out in another way.
+    auto padded = pac({light(), other_light});
+    padded.resize(padded.size() + 64U);
+    const auto loose = preflight::compare(*read("a.pac", pac({other_light, light()})), *read("b.pac", pac({light(), other_light})));
+    assert(loose.changed == 2U);
+    assert(preflight::compare_with(nullptr, "x", {}).find("open the file itself") != std::string::npos);
     std::cout << "preflight: ok\n";
 }

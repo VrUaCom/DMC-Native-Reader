@@ -1024,6 +1024,14 @@ char* dmc_preflight(dmc_session* session, bool as_json) {
     } catch (...) { return nullptr; }
 }
 
+char* dmc_compare(const dmc_session* session, const char* name, const uint8_t* bytes, size_t size) {
+    try {
+        if (bytes == nullptr && size != 0U) return nullptr;
+        const std::lock_guard lock{api_mutex()};
+        return copy_string(dmcresource::preflight::compare_with(core(session), text_or_empty(name), {bytes, size}));
+    } catch (...) { return nullptr; }
+}
+
 int dmc_file_health(const dmc_session* session, const char* filename, char** report) {
     if (report != nullptr) *report = nullptr;
     try {
