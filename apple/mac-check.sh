@@ -26,7 +26,9 @@ failed=0
 for through in screen picture; do
     DMC_PLAY_CHECK="$files/play.pac" DMC_PLAY_THROUGH=$through "$here/.build/DMC Native Reader.app/Contents/MacOS/DMCNativeReader" &
     app=$!
-    ( sleep 60; kill -9 $app 2>/dev/null ) & guard=$!
+    ( sleep 60; kill -0 $app 2>/dev/null || exit 0
+      echo "No answer in 60 seconds; the app stands here:" >&2
+      sample $app 2 -mayDie 2>/dev/null | grep -v '^$' | head -150 >&2; kill -9 $app 2>/dev/null ) & guard=$!
     wait $app || { echo "FAIL: $through" >&2; failed=1; }
     kill $guard 2>/dev/null || true
 done

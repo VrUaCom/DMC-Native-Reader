@@ -1,0 +1,13 @@
+name: Play check (temporary)
+on: { push: { branches: ["perf/apple-frames"] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    strategy: { fail-fast: false, matrix: { copy: [1, 2] } }
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: DMC_FFMPEG=OFF apple/build-mac.sh
+      - run: for i in 1 2 3 4 5; do apple/mac-check.sh || echo "round $i failed"; done
