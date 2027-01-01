@@ -37,11 +37,11 @@ namespace {
 
 int g_port = 0;
 
-Socket connect_here() {
+Socket connect_here(int port = g_port) {
     const Socket s = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in at{};
     at.sin_family = AF_INET;
-    at.sin_port = htons(static_cast<unsigned short>(g_port));
+    at.sin_port = htons(static_cast<unsigned short>(port));
     inet_pton(AF_INET, "127.0.0.1", &at.sin_addr);
     if (connect(s, reinterpret_cast<const sockaddr*>(&at), sizeof at) != 0) {
         shut(s);
@@ -384,6 +384,24 @@ void test_hand() {
     assert(soon([&] { step(); for (const auto& t : guest.tools().items) if (t.id == 'v') return t.label.starts_with("Stop"); return false; }));
     camera.stop();
     assert(soon([&] { return guest.status().state == phone::State::ended && !guest.looks_through(); }));
+
+    // One session's last picture, and at once another session: it does not wait for the first one's.
+    for (int i = 0; i < 4; ++i) {
+        const std::string quick = "/s/" + ask("POST", start(camera) + "/join").body;
+        camera.answer(true);
+        phone::Scene plain;
+        (void)phone::sync_scene(time += 0.02, plain, camera);
+        assert(ask("POST", quick, "P1\n0 640").body.starts_with("0 0 0\n") && camera.wants_picture() == 640);
+        camera.show(std::vector<std::uint8_t>(64U * 64U * 4U, 10U), 64, 64);
+        camera.stop();
+        // A phone that goes on asking wakes the old server, so that it is gone in no time.
+        std::thread([port = g_port] {
+            for (int k = 0; k < 10; ++k) {
+                if (const Socket s = connect_here(port); s != static_cast<Socket>(-1)) shut(s);
+                std::this_thread::sleep_for(1ms);
+            }
+        }).detach();
+    }
 
     // The browser's fingers turn it about what it looks at, and its page gets the picture.
     phone::Scene still;
