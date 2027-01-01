@@ -12,6 +12,7 @@ This changelog distinguishes accepted `main` history from development candidates
 
 ## 2.2.0 — for testing
 
+- Android v162: the APK carries the licence texts of its third-party components and the terms (`assets/licenses`); the program is that of v161;
 - **A phone in a headset** (Android, *⋮ → In a headset…*): the scene through two lenses, a picture for each eye, the head as the camera, and with ARCore
   the steps, too. Headset, distances, size of the world and sharpness are chosen before. The chip bends the picture for the lenses and takes the head's turn
   once more as it goes to the glass (`spider/headset.h`). Not tried in a real headset yet; hands are not seen yet;
