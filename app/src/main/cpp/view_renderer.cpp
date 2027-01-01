@@ -2575,7 +2575,14 @@ GpuViewFrame build_gpu_frame(const Mesh& mesh, int width, int height, const View
     out.radius = frame.radius;
     out.smooth_model = view.smooth_textures;
     out.smooth_room = true;
-    out.model = build_model_geometry(mesh, view, triangle_texture_slots, textures, frame.radius);
+    auto* share = view.eyes_share && view.warp != nullptr ? view.warp->share : nullptr;
+    if (share != nullptr && share->held && view.warp->eye == 1) {
+        out.model = std::move(share->model);
+        out.model_again = true;
+    } else {
+        out.model = build_model_geometry(mesh, view, triangle_texture_slots, textures, frame.radius);
+    }
+    if (share != nullptr) share->held = false;
     Vec3 model_centre = frame.center;
     if (!mesh.vertices.empty()) {
         Vec3 sum{};
@@ -2925,6 +2932,10 @@ RgbaImage render_view(const Mesh& mesh, int width, int height,
                 image.pixels.resize(static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4U);
             }
             drawn = backend->draw(gpu, image);
+            if (drawn && view.eyes_share && view.warp != nullptr && view.warp->share != nullptr && view.warp->eye == 0 && !view.wireframe) {
+                view.warp->share->model = std::move(gpu.model);
+                view.warp->share->held = true;
+            }
             presented = drawn && gpu.present && gpu.presented;
         } catch (...) {
             drawn = false;

@@ -295,6 +295,8 @@ RgbaImage Headset::render(const Session* session, const Screen& screen, std::uin
     };
     const float zoom = 2.0F * std::tan(0.5F) * warp.focal / static_cast<float>(std::min(warp.eye_width, warp.eye_height));
     std::array<RgbaImage, 2> pictures;
+    EyesShare share;
+    warp.share = &share;
     for (int eye = 0; eye < 2; ++eye) {
         EyeWarp one = warp;
         one.eye = eye;

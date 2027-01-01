@@ -1546,8 +1546,10 @@ private:
         // subtractive ones on top without it.
         if (!frame.model.vertices.empty()) {
             glBindBuffer(GL_ARRAY_BUFFER, model_vbo_);
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(frame.model.vertices.size() * sizeof(GpuVertex)),
-                         frame.model.vertices.data(), GL_STREAM_DRAW);
+            if (!frame.model_again) {
+                glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(frame.model.vertices.size() * sizeof(GpuVertex)),
+                             frame.model.vertices.data(), GL_STREAM_DRAW);
+            }
             glBindVertexArray(model_vao_);
             for (const auto& batch : frame.model.batches) {
                 const bool layered = batch.kind != GpuBatchKind::model;

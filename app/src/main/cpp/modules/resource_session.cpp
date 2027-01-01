@@ -2541,6 +2541,7 @@ void prepare_view(const Session& session, int requested_width, int requested_hei
     view.roll_radians = std::isfinite(controls.roll) ? controls.roll : 0.0F;
     view.present = controls.present;
     view.warp = controls.warp;
+    view.eyes_share = controls.warp != nullptr;
     if (const auto fade = demo::fade_at(session); fade.amount > 0.0F) {
         view.fade = {static_cast<float>(fade.r), static_cast<float>(fade.g), static_cast<float>(fade.b),
                      std::min(fade.amount, 1.0F)};
@@ -2942,6 +2943,7 @@ RgbaImage render_session(const Session* session, int requested_width, int reques
         prepare_view(*session, requested_width, requested_height, yaw, pitch, zoom, render_flags, controls, &prepared);
     }
     prepared.view.depth_out = depth;
+    if (prepared.dynamic_presentation) prepared.view.eyes_share = false;  // made for this frame alone
     const Mesh& presented =
         prepared.dynamic_presentation
             ? prepared.presentation_mesh

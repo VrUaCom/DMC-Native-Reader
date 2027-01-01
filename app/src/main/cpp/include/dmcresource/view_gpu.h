@@ -143,6 +143,14 @@ struct EyeWarp final {
     std::array<float, 9> turn{};        // rows; from the head now to the camera's
     std::function<std::array<float, 9>()> late;  // `turn`, read as the screen is made
     mutable bool kept{};                // the backend did its part
+    struct EyesShare* share{};          // null: each eye by itself
+};
+
+// What both eyes' pictures have in common: the head is turned alike for
+// both, so the model's triangles and their light are written down once.
+struct EyesShare final {
+    GpuGeometry model;
+    bool held{};
 };
 
 struct GpuViewFrame final {
@@ -201,6 +209,7 @@ struct GpuViewFrame final {
     const CameraPost* post{};
 
     const EyeWarp* warp{};
+    bool model_again{};  // `model` is the one drawn just before: it is on the chip
 
     // A cutscene's fade over the drawn scene (rgb 0..255, amount 0..1),
     // laid before the development.

@@ -145,6 +145,7 @@ struct ViewState {
     const CameraPost* post{};
     // An eye of a headset (view_gpu.h); null: an ordinary view.
     const EyeWarp* warp{};
+    bool eyes_share{};  // the mesh and its textures are the same objects for both eyes
     // A cutscene's fade over the drawn scene, before the photo camera
     // develops it: the colour (0..255) and how much of it covers the
     // picture (0: none).
