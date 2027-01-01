@@ -13,7 +13,7 @@ labels: format,evidence
 - Current Native Reader result:
 - Expected result/status:
 
-Current `main` native registry includes SCM, MOD, DDS, PTX, EventTbl, PAC, MOT, PNST, SHW, TSC, CLT, EFM, motion scripts, collision shape/index data and effect banks.
+What the Reader takes now, and what is not understood yet: [the state of every format](https://github.com/VrUaCom/DMC-Native-Reader/blob/main/docs/port/FORMATS.md).
 
 ## Report type
 

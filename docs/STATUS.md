@@ -786,22 +786,17 @@ It is **not** yet a released Windows equivalent of Android v68. Windows parity/u
 
 Current `main` registers:
 
-- SCM
-- MOD
-- DDS
-- PTX
-- EventTbl
-- PAC
-- MOT
-- PNST
-- SHW
-- TSC
-- CLT
-- EFM
-- motion script
-- collision shape
-- collision index
-- effect bank
+- models, scenes, collision: MOD, SCM, EFM, SHW, HITS, collision shapes and index
+- textures: DDS, PTX
+- archives: PAC, PNST, effect banks, NBZ volumes
+- motion and scripts: MOT, TSC, CLT, motion scripts, enemy action scripts
+- stages: POS, EVE, CAM, ITM, STE, EST, SEF, LIG2, DCA, `.index`, TXT
+- events and cutscenes: EventTbl, DEMO, its cameras, CLIPS
+- sound: VAG, OGG, sound headers, dbsT, SPUMAPDT
+- numbers and text: player settings, move settings, coat states, HID, MSG, TEXT, FON
+- recognised: WMV, IPU
+
+How each one is shown and what is not understood yet: [`FORMATS.md`](port/FORMATS.md).
 
 A module being registered does not mean every semantic field of that format is fully reverse engineered. Unknown semantics remain explicitly unknown.
 

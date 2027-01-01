@@ -75,7 +75,12 @@ release, is under *Next* in the [changelog](CHANGELOG.md).
 | `.mot` | Motion and animation inspection/playback where supported |
 | `.shw`, `.tsc`, `.clt`, `.efm` | Specialized inspection via supported native modules |
 | `stNNNcfg.pac`: `POS`, `EVE`, `CAM`, `ITM`, `STE`, `LIG2` | A stage's spawn points, zones, cameras, items, effects and lights in 3D |
+| `stNNNcfg.pac`: `EST`, `SEF`, `DCA` | Enemy waves command by command, screen effects, camera flights |
 | `HITS` | Stage collision in 3D |
+| `EventTbl` | A mission's script in words (checked on a made-up file only) |
+| Player archives, slots 9 and 11 | The numbers behind moves, blocking and tricks, by name: Dante and Vergil |
+| Effect banks | Effects that play; each record field by field |
+| `.nbz` | The game's own volume, opened in place |
 | `VAG`, `OGG`, cutscene archives | Sounds; cutscenes with their camera |
 
 [The state of every format](docs/port/FORMATS.md), what is not understood yet included.

@@ -208,22 +208,17 @@ This is a core Native Reader goal: **quick visualization and inspection**, not a
 
 Current `main` registers:
 
-- MOD
-- SCM
-- DDS
-- PTX
-- EventTbl
-- PAC
-- MOT
-- PNST
-- SHW
-- TSC
-- CLT
-- EFM
-- motion scripts
-- collision shape data
-- collision index data
-- effect banks
+- models, scenes, collision: MOD, SCM, EFM, SHW, HITS, collision shapes and index
+- textures: DDS, PTX
+- archives: PAC, PNST, effect banks, NBZ volumes
+- motion and scripts: MOT, TSC, CLT, motion scripts, enemy action scripts
+- stages: POS, EVE, CAM, ITM, STE, EST, SEF, LIG2, DCA, `.index`, TXT
+- events and cutscenes: EventTbl, DEMO, its cameras, CLIPS
+- sound: VAG, OGG, sound headers, dbsT, SPUMAPDT
+- numbers and text: player settings, move settings, coat states, HID, MSG, TEXT, FON
+- recognised: WMV, IPU
+
+How each one is shown and what is not understood yet: [`FORMATS.md`](port/FORMATS.md).
 
 ## 🔬 EVIDENCE-GATED
 
