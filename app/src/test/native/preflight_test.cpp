@@ -176,5 +176,37 @@ int main() {
     const auto loose = preflight::compare(*read("a.pac", pac({other_light, light()})), *read("b.pac", pac({light(), other_light})));
     assert(loose.changed == 2U);
     assert(preflight::compare_with(nullptr, "x", {}).find("open the file itself") != std::string::npos);
+
+    // What a file holds, and what in it is worth a look.
+    const auto dds = [](std::uint32_t side, std::uint32_t levels, std::size_t payload) {
+        Bytes b(128U + payload);
+        const auto put = [&b](std::size_t at, std::uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+        std::memcpy(b.data(), "DDS ", 4);
+        put(4, 124); put(8, 0x1007); put(12, side); put(16, side); put(28, levels); put(76, 32); put(80, 0x41); put(88, 32);
+        return b;
+    };
+    using preflight::contents_of;
+    const auto whole = contents_of(Format::Dds, dds(64, 7, 64 * 64 * 4));
+    assert(whole.remarks.empty() && whole.facts.size() == 1U && whole.facts[0].value == "64 \xC3\x97 64, 32 bits a pixel");
+    const auto flat = contents_of(Format::Dds, dds(64, 1, 64 * 64 * 4));
+    assert(flat.remarks.size() == 1U && !flat.remarks[0].broken && flat.remarks[0].text.find("mip levels") != std::string::npos);
+    const auto torn = contents_of(Format::Dds, dds(64, 7, 100));
+    assert(torn.remarks.size() == 1U && torn.remarks[0].broken && torn.remarks[0].text.find("cut short") != std::string::npos);
+    assert(contents_of(Format::Dds, Bytes(64, 1)).facts.empty() && contents_of(Format::Shw, Bytes(8, 1)).remarks.at(0).broken);
+    assert(contents_of(Format::Mod, {}).facts.empty());
+    assert(preflight::in_short({{"Vertices", "1"}, {"Meshes", "1"}, {"Bones", "24"}, {"Size", "1 x 2"}, {"Texture 0", "a", 5}}) == "1 vertex, 1 mesh, 24 bones, 1 x 2");
+    assert(preflight::digest_of({}) != 0U && preflight::digest_of(light()) != preflight::digest_of(other_light));
+    // A broken thing inside an archive is the archive's failure, named by its slot; a mere look is not.
+    for (const bool damaged : {true, false}) {
+        const auto held = read("held.pac", pac({light(), damaged ? dds(64, 7, 100) : dds(64, 1, 64 * 64 * 4)}));
+        assert(held->remarks.size() == 1U && held->remarks[0].text.starts_with("1  Picture"));
+        Session session;
+        session.receipts.push_back(held);
+        const auto report = preflight::check(&session);
+        const auto said = preflight::text(report);
+        assert((report.structure.status == preflight::Status::fail) == damaged);
+        assert((said.find("WORTH A LOOK") == std::string::npos) == damaged && said.find("\nIN IT\n") != std::string::npos);
+        assert(preflight::json(report).find("\"remarks\":[{\"broken\":") != std::string::npos);
+    }
     std::cout << "preflight: ok\n";
 }

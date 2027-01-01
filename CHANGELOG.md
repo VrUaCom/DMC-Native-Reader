@@ -2,6 +2,13 @@
 
 This changelog distinguishes accepted `main` history from development candidates. Historical build/evidence documents remain useful provenance but are not current support claims.
 
+## Next
+
+- **File check** says what is in a file and not only that it was read: objects, meshes, vertices, bones and size of a model, every motion's length, pictures of
+  a texture set, the shapes of a shadow; what all of it comes to; and under *Worth a look* what the bytes themselves prove: a picture without smaller copies,
+  a texture number that no set beside the model has, a shadow that is not closed. A model, picture or shadow that cannot be read makes the check fail
+  and is named by its slot. *Compare* names the same facts.
+
 ## 2.2.0 — for testing
 
 - **A phone in a headset** (Android, *⋮ → In a headset…*): the scene through two lenses, a picture for each eye, the head as the camera, and with ARCore

@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dmcresource/file_facts.h"
 #include "dmcresource/file_health.h"
 
 namespace dmcresource {
@@ -29,16 +30,9 @@ struct Session;
 namespace dmcresource::preflight {
 
 // Raise when a rule changes: a report of older rules no longer counts.
-inline constexpr std::string_view kRules = "nr-preflight-1";
+inline constexpr std::string_view kRules = "nr-preflight-2";
 inline constexpr std::string_view kProfile = "dmc3-hd-pc/view";
 inline constexpr std::string_view kSchema = "dmc.preflight/1";
-
-// Something a file says of itself that a comparison can name: "Vertices",
-// "5212"; `digest` of the bytes behind it, 0 where the value says it all.
-struct Fact final {
-    std::string name, value;
-    std::uint64_t digest{};
-};
 
 struct SlotRoute final {
     enum class State : std::uint8_t { routed, unknown, empty, alias, broken };
@@ -62,6 +56,7 @@ struct Receipt final {
     std::string sha256;
     std::string route;  // the file's own format id
     std::vector<Fact> facts;
+    std::vector<Remark> remarks;  // of every file in it, its slot first
     bool recognized{};
     file_health::Report health;
     std::vector<SlotRoute> slots;

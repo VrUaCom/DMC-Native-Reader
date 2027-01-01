@@ -108,6 +108,7 @@ set(DMC_NATIVE_READER_CORE_SOURCES
     modules/environment_collision.cpp
     modules/session_gallery.cpp
     modules/file_health.cpp
+    modules/file_facts.cpp
     modules/preflight.cpp
     ${DMC_RENGINE_VENDOR}/src/core/sha256.cpp
     modules/scm_layout_compat.cpp

@@ -3,15 +3,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 
 #include "dmc_rengine/core/sha256.hpp"
 #include "dmcresource/demo_session.h"
 #include "dmc_rengine/formats/model_texture_companion.hpp"
-#include "dmcresource/dds_bcn.h"
 #include "dmcresource/dmc_resource.h"
-#include "dmcresource/motion/motion_player.h"
 #include "dmcresource/resource_limits.h"
 #include "dmcresource/resource_session.h"
 #include "dmcresource/slot_inflate.h"
@@ -31,66 +30,6 @@ std::string sha256(std::span<const std::uint8_t> bytes) {
 std::uint32_t u32(std::span<const std::uint8_t> b, std::size_t at) noexcept {
     return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1U]) << 8U |
            static_cast<std::uint32_t>(b[at + 2U]) << 16U | static_cast<std::uint32_t>(b[at + 3U]) << 24U;
-}
-
-// Quick and only for telling bytes apart here; files go by their SHA-256.
-std::uint64_t digest_of(std::span<const std::uint8_t> b) noexcept {
-    std::uint64_t h = 0x9E3779B97F4A7C15ULL ^ b.size();
-    std::size_t i = 0;
-    for (; i + 8U <= b.size(); i += 8U) {
-        std::uint64_t v = 0;
-        std::memcpy(&v, b.data() + i, 8U);
-        h = (h ^ v) * 0xFF51AFD7ED558CCDULL;
-        h ^= h >> 32U;
-    }
-    std::uint64_t v = 0;
-    if (i < b.size()) std::memcpy(&v, b.data() + i, b.size() - i);
-    h = (h ^ v) * 0xC4CEB9FE1A85EC53ULL;
-    h ^= h >> 29U;
-    return h == 0U ? 1U : h;
-}
-
-void picture_fact(std::string name, std::span<const std::uint8_t> dds, std::vector<Fact>* out) {
-    const auto read = dds_bcn::parse(std::as_bytes(dds));
-    std::string value = "not a picture the Reader knows";
-    if (read.ok()) {
-        value = std::to_string(read.document.width) + " \xC3\x97 " + std::to_string(read.document.height) + ", " +
-                std::string{dds_bcn::format_name(read.document.format)};
-    } else if (dds.size() >= 128U && std::memcmp(dds.data(), "DDS ", 4U) == 0) {
-        value = std::to_string(u32(dds, 16U)) + " \xC3\x97 " + std::to_string(u32(dds, 12U)) + ", " + std::to_string(u32(dds, 88U)) + " bits a pixel";
-    }
-    out->push_back({std::move(name), std::move(value), digest_of(dds)});
-}
-
-// From the headers alone: this runs for every slot as a file opens.
-std::vector<Fact> facts_of(Format format, std::span<const std::uint8_t> b) {
-    std::vector<Fact> out;
-    if ((format == Format::Mod || format == Format::Scm) && b.size() >= 0x40U) {
-        std::size_t meshes = 0, vertices = 0;
-        const std::size_t objects = b[0x10];
-        for (std::size_t i = 0; i < objects && 0x80U + i * 0x40U <= b.size(); ++i) {
-            const auto* at = b.data() + 0x40U + i * 0x40U;
-            meshes += at[0];
-            vertices += static_cast<std::size_t>(at[2]) | static_cast<std::size_t>(at[3]) << 8U;
-        }
-        out.push_back({"Objects", std::to_string(objects)});
-        out.push_back({"Meshes", std::to_string(meshes)});
-        out.push_back({"Vertices", std::to_string(vertices)});
-        out.push_back({"Bones", std::to_string(b[0x11])});
-    } else if (format == Format::Ptx) {
-        const auto set = dmc::rengine::formats::model_family::parse_texture_companion(std::as_bytes(b));
-        out.push_back({"Textures", std::to_string(set.texture_count)});
-        for (const auto& entry : set.entries) {
-            const auto end = entry.payload_offset + entry.allocated_size;
-            if (entry.image_offset() >= end || end > b.size()) continue;
-            picture_fact("Texture " + std::to_string(entry.index), b.subspan(entry.image_offset(), end - entry.image_offset()), &out);
-        }
-    } else if (format == Format::Dds) {
-        picture_fact("Picture", b, &out);
-    } else if (format == Format::Mot) {
-        out.push_back({"Frames", std::to_string(static_cast<long>(motion::motion_frames(b)))});
-    }
-    return out;
 }
 
 bool is_archive(std::span<const std::uint8_t> b) noexcept {
@@ -128,6 +67,8 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
     }
     std::ranges::sort(starts);
     std::map<std::uint32_t, std::uint32_t> first;  // offset -> the slot that had it first
+    int most_textures = -1;                        // in the largest set of this archive
+    std::vector<std::pair<std::string, int>> asked;  // models, and the highest texture each asks for
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto offset = u32(b, 8U + std::size_t{i} * 4U);
         SlotRoute slot{.path = path_of(i), .offset = offset};
@@ -164,7 +105,14 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
         // By contents alone: a slot has no name that could speak for it.
         const auto found = probe("slot", file.data(), file.size());
         slot.digest = digest_of(file);
-        if (found.recognized && found.content_confirmed && !is_archive(file)) slot.facts = facts_of(found.format, file);
+        const auto look = [&](Format format) {
+            auto contents = contents_of(format, file);
+            slot.facts = std::move(contents.facts);
+            for (auto& remark : contents.remarks) out->remarks.push_back({remark.broken, slot.path + "  " + remark.text});
+            most_textures = std::max(most_textures, contents.textures);
+            if (contents.highest_texture >= 0) asked.emplace_back(slot.path, contents.highest_texture);
+        };
+        if (found.recognized && found.content_confirmed && !is_archive(file)) look(found.format);
         if (found.recognized && found.content_confirmed) {
             slot.route = format_name(found.format);
             slot.reason = "its contents";
@@ -179,7 +127,7 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
             // A texture set a tool rewrote: the game's own descriptors are not in it.
             slot.route = format_name(Format::Ptx);
             slot.reason = "the pictures in it, written by another tool than the game's";
-            slot.facts = facts_of(Format::Ptx, file);
+            look(Format::Ptx);
         } else {
             slot.state = SlotRoute::State::unknown;
             slot.reason = "its contents are no format with an identity of its own";
@@ -190,6 +138,11 @@ void walk(std::span<const std::uint8_t> b, const std::string& at, int depth, boo
             if (depth < kDeepest) walk(file, path, depth + 1, bank || found.format == Format::EffectBank, out);
             else out->slots_cut = true;
         }
+    }
+    for (const auto& [model, highest] : asked) {
+        if (most_textures < 0 || highest < most_textures) continue;
+        out->remarks.push_back({false, model + "  the model asks for texture number " + std::to_string(highest) + " (from 0), but the largest set beside it has " +
+                                           std::to_string(most_textures)});
     }
 }
 
@@ -225,6 +178,11 @@ void judge(const Receipt& file, bool main, Verdict* out) {
         worse(Status::unknown);
         out->reasons.push_back("[S3 route] " + who + "no reader by contents for " + number(unknown, "slot", "slots") + ": " + first_unknown +
                                (unknown > 8U ? ", ..." : ""));
+    }
+    for (const auto& remark : file.remarks) {
+        if (!remark.broken) continue;
+        worse(Status::fail);
+        out->reasons.push_back("[S6 contents] " + who + remark.text);
     }
     if (file.slots_cut) {
         worse(Status::unknown);
@@ -339,7 +297,11 @@ std::shared_ptr<const Receipt> receive(std::string_view role, std::string_view n
         const auto found = probe(name, bytes.data(), bytes.size());
         out->recognized = found.recognized;
         if (found.recognized) out->route = format_name(found.format);
-        if (found.recognized && !is_archive(bytes)) out->facts = facts_of(found.format, bytes);
+        if (found.recognized && !is_archive(bytes)) {
+            auto contents = contents_of(found.format, bytes);
+            out->facts = std::move(contents.facts);
+            out->remarks = std::move(contents.remarks);
+        }
         out->health = file_health::check(name, bytes, found.recognized);
         if (is_archive(bytes)) walk(bytes, {}, 0, found.format == Format::EffectBank, out.get());
         return out;
@@ -529,6 +491,59 @@ Report check(Session* session) {
     return out;
 }
 
+namespace {
+
+// What is readable and still worth a look; the unreadable is said above.
+std::string looks(const Report& report) {
+    std::string out;
+    std::size_t said = 0;
+    for (const auto& file : report.files) {
+        const std::string who = report.files.size() > 1U ? bare(file->name) + "  " : std::string{};
+        for (const auto& remark : file->remarks)
+            if (!remark.broken && said++ < 40U) out += "\xE2\x80\xA2 " + who + remark.text + "\n";
+    }
+    if (said > 40U) out += "and " + std::to_string(said - 40U) + " more\n";
+    return out.empty() ? out : "\nWORTH A LOOK\n" + out;
+}
+
+// Everything in the files, counted by kind.
+std::string holds(const Report& report) {
+    struct Kind final { std::size_t files{}; std::uint64_t vertices{}, textures{}, frames{}; };
+    std::map<std::string, Kind> kinds;
+    std::uint64_t unpacked = 0;
+    const auto count = [&](const std::string& route, const std::vector<Fact>& facts) {
+        auto& kind = kinds[route];
+        ++kind.files;
+        for (const auto& fact : facts) {
+            if (fact.digest != 0U) continue;
+            const std::uint64_t n = std::strtoull(fact.value.c_str(), nullptr, 10);
+            if (fact.name == "Vertices") kind.vertices += n;
+            else if (fact.name == "Textures") kind.textures += n;
+            else if (fact.name == "Frames") kind.frames += n;
+        }
+    };
+    for (const auto& file : report.files) {
+        for (const auto& slot : file->slots) {
+            if (slot.state != SlotRoute::State::routed || slot.route.empty()) continue;
+            count(slot.route, slot.facts);
+            unpacked += slot.compressed ? 1U : 0U;
+        }
+    }
+    if (kinds.empty()) return {};
+    std::string out = "\nIN IT\n";
+    for (const auto& [route, kind] : kinds) {
+        out += spider::labelled(route) + ": " + std::to_string(kind.files);
+        if (kind.vertices > 0U) out += ", " + std::to_string(kind.vertices) + " vertices";
+        if (kind.textures > 0U) out += ", " + number(kind.textures, "texture", "textures");
+        if (kind.frames > 0U) out += ", " + std::to_string(kind.frames) + " frames";
+        out += "\n";
+    }
+    if (unpacked > 0U) out += number(unpacked, "file is", "files are") + " compressed\n";
+    return out;
+}
+
+}  // namespace
+
 std::string text(const Report& report) {
     // The Reader inspects files: what it did not run (the engine, the game) is
     // in the JSON for the tools that do.
@@ -544,10 +559,13 @@ std::string text(const Report& report) {
     }
     // A part of an archive: the archive is what is checked.
     if (report.files.empty()) return out;
+    out += looks(report);
+    out += holds(report);
     out += "\nFILES\n";
     for (const auto& file : report.files) {
         out += bare(file->name) + " (" + file->role + "), " + std::to_string(file->size) + " bytes" +
                (file->route.empty() ? "" : ", " + file->route) + "\n  SHA-256 " + file->sha256 + "\n";
+        for (const auto& fact : file->facts) out += "  " + fact.name + ": " + fact.value + "\n";
     }
     for (const auto& name : report.missing) out += name + ": not loaded\n";
     for (const auto& file : report.files) {
@@ -561,6 +579,7 @@ std::string text(const Report& report) {
             }
             out += slot.path + "  " + (slot.route.empty() ? std::string{state_name(slot.state)} : spider::labelled(slot.route)) + ", " + std::to_string(slot.size) +
                    " bytes" + (slot.compressed ? " (compressed)" : "") + (slot.reason == "its contents" ? ", known by its contents" : ": " + slot.reason) + "\n";
+            if (const auto facts = in_short(slot.facts); !facts.empty()) out += "    " + facts + "\n";
         }
         if (empty > 0U) out += number(empty, "slot is", "slots are") + " empty\n";
     }
@@ -569,6 +588,11 @@ std::string text(const Report& report) {
 }
 
 std::string json(const Report& report) {
+    const auto facts_json = [](const std::vector<Fact>& facts) {
+        std::string out = "{";
+        for (const auto& fact : facts) out += std::string{out.size() == 1U ? "" : ","} + json_text(fact.name) + ":" + json_text(fact.value);
+        return out + "}";
+    };
     const auto verdict = [](const Verdict& v) {
         std::string out = "{\"status\":" + json_text(status_name(v.status)) + ",\"operation\":" + json_text(v.operation) + ",\"reasons\":[";
         for (std::size_t i = 0; i < v.reasons.size(); ++i) out += (i == 0U ? "" : ",") + json_text(v.reasons[i]);
@@ -580,12 +604,16 @@ std::string json(const Report& report) {
     for (std::size_t i = 0; i < report.files.size(); ++i) {
         const auto& f = *report.files[i];
         out += std::string{i == 0U ? "" : ","} + "{\"role\":" + json_text(f.role) + ",\"name\":" + json_text(bare(f.name)) + ",\"size\":" +
-               std::to_string(f.size) + ",\"sha256\":" + json_text(f.sha256) + ",\"route\":" + json_text(f.route) + ",\"slots\":[";
+               std::to_string(f.size) + ",\"sha256\":" + json_text(f.sha256) + ",\"route\":" + json_text(f.route) + ",\"facts\":" + facts_json(f.facts) + ",\"remarks\":[";
+        for (std::size_t k = 0; k < f.remarks.size(); ++k) {
+            out += std::string{k == 0U ? "" : ","} + "{\"broken\":" + (f.remarks[k].broken ? "true" : "false") + ",\"text\":" + json_text(f.remarks[k].text) + "}";
+        }
+        out += "],\"slots\":[";
         for (std::size_t k = 0; k < f.slots.size(); ++k) {
             const auto& s = f.slots[k];
             out += std::string{k == 0U ? "" : ","} + "{\"path\":" + json_text(s.path) + ",\"state\":" + json_text(state_name(s.state)) + ",\"offset\":" +
                    std::to_string(s.offset) + ",\"size\":" + std::to_string(s.size) + ",\"compressed\":" + (s.compressed ? "true" : "false") +
-                   ",\"route\":" + json_text(s.route) + ",\"reason\":" + json_text(s.reason) + "}";
+                   ",\"route\":" + json_text(s.route) + ",\"reason\":" + json_text(s.reason) + ",\"facts\":" + facts_json(s.facts) + "}";
         }
         out += "]}";
     }
