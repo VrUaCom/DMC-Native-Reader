@@ -38,18 +38,27 @@ The Reader names the slot `.coatst`, shows the states in Info and, while a
 scripted motion plays, gives the coat the state's parameters (state 0 keeps
 the .clt's), as the game does.
 
-## Slot 11: tuning constants (Reader: PLTUNE)
+## Slot 11: numbers of the moves (Reader: PLTUNE)
 
-A flat table of floats and a few ints (at least 0x324 bytes used), read at
-fixed offsets by the player's action handlers and the objects it owns
-(0x1401FEFF0, 0x1401FF0C0, 0x1401FF190 read +0x318..+0x320 for
-0x1401FAD70; 0x1401D85D0 counts down +0xB8 / +0xBC; 0x1401DAB60 +0xFC).
-Durations, speeds, ranges: gameplay only, nothing drawn depends on it. The
-Reader names it `.pltune` and lists its values.
+A flat table of floats read at fixed offsets by the player's moves and the
+objects they own. Dante's has 448 numbers, Vergil's is a list of his own with
+168: the same offset means different things in the two. Followed through the
+whole code on 2027-01-01: 376 of Dante's and 142 of Vergil's are read; no
+reader was found for the others. The Reader names it `.pltune`; the names are
+in `app/src/main/cpp/modules/player_fields.cpp`.
 
-## Slot 9
+Two places that are easy to get wrong:
 
-Also a tuning table (0x1401FAD70 compares a distance with +0xDC).
+- the charge step of Artemis is not here but in slot 9, +0x164 (40 frames) and
+  +0x168 (20 frames in Gunslinger), read at 0x140215E0D and 0x140215E03. The
+  13 and 60 at the same offsets of this slot are other numbers;
+- Vergil's +0xF8 (7 degrees a frame) turns the ring of Spiral Swords, added at
+  0x140222A59; +0xF4 (100) is the radius of the ring (0x1401DA750).
+
+## Slot 9: numbers every move shares
+
+224 floats; 197 are read, among them blocking, dodges, tricks, aim help and the
+limits of the Release gauge. Named in the same file.
 
 ## Open
 
