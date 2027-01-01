@@ -111,7 +111,27 @@ tap "Show a code"; look phone-code; has "The code to scan with the other phone";
 tap "Cancel"; look phone-end; has "Show a code"
 $ADB shell input keyevent BACK; sleep 2; look after-phone
 tap "Add or attach DMC resource"; look menu; tap "Open in Blender"; look blender; has "1 object, 1 triangle"; has "SAVE .GLB"
-$ADB shell input keyevent BACK
+$ADB shell input keyevent BACK; sleep 2; look after-blender
+# In a headset: across the whole glass, two round pictures, dark between them; Back takes it off.
+tap "Add or attach DMC resource"; look menu; tap "In a headset"; look headset; has "Headset: "; has "Size: life"
+tap "Size: life"; look headset-size; has "Size: twice life"; tap "Size: twice life"; tap "Size: a figure"; tap "Size: half"; look headset-again; has "Size: life"
+tap "PUT IT IN"; sleep 6; $ADB exec-out screencap -p > "$SHOTS/worn.png"
+if python3 - "$SHOTS/worn.png" <<'P'
+import sys
+try:
+    from PIL import Image
+except ImportError:
+    import subprocess
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=True)
+    from PIL import Image
+p = Image.open(sys.argv[1]).convert("RGB")
+w, h = p.size
+at = lambda x, y: sum(p.getpixel((int(w * x), int(h * y))))
+print(w, h, "corners", at(0.01, 0.02), at(0.99, 0.02), "between", at(0.5, 0.02), "eyes", at(0.3, 0.3), at(0.7, 0.3))
+raise SystemExit(not (w > h and max(at(0.01, 0.02), at(0.99, 0.02), at(0.5, 0.02)) < 15 and min(at(0.3, 0.3), at(0.7, 0.3)) > 30))
+P
+then echo "ok   both eyes are on the glass"; else echo "FAIL: no two eyes on the glass"; failures=$((failures + 1)); fi
+$ADB shell input tap 900 500; sleep 1; $ADB shell input keyevent BACK; sleep 5
 
 sleep 2; look before-camera
 tap "Camera mode"; look camera
